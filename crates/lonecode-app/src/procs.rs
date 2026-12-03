@@ -27,9 +27,29 @@ struct Entry {
     kind: &'static str,
     session: Session,
     cleanup: Mutex<Option<PathBuf>>,
+    /// Cartella creata da un clone: si toglie solo se il clone fallisce o viene fermato.
+    partial: Mutex<Option<PathBuf>>,
 }
 
 impl Entry {
+    /// Clone interrotto (scheda chiusa o app in uscita): toglie la cartella a metà.
+    fn drop_partial(&self) {
+        let failed = if self.session.is_running() {
+            self.session.stop();
+            true
+        } else {
+            let r = self.session.poll(usize::MAX);
+            r.stopped || r.timed_out || r.exit_code != Some(0)
+        };
+        if let Some(d) = self.partial.lock().unwrap().take() {
+            // un clone riuscito non si tocca mai
+            if failed {
+                std::thread::sleep(Duration::from_millis(300));
+                let _ = std::fs::remove_dir_all(d);
+            }
+        }
+    }
+
     fn cleanup_now(&self) {
         if let Some(d) = self.cleanup.lock().unwrap().take() {
             let _ = std::fs::remove_dir_all(d);
@@ -109,6 +129,11 @@ impl Procs {
     }
 
     fn start(&self, label: String, kind: &'static str, program: &str, args: &[&str], cfg: &SessionConfig, cleanup: Option<PathBuf>) -> Res {
+        self.start_with(label, kind, program, args, cfg, cleanup, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_with(&self, label: String, kind: &'static str, program: &str, args: &[&str], cfg: &SessionConfig, cleanup: Option<PathBuf>, partial: Option<PathBuf>) -> Res {
         {
             let map = self.map.lock().unwrap();
             let running = map.values().filter(|e| e.session.is_running()).count();
@@ -146,7 +171,7 @@ impl Procs {
             }
         }
         let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
-        map.insert(id, Arc::new(Entry { label: label.clone(), kind, session, cleanup: Mutex::new(cleanup) }));
+        map.insert(id, Arc::new(Entry { label: label.clone(), kind, session, cleanup: Mutex::new(cleanup), partial: Mutex::new(partial) }));
         reply(format!(r#"{{"id":{id},"label":{},"kind":"{kind}","pid":{pid}}}"#, json_str(&label)))
     }
 
@@ -160,6 +185,7 @@ impl Procs {
         let mut map = self.map.lock().unwrap();
         for e in map.values() {
             e.session.stop();
+            e.drop_partial();
             e.cleanup_now();
         }
         map.clear();
@@ -171,6 +197,7 @@ impl Procs {
             "term_start" => self.term_start(p),
             "task_start" => self.task_start(p),
             "debug_start" => self.debug_start(p),
+            "net_start" => self.net_start(p),
             "proc_poll" => self.poll(p),
             "proc_input" => (|| {
                 let e = self.get(p)?;
@@ -194,6 +221,7 @@ impl Procs {
                 let id: u32 = arg(p, "id")?.parse().map_err(|_| "id non valido".to_string())?;
                 if let Some(e) = self.map.lock().unwrap().remove(&id) {
                     e.session.stop();
+                    e.drop_partial();
                     e.cleanup_now();
                 }
                 reply(String::new())
@@ -293,12 +321,31 @@ impl Procs {
         self.start(format!("Debug {short} {name}"), "debug", &exe.to_string_lossy(), &args, &Self::cfg_run(&cwd, 0), None)
     }
 
+    /// Operazione Git di rete (clone, fetch, pull, push) con Git vero. Prepara
+    /// e controlla tutto `gitnet::build`; qui si avvia solo il processo.
+    fn net_start(&self, p: &Params) -> Res {
+        let c = crate::gitnet::build(p)?;
+        let git = lonecode_run::find_working("git").ok_or("Git non è installato: installalo da «Compilatori e interpreti» (Ctrl+Shift+P)")?;
+        let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
+        let cfg = SessionConfig { cwd: Some(c.cwd.clone()), env: c.env.clone(), clear_env: false, timeout: Some(Duration::from_secs(3600)) };
+        let existed = c.clone_dest.as_ref().is_some_and(|d| d.exists());
+        // se la cartella esisteva (vuota) non la si cancella a clone fallito: si svuota solo ciò che ha creato git
+        let partial = c.clone_dest.filter(|_| !existed);
+        self.start_with(c.label, "git", &git.to_string_lossy(), &args, &cfg, None, partial)
+    }
+
     fn poll(&self, p: &Params) -> Res {
         let e = self.get(p)?;
         let from: usize = p.get("from").and_then(|v| v.parse().ok()).unwrap_or(0);
         let r = e.session.poll(from);
         if !r.running {
             e.cleanup_now();
+            let failed = r.stopped || r.timed_out || r.exit_code != Some(0);
+            if let Some(d) = e.partial.lock().unwrap().take() {
+                if failed {
+                    let _ = std::fs::remove_dir_all(d);
+                }
+            }
         }
         let chunks: Vec<String> = r.chunks.iter().map(|c| format!("[{},{}]", u8::from(c.err), json_str(&c.text))).collect();
         let exit = if r.running { "null".to_string() } else { r.exit_code.map_or("null".to_string(), |c| c.to_string()) };
@@ -469,6 +516,84 @@ mod tests {
         assert!(!d.join("iniettato.txt").exists(), "`;` non deve concatenare comandi");
         assert_eq!(num(&j, "exit"), 0);
         assert!(pr.handle("task_start", &params(&[("dir", d.to_str().unwrap()), ("cmd", "comando-che-non-esiste-lc"), ("confirm", "1")])).unwrap().unwrap_err().contains("non è installato"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    fn git_ok(dir: &Path, args: &[&str]) {
+        let o = std::process::Command::new("git").current_dir(dir).args(["-c", "user.name=T", "-c", "user.email=t@e.com"]).args(args).output().unwrap();
+        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+
+    /// Esegue un'operazione di rete e aspetta la fine; ritorna (codice di uscita, output).
+    fn run_net(pr: &Procs, kv: &[(&str, &str)]) -> (u64, String) {
+        let s = call(pr, "net_start", kv).unwrap();
+        let id = num(&s, "id").to_string();
+        let (mut from, mut out) = (0, String::new());
+        let j = collect(pr, &id, &mut from, &mut out, |_| false);
+        (num(&j, "exit"), out)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn real_git_clone_commit_push_fetch_pull_and_failed_clone_leaves_nothing() {
+        if lonecode_run::find_working("git").is_none() {
+            return;
+        }
+        let pr = Procs::new();
+        let d = temp("net");
+        std::env::set_var("LONECODE_CONFIG_DIR", d.join("cfg"));
+        let srv = d.join("server.git");
+        fs::create_dir_all(&srv).unwrap();
+        git_ok(&srv, &["init", "--bare", "-b", "main"]);
+        let seed = d.join("seed");
+        fs::create_dir_all(&seed).unwrap();
+        git_ok(&seed, &["init", "-b", "main"]);
+        fs::write(seed.join("a.txt"), "uno\n").unwrap();
+        git_ok(&seed, &["add", "."]);
+        git_ok(&seed, &["commit", "-m", "primo"]);
+        git_ok(&seed, &["remote", "add", "origin", srv.to_str().unwrap()]);
+        git_ok(&seed, &["push", "origin", "main"]);
+        let (ds, ss) = (d.to_str().unwrap(), srv.to_str().unwrap());
+        // senza conferma non parte; un indirizzo che non esiste fallisce e non lascia cartelle a metà
+        assert!(pr.handle("net_start", &params(&[("op", "clone"), ("url", ss), ("parent", ds)])).unwrap().is_err());
+        let miss = d.join("manca.git");
+        fs::create_dir_all(&miss).unwrap();
+        let (code, _) = run_net(&pr, &[("op", "clone"), ("url", miss.to_str().unwrap()), ("parent", ds), ("name", "fallito"), ("confirm", "1")]);
+        assert_ne!(code, 0);
+        let j = call(&pr, "proc_list", &[]).unwrap();
+        let id = num(j.idx(0).unwrap(), "id").to_string();
+        call(&pr, "proc_poll", &[("id", &id)]).unwrap();
+        assert!(!d.join("fallito").exists(), "clone fallito: nessuna cartella lasciata");
+        // clone riuscito, con nome scelto
+        let (code, out) = run_net(&pr, &[("op", "clone"), ("url", ss), ("parent", ds), ("name", "copia"), ("confirm", "1")]);
+        assert_eq!(code, 0, "{out}");
+        let copia = d.join("copia");
+        assert_eq!(fs::read_to_string(copia.join("a.txt")).unwrap(), "uno\n");
+        // nuovo commit locale, anteprima e push (head deve coincidere)
+        fs::write(copia.join("b.txt"), "due\n").unwrap();
+        git_ok(&copia, &["add", "."]);
+        git_ok(&copia, &["commit", "-m", "secondo"]);
+        let cs = copia.to_str().unwrap();
+        let prev = crate::gitnet::push_preview(&params(&[("dir", cs)])).unwrap();
+        let pj = json::parse(&prev).unwrap();
+        assert_eq!(pj.get("commits").unwrap().idx(0).unwrap().get("subject").unwrap().as_str(), Some("secondo"));
+        let head = pj.get("head").unwrap().as_str().unwrap().to_string();
+        assert!(pr.handle("net_start", &params(&[("op", "push"), ("dir", cs), ("confirm", "1"), ("head", "0000")])).unwrap().is_err(), "anteprima non valida");
+        let (code, out) = run_net(&pr, &[("op", "push"), ("dir", cs), ("confirm", "1"), ("head", &head)]);
+        assert_eq!(code, 0, "{out}");
+        // la copia del seed fa fetch + pull e riceve il commit
+        git_ok(&seed, &["remote", "set-url", "origin", ss]);
+        let sd = seed.to_str().unwrap();
+        let (code, out) = run_net(&pr, &[("op", "fetch"), ("dir", sd), ("confirm", "1")]);
+        assert_eq!(code, 0, "{out}");
+        git_ok(&seed, &["branch", "--set-upstream-to=origin/main", "main"]);
+        let (code, out) = run_net(&pr, &[("op", "pull"), ("dir", sd), ("confirm", "1"), ("name", "T"), ("email", "t@e.com")]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(fs::read_to_string(seed.join("b.txt")).unwrap(), "due\n");
+        // la cartella esistente non si sovrascrive
+        assert!(pr.handle("net_start", &params(&[("op", "clone"), ("url", ss), ("parent", ds), ("name", "copia"), ("confirm", "1")])).unwrap().unwrap_err().contains("non lo sovrascrivo"));
+        pr.kill_all();
+        assert!(copia.join("a.txt").exists(), "chiudere non cancella un clone riuscito");
         let _ = fs::remove_dir_all(&d);
     }
 

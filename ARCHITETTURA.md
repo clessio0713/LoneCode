@@ -186,3 +186,13 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 - **AI HUB rimosso del tutto**: `ai.rs`, `js_ai.js`, la scheda, il pulsante nel piè di pagina, il comando nella palette, le API `ai_*`, la preferenza `ai-hub.cfg`, i test e la dipendenza usata solo da lui. Nessuna richiesta di rete resta nel programma.
 - **Battute rimosse del tutto**: `persona.rs` non esiste più (nessun altro modulo lo usava), né `Mood`, né le righe su stderr, né `LONECODE_QUIET`. Il messaggio di chiusura è «LoneCode è stato chiuso. Puoi chiudere questa scheda.»
 - **Colori dell'interfaccia** dalla palette del logo attuale (rosso #FA160B, arancio #FD8201, giallo #FDD405, verde #38E356, azzurro #15F0F1, magenta #F50276), usata per pulsante principale, bordo e nome in alto. Il cambio colore del logo per linguaggio (§9.4) non è stato toccato.
+
+### 9.6 Git: clonazione e gestione delle repository
+
+- **Un solo Git**: `lonecode-git` (programma `git` vero) per stato, rami, commit, merge, conflitti, cronologia; `gitnet.rs` prepara le operazioni di rete (clone, fetch, pull, push) e `procs.rs` (`net_start`) le esegue come processi con avanzamento e «Annulla».
+- **Sicurezza**: ogni operazione di rete mostra prima il comando esatto e parte solo con conferma. Indirizzi con opzioni, `ext::` o password incorporate sono rifiutati. Il token si usa una volta, passa solo nell'ambiente del processo (mai in argomenti, indirizzo o file), con i gestori di credenziali disattivati per quel comando. Senza token vale il gestore delle credenziali di Git o la chiave/agente SSH. Nessun prompt nel terminale.
+- **Clone**: cartella esistente non vuota mai sovrascritta; clone fallito o annullato non lascia cartelle a metà; un clone riuscito non viene mai toccato. Al termine: riepilogo (linguaggi, file di configurazione, dipendenze) e «Apri in LoneCode».
+- **Push**: anteprima dei commit; si invia solo se HEAD non è cambiato dopo l'anteprima; mai forzato.
+- **Recenti**: `repos.cfg` nella cartella delle impostazioni; si vedono quelle spostate o sparite; «Togli dall'elenco» non cancella nulla dal disco.
+- **Comandi**: «Git: Clona repository…», «Git: Repository recenti…», «Git: Apri repository locale…» (Ctrl+Shift+P), pannello laterale e scheda Git (Fetch, Pull, Push, unisci ramo, cronologia, conflitti).
+- **Non verificato**: clone/push verso GitHub/GitLab/Bitbucket reali, SSH e Git Credential Manager (non c'è rete né Windows in questo ambiente): provati con Git vero su repository locali.

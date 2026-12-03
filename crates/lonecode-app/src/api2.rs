@@ -89,6 +89,23 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "git_diff" => git_diff(p),
         "git_filelog" => git_filelog(p),
         "git_show" => git_show(p),
+        "git_log" => git_log(p),
+        "git_commit_diff" => git_commit_diff(p),
+        "git_merge" => git_merge(p),
+        "git_merge_abort" => git_merge_end(p, false),
+        "git_merge_continue" => git_merge_end(p, true),
+        "git_resolve" => git_resolve(p),
+        "net_preview" => (|| {
+            let mut q = p.clone();
+            q.insert("confirm".into(), "1".into());
+            let c = crate::gitnet::build(&q)?;
+            Ok(Reply { text: format!(r#"{{"label":{},"display":{},"dest":{}}}"#, json_str(&c.label), json_str(&c.display), c.clone_dest.as_ref().map_or("null".to_string(), |d| json_str(&d.to_string_lossy()))) })
+        })(),
+        "git_push_preview" => crate::gitnet::push_preview(p).map(|text| Reply { text }),
+        "repo_info" => (|| crate::gitnet::repo_info(arg(p, "dir")?).map(|text| Reply { text }))(),
+        "repo_recent_list" => ok(crate::gitnet::recent_list()),
+        "repo_recent_add" => (|| crate::gitnet::recent_add(arg(p, "path")?).map(|_| Reply { text: String::new() }))(),
+        "repo_recent_remove" => (|| crate::gitnet::recent_remove(arg(p, "path")?).map(|_| Reply { text: String::new() }))(),
         "search2" => search2(p),
         "diff_text" => diff_text(p),
         "ext_list" => ext_list(),
@@ -367,7 +384,85 @@ fn git_state(p: &Params) -> Res {
         .collect();
     let branch = r.current_branch().unwrap_or_default();
     let branches: Vec<String> = r.branches().unwrap_or_default().iter().map(|s| json_str(s)).collect();
-    ok(format!(r#"{{"repo":true,"git":true,"root":{},"branch":{},"branches":[{}],"entries":[{}]}}"#, json_str(&top), json_str(&branch), branches.join(","), entries.join(",")))
+    let remote_branches: Vec<String> = r.remote_branches().unwrap_or_default().iter().map(|s| json_str(s)).collect();
+    let remotes: Vec<String> = r.remotes().unwrap_or_default().iter().map(|(n, u)| format!(r#"{{"name":{},"url":{}}}"#, json_str(n), json_str(u))).collect();
+    let upstream = r.upstream().map_or("null".to_string(), |u| json_str(&u));
+    let (ahead, behind) = r.ahead_behind().unwrap_or((0, 0));
+    let health = r.health().map_or("null".to_string(), |h| json_str(&h));
+    ok(format!(
+        r#"{{"repo":true,"git":true,"root":{},"branch":{},"branches":[{}],"remote_branches":[{}],"remotes":[{}],"upstream":{upstream},"ahead":{ahead},"behind":{behind},"merging":{},"health":{health},"entries":[{}]}}"#,
+        json_str(&top),
+        json_str(&branch),
+        branches.join(","),
+        remote_branches.join(","),
+        remotes.join(","),
+        b(r.merge_in_progress()),
+        entries.join(",")
+    ))
+}
+
+fn git_log(p: &Params) -> Res {
+    let r = git_root(p)?;
+    let n = p.get("max").and_then(|v| v.parse::<usize>().ok()).unwrap_or(100).clamp(1, 500);
+    let l: Vec<String> = r.log_all(n).map_err(|e| e.to_string())?.iter().map(|(h, t, a, s)| format!(r#"{{"hash":{},"time":{t},"author":{},"subject":{}}}"#, json_str(h), json_str(a), json_str(s))).collect();
+    ok(format!("[{}]", l.join(",")))
+}
+
+fn git_commit_diff(p: &Params) -> Res {
+    let r = git_root(p)?;
+    let t = r.commit_diff(arg(p, "hash")?, p.get("against").map(String::as_str).filter(|s| !s.is_empty())).map_err(|e| e.to_string())?;
+    ok(t)
+}
+
+fn git_merge(p: &Params) -> Res {
+    if !flag(p, "confirm") {
+        return Err("serve la tua conferma per unire un ramo in quello attuale".into());
+    }
+    let r = git_root(p)?;
+    if r.merge_in_progress() {
+        return Err("c'è già un merge in corso: concludilo o annullalo".into());
+    }
+    let n = arg(p, "name")?;
+    match r.merge(n, arg(p, "author")?, arg(p, "email")?) {
+        Ok(()) => ok(format!("«{n}» unito nel ramo attuale.")),
+        Err(e) if r.merge_in_progress() => Err(format!("Il merge ha creato dei conflitti: risolvili nella scheda Git (o annulla il merge). {e}")),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn git_merge_end(p: &Params, cont: bool) -> Res {
+    let r = git_root(p)?;
+    if !r.merge_in_progress() {
+        return Err("non c'è nessun merge in corso".into());
+    }
+    if cont {
+        if r.status().map_err(|e| e.to_string())?.iter().any(|e| is_conflict(e.index, e.worktree)) {
+            return Err("ci sono ancora file in conflitto: risolvili prima".into());
+        }
+        let c = r.merge_continue(arg(p, "author")?, arg(p, "email")?).map_err(|e| e.to_string())?;
+        ok(format!("Merge concluso: {}", c.subject))
+    } else {
+        if !flag(p, "confirm") {
+            return Err("serve la tua conferma per annullare il merge".into());
+        }
+        r.merge_abort().map_err(|e| e.to_string())?;
+        ok("Merge annullato: i file sono tornati com'erano.")
+    }
+}
+
+fn git_resolve(p: &Params) -> Res {
+    if !flag(p, "confirm") {
+        return Err("serve la tua conferma: la versione scartata del file andrà persa (resta nello storico del merge)".into());
+    }
+    let r = git_root(p)?;
+    let path = arg(p, "path")?;
+    let ours = match arg(p, "side")? {
+        "ours" => true,
+        "theirs" => false,
+        _ => return Err("lato non valido".into()),
+    };
+    r.resolve_with(path, ours).map_err(|e| e.to_string())?;
+    ok(format!("«{path}» risolto."))
 }
 
 fn git_init(p: &Params) -> Res {
@@ -646,6 +741,53 @@ mod tests {
         assert_eq!(s(py, "cat"), "general");
         assert!(call("cat_delete", &[("id", "web")]).is_err());
         assert!(call("cat_add", &[("label", "")]).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn merge_conflicts_are_resolved_or_aborted_only_with_confirmation_and_state_reports_remote_info() {
+        if lonecode_run::find_working("git").is_none() {
+            return;
+        }
+        let (_g, d) = sandbox("merge");
+        let pd = d.to_str().unwrap();
+        let g = |a: &[&str]| {
+            let o = std::process::Command::new("git").current_dir(&d).args(["-c", "user.name=T", "-c", "user.email=t@e.com"]).args(a).output().unwrap();
+            assert!(o.status.success(), "{a:?}: {}", String::from_utf8_lossy(&o.stderr));
+        };
+        g(&["init", "-q", "-b", "main"]);
+        fs::write(d.join("a.txt"), "base\n").unwrap();
+        g(&["add", "."]);
+        g(&["commit", "-qm", "base"]);
+        g(&["checkout", "-qb", "altro"]);
+        fs::write(d.join("a.txt"), "altro\n").unwrap();
+        g(&["commit", "-qam", "altro"]);
+        g(&["checkout", "-q", "main"]);
+        fs::write(d.join("a.txt"), "main\n").unwrap();
+        g(&["commit", "-qam", "main"]);
+        let t = |n: &str, kv: &[(&str, &str)]| -> Result<String, String> { handle(n, &params(kv)).unwrap().map(|r| r.text) };
+        let log = call("git_log", &[("dir", pd)]).unwrap();
+        assert_eq!(s(log.idx(0).unwrap(), "subject"), "main");
+        assert!(t("git_merge", &[("dir", pd), ("name", "altro"), ("author", "T"), ("email", "t@e.com")]).is_err(), "serve conferma");
+        let e = t("git_merge", &[("dir", pd), ("name", "altro"), ("author", "T"), ("email", "t@e.com"), ("confirm", "1")]).unwrap_err();
+        assert!(e.contains("conflitti"), "{e}");
+        let st = call("git_state", &[("dir", pd)]).unwrap();
+        assert_eq!(st.get("merging").unwrap().as_bool(), Some(true));
+        assert!(st.get("remotes").unwrap().idx(0).is_none() && st.get("upstream").unwrap().as_str().is_none());
+        assert!(t("git_merge_continue", &[("dir", pd), ("author", "T"), ("email", "t@e.com")]).unwrap_err().contains("conflitto"));
+        assert!(t("git_resolve", &[("dir", pd), ("path", "a.txt"), ("side", "ours")]).is_err(), "serve conferma");
+        t("git_resolve", &[("dir", pd), ("path", "a.txt"), ("side", "theirs"), ("confirm", "1")]).unwrap();
+        assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "altro\n");
+        t("git_merge_continue", &[("dir", pd), ("author", "T"), ("email", "t@e.com")]).unwrap();
+        assert_eq!(call("git_state", &[("dir", pd)]).unwrap().get("merging").unwrap().as_bool(), Some(false));
+        // annullare un merge richiede conferma e ripristina i file
+        g(&["checkout", "-qb", "terzo", "HEAD~1"]);
+        fs::write(d.join("a.txt"), "terzo\n").unwrap();
+        g(&["commit", "-qam", "terzo"]);
+        let _ = t("git_merge", &[("dir", pd), ("name", "main"), ("author", "T"), ("email", "t@e.com"), ("confirm", "1")]);
+        assert!(t("git_merge_abort", &[("dir", pd)]).is_err());
+        t("git_merge_abort", &[("dir", pd), ("confirm", "1")]).unwrap();
+        assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "terzo\n");
         let _ = fs::remove_dir_all(&d);
     }
 

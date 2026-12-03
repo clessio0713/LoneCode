@@ -261,6 +261,8 @@ async function formGit(f) {
   $("gitb").textContent = "⎇ " + st.branch;
   const S = SET();
   const sel = el("select", {}, (st.branches.length ? st.branches : [st.branch]).map((b) => el("option", {value: b, textContent: b}))); sel.value = st.branch;
+  (st.remote_branches || []).map((r) => r.slice(r.indexOf("/") + 1)).filter((n, i, a) => a.indexOf(n) === i && !st.branches.includes(n)).forEach((n) => sel.appendChild(el("option", {value: n, textContent: "↓ " + n + " (dal server)"})));
+  sel.value = st.branch;
   sel.onchange = async () => { if (isAnyDirty() && !(await confirmBox("Cambio ramo", "Ci sono file con modifiche non salvate nell'editor: salvale prima, altrimenti Git potrebbe rifiutare o ricaricare i file.\n\nContinuare comunque?", "Continua"))) { sel.value = st.branch; return; } try { showOut(await call("git_checkout", {dir, name: sel.value}), false); await reloadClean(); } catch (e) { showOut(e.message, true); } formGit(f); };
   f.appendChild(labelOf("Ramo attuale", sel));
   f.appendChild(el("button", {className: "btn", textContent: "Nuovo ramo…", onclick: async () => { const n = await askText("Nuovo ramo", "Nome del ramo", ""); if (!n) return; try { showOut(await call("git_branch_new", {dir, name: n}), false); } catch (e) { showOut(e.message, true); } formGit(f); }}));
@@ -275,7 +277,7 @@ async function formGit(f) {
     try { showOut(await call("git_commit", {dir, message: msg.value.trim(), name: nm.value.trim(), email: em.value.trim()}), false); } catch (e) { showOut(e.message, true); }
     formGit(f);
   }}));
-  f.appendChild(el("div", {className: "note", textContent: "Niente push/pull automatici: la rete resta spenta. Usa il terminale se ti servono."}));
+  gitExtras(f, st, dir);
   // elenco file a destra
   const o = $("out"); o.textContent = "";
   o.appendChild(el("div", {className: "grp", textContent: "Ramo " + st.branch + " — " + (st.entries.length ? st.entries.length + " file cambiati" : "tutto pulito")}));
@@ -286,6 +288,7 @@ async function formGit(f) {
     row.appendChild(el("span", {className: "path", textContent: (e.conflict ? "⚠ " : "") + e.path, title: "Apri", onclick: () => openFile(join(st.root, e.path))}));
     row.appendChild(el("button", {className: "btn sm", textContent: "Diff", onclick: async () => { try { const d = await call("git_diff", {dir, path: e.path, staged: staged && !dirty ? "1" : ""}); await dialog("Diff: " + e.path, [diffNode(d)], [{label: "Chiudi", cls: "primary", value: true}], {wide: true}); } catch (er) { showMsg(er.message); } }}));
     if (dirty || e.i === "?") row.appendChild(el("button", {className: "btn sm", textContent: "+ Stage", onclick: async () => { try { await call("git_stage", {dir, paths: e.path}); } catch (er) { showMsg(er.message); } formGit(f); }}));
+    if (e.conflict) gitConflictButtons(row, dir, e.path, st, f);
     if (staged) row.appendChild(el("button", {className: "btn sm", textContent: "− Unstage", onclick: async () => { try { await call("git_unstage", {dir, paths: e.path}); } catch (er) { showMsg(er.message); } formGit(f); }}));
     o.appendChild(row);
   });

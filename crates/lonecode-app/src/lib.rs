@@ -5,6 +5,7 @@ pub mod actions;
 pub mod api2;
 pub mod catalog;
 pub mod fileio;
+pub mod gitnet;
 pub mod json;
 pub mod logo;
 pub mod procs;

@@ -168,6 +168,7 @@ const CMDS = [
   ["side", "Vista: pannello laterale", "Ctrl+B", () => showRight($("rside").hidden)], ["fn", "Vista: elenco funzioni", "", () => showRight(true, "func")], ["hist", "Vista: cronologia del file", "", () => showRight(true, "hist")], ["tasks", "Vista: attività", "", () => showRight(true, "task")], ["ext", "Vista: estensioni", "", () => showRight(true, "ext")],
   ["t_scan", "Strumenti: Sicurezza", "", () => openTool("scan")], ["t_search", "Strumenti: Cerca nei file", "Ctrl+Shift+F", () => openTool("search")], ["t_diff", "Strumenti: Confronta", "", () => openTool("diff")],
   ["t_git", "Strumenti: Git", "", () => openTool("git")], ["t_snap", "Strumenti: Snapshot", "", () => openTool("snap")], ["t_cat", "Strumenti: Catalogo linguaggi", "", () => openTool("cat")],
+  ["clone", "Git: Clona repository…", "", cloneDialog], ["recentrepos", "Git: Repository recenti…", "", recentReposDialog], ["openrepo", "Git: Apri repository locale…", "", openRepoLocal],
   ["compilers", "Compilatori e interpreti (rileva / installa)", "", compilersDialog],
   ["workspace", "Workspace: salva lo stato ora", "", async () => { wsSave(); toast("Stato dell'area di lavoro salvato (cartella e file aperti)."); }],
   ["settings", "Impostazioni e scorciatoie…", "Ctrl+,", settingsDialog], ["palette", "Palette dei comandi", "Ctrl+Shift+P", paletteOpen],

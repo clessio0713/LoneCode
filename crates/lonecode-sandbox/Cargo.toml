@@ -1,0 +1,10 @@
+[package]
+name = "lonecode-sandbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+lonecode-core = { path = "../lonecode-core" }
+lonecode-run = { path = "../lonecode-run" }

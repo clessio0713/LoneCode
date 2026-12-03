@@ -1,0 +1,538 @@
+//! Server locale di LoneCode (solo libreria standard).
+//!
+//! SICUREZZA: ascolta solo su 127.0.0.1 con porta casuale. Ogni richiesta deve
+//! avere l'intestazione `Host` del server stesso (contro il DNS rebinding); la
+//! pagina si apre solo con il token segreto nell'indirizzo; le chiamate `/api/*`
+//! richiedono il token in `X-LC-Token` (un'intestazione personalizzata impedisce
+//! ad altri siti di chiamare l'API dal browser) e, se presente, `Origin` uguale
+//! al server. Il server si chiude da solo se il browser smette di rispondere.
+
+use crate::actions::{self, Params};
+use crate::procs::Procs;
+use std::collections::hash_map::RandomState;
+use std::collections::HashMap;
+use std::hash::{BuildHasher, Hasher};
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const PAGE: &str = concat!(include_str!("ui/head.html"), include_str!("ui/js1.js"), include_str!("ui/js2.js"), include_str!("ui/js4.js"), include_str!("ui/js5.js"), include_str!("ui/js_logo.js"), include_str!("ui/js3.js"));
+const LOGO: &[u8] = include_bytes!("../assets/logo.png");
+const LOGO_MASK: &[u8] = include_bytes!("../assets/logo-mask.png");
+const MAX_HEADERS: usize = 32 * 1024;
+const MAX_BODY: usize = 24 * 1024 * 1024;
+
+pub struct App {
+    pub token: String,
+    pub port: u16,
+    quit: AtomicBool,
+    last_ping: Mutex<Option<Instant>>,
+    procs: Procs,
+}
+
+impl App {
+    pub fn request_quit(&self) {
+        self.quit.store(true, Ordering::SeqCst);
+    }
+
+    /// Indirizzo da aprire nel browser.
+    pub fn url(&self) -> String {
+        format!("http://127.0.0.1:{}/?t={}", self.port, self.token)
+    }
+}
+
+fn nanos() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)
+}
+
+/// Token casuale di 256 bit. `RandomState` è inizializzato dal sistema operativo.
+fn random_token() -> String {
+    let mut s = String::new();
+    for i in 0..4u64 {
+        let mut h = RandomState::new().build_hasher();
+        h.write_u64(nanos().wrapping_add(i));
+        s.push_str(&format!("{:016x}", h.finish()));
+    }
+    s
+}
+
+pub fn bind() -> io::Result<(TcpListener, Arc<App>)> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    let app = Arc::new(App {
+        token: random_token(),
+        port,
+        quit: AtomicBool::new(false),
+        last_ping: Mutex::new(None),
+        procs: Procs::new(),
+    });
+    Ok((listener, app))
+}
+
+/// Gestisce le connessioni finché non arriva `quit`, oppure il browser non dà
+/// segni di vita per `idle` (dopo il primo contatto) o `first_contact` (all'avvio).
+pub fn serve(listener: TcpListener, app: Arc<App>, idle: Duration, first_contact: Duration) {
+    let _ = listener.set_nonblocking(true);
+    let started = Instant::now();
+    loop {
+        if app.quit.load(Ordering::SeqCst) {
+            break;
+        }
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let _ = stream.set_nonblocking(false);
+                let app = Arc::clone(&app);
+                thread::spawn(move || handle(stream, &app));
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(30)),
+            Err(_) => thread::sleep(Duration::from_millis(100)),
+        }
+        let last = *app.last_ping.lock().unwrap();
+        match last {
+            Some(t) if t.elapsed() > idle => break,
+            None if started.elapsed() > first_contact => break,
+            _ => {}
+        }
+    }
+}
+
+// ------------------------------------------------------------ HTTP minimo
+
+struct Req {
+    method: String,
+    path: String,
+    query: String,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+struct Resp {
+    status: u16,
+    ctype: &'static str,
+    body: Vec<u8>,
+}
+
+fn text_resp(status: u16, msg: &str) -> Resp {
+    Resp { status, ctype: "text/plain; charset=utf-8", body: msg.as_bytes().to_vec() }
+}
+
+fn status_text(code: u16) -> &'static str {
+    match code {
+        200 => "OK",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        _ => "Error",
+    }
+}
+
+fn write_resp(s: &mut TcpStream, r: &Resp) {
+    let head = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
+         X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\
+         Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'\r\n\
+         Connection: close\r\n\r\n",
+        r.status,
+        status_text(r.status),
+        r.ctype,
+        r.body.len()
+    );
+    let _ = s.write_all(head.as_bytes());
+    let _ = s.write_all(&r.body);
+    let _ = s.flush();
+}
+
+fn find_subslice(h: &[u8], n: &[u8]) -> Option<usize> {
+    h.windows(n.len()).position(|w| w == n)
+}
+
+fn read_request(s: &mut TcpStream) -> Result<Req, String> {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let head_end = loop {
+        if let Some(i) = find_subslice(&buf, b"\r\n\r\n") {
+            break i;
+        }
+        if buf.len() > MAX_HEADERS {
+            return Err("intestazioni troppo grandi".into());
+        }
+        match s.read(&mut chunk) {
+            Ok(0) => return Err("connessione chiusa".into()),
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+    let mut lines = head.split("\r\n");
+    let first = lines.next().ok_or("richiesta vuota")?;
+    let mut parts = first.split(' ');
+    let method = parts.next().ok_or("metodo mancante")?.to_string();
+    let target = parts.next().ok_or("percorso mancante")?;
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let mut headers = HashMap::new();
+    for l in lines {
+        if let Some((k, v)) = l.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+    let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    if len > MAX_BODY {
+        return Err("corpo troppo grande".into());
+    }
+    let mut body = buf[head_end + 4..].to_vec();
+    while body.len() < len {
+        match s.read(&mut chunk) {
+            Ok(0) => return Err("corpo incompleto".into()),
+            Ok(n) => body.extend_from_slice(&chunk[..n]),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    body.truncate(len);
+    Ok(Req { method, path: path.to_string(), query: query.to_string(), headers, body })
+}
+
+fn handle(mut s: TcpStream, app: &App) {
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = s.set_write_timeout(Some(Duration::from_secs(5)));
+    let resp = match read_request(&mut s) {
+        Ok(r) => route(&r, app),
+        Err(e) => text_resp(400, &e),
+    };
+    write_resp(&mut s, &resp);
+}
+
+// ------------------------------------------------------------- Percorsi
+
+/// Decodifica `application/x-www-form-urlencoded`.
+pub fn parse_form(input: &str) -> Params {
+    fn dec(s: &str) -> String {
+        let b = s.as_bytes();
+        let mut out = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            match b[i] {
+                b'+' => out.push(b' '),
+                b'%' if i + 2 < b.len() => {
+                    let h = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|x| u8::from_str_radix(x, 16).ok());
+                    match h {
+                        Some(v) => {
+                            out.push(v);
+                            i += 2;
+                        }
+                        None => out.push(b'%'),
+                    }
+                }
+                c => out.push(c),
+            }
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+    input
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let (k, v) = p.split_once('=').unwrap_or((p, ""));
+            (dec(k), dec(v))
+        })
+        .collect()
+}
+
+/// Escape di una stringa per JSON.
+pub fn json_str(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() + 2);
+    o.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+fn eq_const_time(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn json_resp(body: String) -> Resp {
+    Resp { status: 200, ctype: "application/json; charset=utf-8", body: body.into_bytes() }
+}
+
+fn route(r: &Req, app: &App) -> Resp {
+    let own = [format!("127.0.0.1:{}", app.port), format!("localhost:{}", app.port)];
+    if !r.headers.get("host").is_some_and(|h| own.contains(h)) {
+        return text_resp(403, "host non consentito");
+    }
+    match (r.method.as_str(), r.path.as_str()) {
+        ("GET", "/") => {
+            let ok = parse_form(&r.query).get("t").is_some_and(|t| eq_const_time(t, &app.token));
+            if !ok {
+                return text_resp(403, "token mancante o errato: apri LoneCode dal programma");
+            }
+            Resp {
+                status: 200,
+                ctype: "text/html; charset=utf-8",
+                body: PAGE.replace("{{VERSION}}", crate::VERSION).into_bytes(),
+            }
+        }
+        ("GET", "/logo.png") => Resp { status: 200, ctype: "image/png", body: LOGO.to_vec() },
+        ("GET", "/logo-mask.png") => Resp { status: 200, ctype: "image/png", body: LOGO_MASK.to_vec() },
+        ("POST", p) if p.starts_with("/api/") => api(&p[5..], r, app, &own),
+        _ => text_resp(404, "non trovato"),
+    }
+}
+
+fn api(name: &str, r: &Req, app: &App, own: &[String; 2]) -> Resp {
+    if let Some(origin) = r.headers.get("origin") {
+        let allowed = own.iter().any(|h| origin == &format!("http://{h}"));
+        if !allowed {
+            return text_resp(403, "origine non consentita");
+        }
+    }
+    if !r.headers.get("x-lc-token").is_some_and(|t| eq_const_time(t, &app.token)) {
+        return text_resp(403, "token errato");
+    }
+    match name {
+        "ping" => {
+            *app.last_ping.lock().unwrap() = Some(Instant::now());
+            json_resp(r#"{"ok":true}"#.into())
+        }
+        "quit" => {
+            app.procs.kill_all();
+            app.request_quit();
+            json_resp(r#"{"ok":true}"#.into())
+        }
+        _ => {
+            let params = parse_form(&String::from_utf8_lossy(&r.body));
+            let result = if let Some(res) = app.procs.handle(name, &params) {
+                res
+            } else if let Some(res) = crate::api2::handle(name, &params) {
+                res
+            } else {
+                actions::dispatch(name, &params)
+            };
+            match result {
+                Ok(rep) => json_resp(format!(r#"{{"ok":true,"text":{}}}"#, json_str(&rep.text))),
+                Err(e) => json_resp(format!(r#"{{"ok":false,"error":{}}}"#, json_str(&e))),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn start() -> (Arc<App>, thread::JoinHandle<()>) {
+        let (l, app) = bind().unwrap();
+        let a = Arc::clone(&app);
+        let h = thread::spawn(move || serve(l, a, Duration::from_secs(60), Duration::from_secs(60)));
+        (app, h)
+    }
+
+    fn http(port: u16, raw: &str) -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(raw.as_bytes()).unwrap();
+        let mut bytes = Vec::new();
+        let _ = s.read_to_end(&mut bytes);
+        // Il corpo può essere binario (il logo PNG): conversione tollerante.
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    fn get(app: &App, path: &str, host: &str) -> String {
+        http(app.port, &format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n"))
+    }
+
+    fn post(app: &App, name: &str, body: &str, token: Option<&str>, origin: Option<&str>) -> String {
+        let mut h = format!("POST /api/{name} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: {}\r\n", app.port, body.len());
+        if let Some(t) = token {
+            h.push_str(&format!("X-LC-Token: {t}\r\n"));
+        }
+        if let Some(o) = origin {
+            h.push_str(&format!("Origin: {o}\r\n"));
+        }
+        http(app.port, &format!("{h}\r\n{body}"))
+    }
+
+    fn stop(app: &App, h: thread::JoinHandle<()>) {
+        app.request_quit();
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn form_and_json_helpers() {
+        let p = parse_form("a=x+y&b=%C3%A8%2F&c=&d");
+        assert_eq!(p["a"], "x y");
+        assert_eq!(p["b"], "è/");
+        assert_eq!(p["c"], "");
+        assert_eq!(p["d"], "");
+        assert_eq!(parse_form("x=100%")["x"], "100%");
+        assert_eq!(parse_form("x=%zz")["x"], "%zz");
+        assert_eq!(json_str("a\"b\\c\n\u{1}è"), "\"a\\\"b\\\\c\\n\\u0001è\"");
+    }
+
+    #[test]
+    fn tokens_are_long_and_unique() {
+        let a = random_token();
+        let b = random_token();
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn page_requires_token_and_good_host() {
+        let (app, h) = start();
+        let host = format!("127.0.0.1:{}", app.port);
+        let ok = get(&app, &format!("/?t={}", app.token), &host);
+        assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
+        assert!(ok.contains("LoneCode") && ok.contains(crate::VERSION));
+        assert!(!ok.contains("{{VERSION}}"));
+        assert!(get(&app, "/", &host).starts_with("HTTP/1.1 403"));
+        assert!(get(&app, "/?t=sbagliato", &host).starts_with("HTTP/1.1 403"));
+        // DNS rebinding: stessa porta ma host diverso.
+        assert!(get(&app, &format!("/?t={}", app.token), "evil.example").starts_with("HTTP/1.1 403"));
+        assert!(get(&app, "/logo.png", &host).starts_with("HTTP/1.1 200"));
+        assert!(get(&app, "/logo-mask.png", &host).starts_with("HTTP/1.1 200"), "sagoma del logo");
+        assert!(get(&app, "/altro", &host).starts_with("HTTP/1.1 404"));
+        stop(&app, h);
+    }
+
+    #[test]
+    fn security_headers_present() {
+        let (app, h) = start();
+        let r = get(&app, "/logo.png", &format!("127.0.0.1:{}", app.port));
+        assert!(r.contains("Content-Security-Policy: default-src 'none'"));
+        assert!(r.contains("X-Content-Type-Options: nosniff"));
+        stop(&app, h);
+    }
+
+    #[test]
+    fn api_requires_token_and_same_origin() {
+        let (app, h) = start();
+        let t = app.token.clone();
+        assert!(post(&app, "version", "", None, None).starts_with("HTTP/1.1 403"));
+        assert!(post(&app, "version", "", Some("no"), None).starts_with("HTTP/1.1 403"));
+        assert!(post(&app, "version", "", Some(&t), Some("http://evil.example")).starts_with("HTTP/1.1 403"));
+        let ok = post(&app, "version", "", Some(&t), Some(&format!("http://127.0.0.1:{}", app.port)));
+        assert!(ok.starts_with("HTTP/1.1 200") && ok.contains(r#""ok":true"#) && ok.contains("LoneCode"));
+        // GET sull'API non è permesso.
+        let g = get(&app, "/api/version", &format!("127.0.0.1:{}", app.port));
+        assert!(g.starts_with("HTTP/1.1 404"));
+        stop(&app, h);
+    }
+
+    #[test]
+    fn api_errors_are_reported_as_json() {
+        let (app, h) = start();
+        let t = app.token.clone();
+        let r = post(&app, "scan", "dir=%2Fnon%2Fesiste", Some(&t), None);
+        assert!(r.contains(r#""ok":false"#) && r.contains("cartella non trovata"));
+        let r = post(&app, "boh", "", Some(&t), None);
+        assert!(r.contains("comando sconosciuto"));
+        stop(&app, h);
+    }
+
+    #[test]
+    fn write_read_over_http_including_large_body() {
+        let (app, h) = start();
+        let t = app.token.clone();
+        let d = std::env::temp_dir().join(format!("lc_srv_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let f = d.join("n.txt");
+        let content = "riga è\n".repeat(50_000); // ~400 KB: oltre un singolo pacchetto
+        let enc: String = content.bytes().map(|b| format!("%{b:02X}")).collect();
+        let body = format!("path={}&content={}", f.to_str().unwrap().replace('/', "%2F"), enc);
+        let r = post(&app, "write", &body, Some(&t), None);
+        assert!(r.contains(r#""ok":true"#), "{}", &r[..r.len().min(300)]);
+        assert_eq!(fs::read_to_string(&f).unwrap(), content);
+        fs::remove_dir_all(&d).unwrap();
+        stop(&app, h);
+    }
+
+    #[test]
+    fn quit_stops_server() {
+        let (app, h) = start();
+        let t = app.token.clone();
+        assert!(post(&app, "quit", "", Some(&t), None).contains(r#""ok":true"#));
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn exits_when_browser_never_shows_up() {
+        let (l, app) = bind().unwrap();
+        let start = Instant::now();
+        serve(l, app, Duration::from_secs(60), Duration::from_millis(150));
+        assert!(start.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn exits_when_pings_stop() {
+        let (l, app) = bind().unwrap();
+        let a = Arc::clone(&app);
+        let h = thread::spawn(move || serve(l, a, Duration::from_millis(200), Duration::from_secs(60)));
+        let t = app.token.clone();
+        assert!(post(&app, "ping", "", Some(&t), None).contains(r#""ok":true"#));
+        h.join().unwrap(); // senza altri ping, si chiude da solo
+    }
+
+    #[test]
+    fn malformed_requests_do_not_crash() {
+        let (app, h) = start();
+        let _ = http(app.port, "\r\n\r\n");
+        let _ = http(app.port, "GET\r\n\r\n");
+        let big = format!("POST /api/x HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 99999999\r\n\r\n", app.port);
+        assert!(http(app.port, &big).starts_with("HTTP/1.1 400"));
+        // il server continua a rispondere
+        assert!(get(&app, "/logo.png", &format!("127.0.0.1:{}", app.port)).starts_with("HTTP/1.1 200"));
+        stop(&app, h);
+    }
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::PAGE;
+
+    /// Ogni `$("id")` usato dal JavaScript deve esistere nell'HTML (o essere creato dal codice).
+    #[test]
+    fn every_dom_id_used_by_js_exists() {
+        let created = ["dyn"];
+        let mut missing = Vec::new();
+        for part in PAGE.split("$(\"").skip(1) {
+            let id = part.split('"').next().unwrap_or("");
+            if id.is_empty() || created.contains(&id) {
+                continue;
+            }
+            if !PAGE.contains(&format!("id=\"{id}\"")) {
+                missing.push(id.to_string());
+            }
+        }
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "id mancanti nella pagina: {missing:?}");
+    }
+
+    #[test]
+    fn page_has_no_leftover_removed_tools_and_has_required_ones() {
+        let tabs = PAGE.split("const TOOLS = [").nth(1).and_then(|s| s.split("];").next()).unwrap_or("");
+        for want in ["Sicurezza", "Cerca", "Confronta", "Git", "Snapshot", "Catalogo"] {
+            assert!(tabs.contains(want), "scheda mancante: {want}");
+        }
+        for gone in ["Linguaggi", "Scarica linguaggi", "Esegui"] {
+            assert!(!tabs.contains(gone), "scheda da rimuovere ancora presente: {gone}");
+        }
+        assert!(PAGE.contains("Pulisci codice") && PAGE.contains("id=\"run\""));
+        assert!(!PAGE.contains("confirm(") && !PAGE.contains("prompt("), "niente confirm/prompt del browser");
+    }
+}

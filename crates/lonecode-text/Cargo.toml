@@ -1,0 +1,7 @@
+[package]
+name = "lonecode-text"
+description = "Buffer di testo di LoneCode con undo/redo e modifiche multi-cursore"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true

@@ -1,0 +1,188 @@
+# LoneCode – Architettura (FASE 1)
+
+Autore del progetto: Clessio. Linguaggio: **Rust** (scelta del committente, applicata a tutti i componenti).
+
+## 1. Fattibilità
+
+LoneCode è fattibile come progetto a lungo termine, ma non come singola consegna: un IDE competitivo con VS Code/JetBrains richiede anni-uomo. Il piano a 10 fasi è realistico solo se ogni fase viene consegnata, testata e documentata prima della successiva.
+
+Limiti tecnici dichiarati onestamente:
+- **iOS/Android**: solo un sottoinsieme (editor, Git, AI, sincronizzazione). Debugger, sandbox OS e toolchain native non sono portabili su mobile.
+- **Compatibilità VS Code**: solo parziale (temi, snippet, grammatiche TextMate, configurazioni, alcuni language server via LSP). Le estensioni che dipendono dall'API Node/Electron di VS Code non girano senza una shim dedicata: non promessa.
+- **Sandbox**: l'isolamento reale dipende dall'OS (Linux: namespaces/seccomp/Landlock; macOS: Seatbelt; Windows: AppContainer/Job Objects). Nessuna protezione sarà dichiarata "completa" senza test.
+- **Tutto in Rust**: scelta coerente per sicurezza e memoria. Le parti oggi dominate da altri linguaggi (language server, debug adapter, grammatiche) vengono usate come processi esterni tramite protocolli standard (LSP, DAP), non riscritte.
+
+## 2. Linguaggio: tutto Rust
+
+| Componente | Soluzione in Rust |
+|---|---|
+| Core, eventi, permessi | crate `lonecode-core` |
+| Buffer di testo, undo/redo, multi-cursor | crate `lonecode-text` (rope/gap buffer) |
+| Registro attività a prova di manomissione | crate `lonecode-audit` (hash chain) |
+| UI | `egui`/`iced` o `wgpu` + `winit` (da valutare in FASE 3) |
+| Highlighting | `tree-sitter` |
+| LSP / DAP | client in Rust su processi esterni |
+| Git | `gix` (gitoxide) o `git2` |
+| Plugin | WebAssembly (`wasmtime`), isolati per costruzione |
+| Sandbox | crate dedicato per OS (`landlock`, `seccompiler`, ecc.) |
+| AI | trait `ModelProvider`, backend locale (llama.cpp via FFI/`candle`) e cloud (HTTP) |
+| Cifratura | `age` / `chacha20poly1305` (crate RustCrypto) |
+
+## 3. Struttura delle cartelle
+
+```
+lonecode/
+├── Cargo.toml                 # workspace
+├── ARCHITETTURA.md
+├── crates/
+│   ├── lonecode-core/        # eventi, permessi, API plugin   (FASE 2) ✔
+│   ├── lonecode-text/        # buffer di testo, undo/redo     (FASE 3) ✔ base
+│   ├── lonecode-audit/       # log con hash chain             (FASE 7) ✔ base
+│   ├── lonecode-search/      # ricerca/sostituzione, globale  (FASE 3) ✔ base
+│   ├── lonecode-security/    # scanner credenziali esposte    (FASE 7) ✔ base
+│   ├── lonecode-run/         # esecuzione processi, toolchain (FASE 4) ✔ base
+│   ├── lonecode-diff/        # confronto file (Myers)         (FASE 3) ✔ base
+│   ├── lonecode-git/         # Git tramite CLI, senza rete    (FASE 5) ✔ base
+│   ├── lonecode-snapshot/    # snapshot e ripristino          (FASE 7) ✔ base
+│   ├── lonecode-sandbox/     # isolamento rete/PID (Linux)    (FASE 7) ✔ parziale
+│   ├── lonecode-plugins/     # manifesto e permessi plugin    (FASE 9) ✔ solo manifesto
+│   ├── lonecode-editor/      # schede, split, sessione        (FASE 3) ✔ solo modello
+│   ├── lonecode-cli/         # comando `lonecode`            ✔ strumenti testuali
+│   ├── lonecode-editor/      # sessioni, split, tab           (FASE 3)
+│   ├── lonecode-ui/          # interfaccia grafica            (FASE 3)
+│   ├── lonecode-lang/        # toolchain, LSP, esecuzione     (FASE 4)
+│   ├── lonecode-debug/       # DAP, profiling                 (FASE 5)
+│   ├── lonecode-git/         # Git                            (FASE 5)
+│   ├── lonecode-ai/          # provider, agente, NL→code      (FASE 6)
+│   ├── lonecode-sandbox/     # isolamento OS                  (FASE 7)
+│   ├── lonecode-data/        # database e API client          (FASE 8)
+│   └── lonecode-plugins/     # runtime Wasm, marketplace      (FASE 9)
+└── docs/
+```
+
+## 4. Principi architetturali
+
+1. **Core minimale e a eventi**: i crate comunicano tramite bus di eventi tipizzati e API esplicite, non tramite stato globale.
+2. **Permessi deny-by-default**: rete, filesystem e processi richiedono una concessione esplicita (`Permission`) registrata nel log.
+3. **Operazioni importanti = piano + conferma**: l'agente AI produce un `Plan`, che passa da un `ConfirmationGate` prima dell'esecuzione.
+4. **Audit append-only**: ogni azione rilevante è scritta in un registro a catena di hash; la manomissione è rilevabile.
+5. **Nessuna telemetria**: non esiste codice di rete nel core.
+
+## 5. Dipendenze
+
+Questa sessione non ha accesso alla rete per scaricare crate. Le FASI 1–2 usano quindi **solo la libreria standard**. Le dipendenze elencate sopra (tree-sitter, wasmtime, gix, ecc.) verranno aggiunte dalla FASE 3 in poi, in un ambiente con accesso ai registry.
+
+## 6. Rischi principali
+
+| Rischio | Gravità | Mitigazione |
+|---|---|---|
+| Portata enorme | Alta | Fasi consegnabili, test per ogni crate |
+| Sandbox incompleta per OS | Alta | Test di evasione, nessuna dichiarazione non verificata |
+| Plugin malevoli | Alta | Wasm, permessi granulari, firma e revisione |
+| Supply chain delle dipendenze | Alta | `cargo-deny`, `cargo-audit`, lockfile |
+| Compatibilità VS Code | Media | Dichiarata parziale |
+| Prestazioni su milioni di righe | Media | Rope, caricamento lazy, benchmark |
+| Mobile limitato | Media | Sottoinsieme esplicito di funzioni |
+
+## 7. Stato
+
+Verificato con `cargo test --offline`: 127 test superati, 0 falliti.
+
+| Fase | Stato |
+|---|---|
+| 1 Analisi e architettura | Completata (questo documento) |
+| 2 Core modulare | Base implementata e testata (std-only) |
+| 3 Editor | Buffer con undo/redo e multi-cursore; ricerca e sostituzione senza regex; confronto file (diff); modello di schede/split/sessione; UI non iniziata |
+| 4 Compilazione/esecuzione | Rilevamento toolchain ed esecuzione con timeout; niente terminale, debug o gestione dipendenze |
+| 5 Git | Status, add, commit, log, rami, merge, diff tramite `git` installato; niente push/pull/clone, niente risoluzione conflitti, niente diff visuale |
+| 7 Sicurezza | Registro audit a catena di hash, scanner di credenziali, snapshot con verifica SHA-256, sandbox Linux (rete, PID, IPC isolati, verificato da test); **filesystem non isolato, nessun limite di risorse, nessuna sandbox su macOS/Windows, nessuna cifratura** |
+| 9 Plugin | Manifesto con permessi dichiarati e calcolo dei permessi effettivi; **nessun runtime, marketplace o firma** |
+| 6, 8, 10 | Non iniziate |
+
+## 8. Limiti noti
+
+- `lonecode-run` NON è una sandbox: applica timeout, limite di output, ambiente ripulito e uccisione del gruppo di processi (solo Unix). L'isolamento reale è lavoro della FASE 7.
+- `lonecode-search` non supporta le espressioni regolari.
+- `lonecode-security` riconosce solo alcuni formati (chiavi AWS, token GitHub e Slack, chiavi private, assegnazioni letterali): può avere falsi negativi e falsi positivi.
+- `lonecode-audit` rileva le manomissioni ma non le impedisce senza un'ancora esterna.
+- Bug corretto durante i test: un timeout uccideva solo il processo figlio e non i suoi discendenti, bloccando la lettura dell'output.
+- `lonecode-git` dipende dal programma `git` installato e rifiuta nomi di rami che iniziano con `-`; non gestisce la rete.
+- `lonecode-snapshot` non cifra gli snapshot e non preserva permessi dei file.
+- `lonecode-sandbox`: isola rete, PID, IPC e hostname tramite `unshare`; NON isola il filesystem e non limita CPU/RAM. Se l'isolamento non è disponibile il comando non viene eseguito. Solo Linux.
+- `lonecode-editor`: la sessione salva percorsi e cursori, non le modifiche non salvate.
+- `lonecode-plugins`: solo parsing e validazione del manifesto.
+- `lonecode-cli`: accesso testuale alle funzioni esistenti (scan, search, diff, snapshot, git, sandbox, toolchains). NON è l'IDE e non sostituisce l'interfaccia grafica.
+- `lonecode setup`: mostra i linguaggi mancanti; `setup --install` li installa con winget (solo Windows, con piano e conferma). Gli ID winget non sono verificati; Kotlin e Swift vanno installati a mano. I linguaggi NON sono inclusi nel programma.
+- Nessuna «personalità»: niente battute né frasi del personaggio Lone. Gli esiti sono messaggi neutri («Operazione completata.», «Nessun risultato trovato.») e gli errori sono quelli veri del sistema, del compilatore o dell'operazione. Il saluto nella barra superiore è «Ciao {nome}» con il nome dell'account letto da `account.rs` (campo `display`, altrimenti `login`, altrimenti solo «Ciao»).
+- Rilevamento toolchain: scarta i collegamenti WindowsApps che non rispondono a `--version` (tipico stub Python del Microsoft Store).
+- `lonecode-app` (`LoneCode-IDE.exe`): applicazione che si avvia con doppio clic, senza terminale (windows_subsystem), con un server locale su 127.0.0.1 (porta casuale, token segreto, controllo Host/Origin) e la schermata nel browser predefinito. NON è una finestra nativa: una finestra nativa richiede librerie grafiche esterne. Editor a schede con numeri di riga (testo semplice, senza syntax highlighting), explorer, sicurezza, ricerca, confronto, Git, snapshot e linguaggi collegati ai crate reali. Si chiude da solo se il browser non risponde più.
+- Finestra propria: `LoneCode-IDE.exe` apre la schermata in modalità «app» di Edge (incluso in Windows 10/11) o Chrome, senza barra degli indirizzi né schede, con profilo separato; se mancano entrambi usa il browser predefinito. Verificato su Linux con Chrome; su Windows non collaudato. Non è ancora una finestra nativa Win32: serve una libreria grafica o codice Win32 non collaudabile qui.
+- Scheda «Scarica linguaggi»: elenca i linguaggi del catalogo (stato rilevato nel PATH) e, su Windows, li installa con winget solo dopo conferma esplicita (`lang_install`, solo ID del catalogo, nessuna shell, timeout 30 minuti); per gli altri c'è il link di download ufficiale. Gli ID winget NON sono verificati (nessun accesso al registro winget-pkgs da qui): se uno è sbagliato winget lo segnala e non installa nulla. Catalogo fisso di 8 linguaggi: non è un negozio online di estensioni.
+- Esplora risorse: pulsanti «+ Nuovo file» e «+ Cartella» (`create`: nome validato, non sovrascrive mai, solo dentro la cartella aperta).
+- Linguaggi: il catalogo passa a 22 voci (rilevamento nel PATH; ID winget non verificati, come sopra) e l'utente può aggiungerne di suoi (`lang_add` / `lang_remove`, modulo `userlangs`, salvati in `linguaggi.cfg` nella cartella delle impostazioni: nome, comando da cercare nel PATH, link https, ID winget facoltativo). I campi sono validati e il comando non viene mai eseguito.
+- Finestra nativa (`window/`, crate separato fuori dal workspace, `LoneCode-App.exe`): contiene la stessa interfaccia in una finestra di Windows con l'icona di LoneCode (tao + wry/WebView2, build.rs con embed-resource per l'icona nel file). Dipende da crate scaricati da internet, quindi NON è compilata né provata in questo ambiente (nessuna rete, nessun Windows): scritta sulla documentazione di tao 0.37 / wry 0.57. `build-windows.bat` la compila dopo la versione standard e, se fallisce, resta `LoneCode-IDE.exe` (finestra Edge/Chrome in modalità app). Se WebView2 manca, l'interfaccia si apre nel browser predefinito. La chiusura della finestra ferma il server; «Esci» chiude la finestra entro ~300 ms.
+- Editor: colori del codice (evidenziazione sintattica semplice per estensione: C-like, Python/Ruby/ecc., shell, Lua/SQL, JSON, CSS; sopra i 200.000 caratteri è disattivata) con testo trasparente sovrapposto a un livello colorato; cerca e sostituisci (Ctrl+F / Ctrl+H, F3, maiuscole sì/no, sostituisci tutto compatibile con annulla); pulsante «Esegui» (F5, modulo `runner`): salva, chiede conferma e lancia il file con l'interprete/compilatore dell'estensione (py, js, ts, go, java, rb, php, lua, pl, r, jl, exs, dart, zig, hs, swift, ps1, sh, bat, rs, c, cpp). ATTENZIONE: il programma gira con i permessi dell'utente, NON in sandbox; niente shell, massimo 30 s (120 s per compilare), nessun input da tastiera. I colori non sono un vero analizzatore del linguaggio (può sbagliare con sintassi particolari).
+- Esegui rivisto: scheda «Esegui» con campo per l'input del programma (scritto sulla sua stdin, massimo 100 KB, poi la pipe si chiude), tempo massimo a scelta (10 s / 30 s / 2 min; 5-120 s lato server) e «non chiedere più conferma per questo file» valido solo finché LoneCode è aperto (in memoria). Limiti noti: l'output compare solo a fine esecuzione (niente streaming), non c'è un pulsante «Ferma» (si ferma allo scadere del tempo), non è interattivo (serve un terminale integrato) e non è una sandbox.
+- File senza estensione: «Esegui» spiega il motivo, prova a riconoscere il linguaggio dalla prima riga `#!` (python, node, bash, ruby, perl, php, lua) e c'è il pulsante «Rinomina» (`rename`: resta nella stessa cartella, nome validato, non sovrascrive). «+ Nuovo file» avvisa se il nome non ha estensione.
+
+
+## 9. Miglioramento e potenziamento (versione corrente)
+
+### Moduli aggiunti
+- `lonecode-run::session`: processi interattivi (stdin vivo, poll dell'output, Stop con terminazione dell'intero albero di processi, timeout).
+- `lonecode-app`: `procs` (Esegui / terminale / attività / debug), `fileio` (lettura/scrittura con codifica+EOL, salvataggio atomico, cronologia, bozze), `catalog` (90 linguaggi + categorie persistenti), `store` (cartella impostazioni), `api2` (API nuove: open/save, git, snapshot, ricerca, impostazioni).
+- Interfaccia: `src/ui/head.html` (HTML+CSS) e `js1.js` (editor/file), `js2.js` (terminale, strumenti), `js3.js` (pannello destro, palette, impostazioni, avvio), concatenati in `server.rs`.
+- Test automatici: oltre 200 nei crate (compresi controlli che ogni id usato dal JS esista e che le schede siano quelle richieste). Verifica manuale in Chromium headless: esecuzione interattiva, nuovo file, Pulisci codice+Annulla, Git, Snapshot, Cerca, palette, debugger.
+
+### Dati e sicurezza
+Impostazioni in `%APPDATA%\LoneCode` (o `LONECODE_CONFIG_DIR`): profiles, workspace, recent, catalogo, history/, recovery/, extensions/. Per progetto: `.lonecode/tasks.json`, `.lonecode-snapshots/`. Il server ascolta solo su 127.0.0.1 con token casuale; CSP restrittiva; nessuna richiesta di rete se non l'AI HUB quando lo usi esplicitamente.
+
+### Parti incomplete (per ognuna: cosa manca / perché / cosa serve / soluzione compatibile)
+1. **Terminale senza PTY**: mancano programmi a schermo intero (vim, top) e prompt senza a-capo istantanei. Perché: la libreria standard non offre pseudo-terminali. Serve: crate `portable-pty` (o ConPTY su Windows) e un emulatore (xterm.js). Soluzione: aggiungerli come dipendenze opzionali quando c'è rete, mantenendo l'attuale sessione come ripiego.
+2. **Debugger solo Python (pdb)**. Perché: C/C++/Rust richiedono gdb/lldb con protocollo MI/DAP. Serve: gdb/lldb installato + client DAP. Soluzione: un adattatore che avvii `gdb --interpreter=mi` dietro la stessa sessione.
+3. **Estensioni solo elencate**. Perché: manca il motore isolato. Serve: runtime WebAssembly (`wasmtime`) con permessi dichiarati nel manifesto. Soluzione: eseguire i moduli .wasm con host-function limitate.
+4. **Finestra nativa (`window/`, tao+wry) non verificata**: richiede crate scaricati; si usa Edge/Chrome in modalità app (`LoneCode-IDE.exe`). Soluzione: compilare sul tuo PC con `build-windows.bat` e riferire eventuali errori.
+5. **Terminale/attività su Windows non provati qui** (il sandbox è Linux): `cmd.exe /Q /D` e `taskkill` sono implementati ma non testati. Soluzione: provarli sul tuo PC.
+6. **Evidenziazione sintattica e Funzioni a espressioni regolari**, non parser: possibili errori su codice insolito. Soluzione: tree-sitter (crate) per i linguaggi principali.
+7. **Selezione a colonna**: funziona (Alt+Maiusc+frecce, Alt+trascina) come rettangolo di testo con modifica su più righe; NON sono veri cursori multipli e le righe più corte non si «vedono» riempite. Perché: la textarea del browser non supporta più cursori. Serve: un editor come CodeMirror 6 (libreria JS locale). Soluzione: sostituire il livello di editing mantenendo tema e design.
+8. **Installazione automatica dei compilatori**: solo via winget dopo tua conferma, o link ufficiali; mai di nascosto.
+9. **Git**: stage/unstage/commit/ramo/diff/log/conflitti segnalati; non c'è merge/rebase guidati né push/pull (rete spenta). Soluzione: usare il terminale o aggiungere comandi con conferma esplicita.
+10. **Ripristino snapshot** non annullabile da un solo clic: si torna indietro ripristinando lo snapshot di sicurezza creato prima.
+
+### 9.1 Funzioni aggiunte nella seconda passata (con i loro limiti)
+- **Ripiegamento (Code Folding)**: blocchi a graffe/parentesi, per rientro (Python, YAML…), titoli Markdown e `#region`. Limiti: analisi testuale, non parser; mentre un blocco è ripiegato l'editor è in sola lettura (il testo vero non viene toccato): si espande per modificare.
+- **Vista divisa**: mostra un secondo file affiancato, in sola lettura (si sceglie dal menu); per modificarlo lo si attiva. Limite: un solo editor scrivibile per volta. Soluzione: due editor indipendenti (richiede il cambio del livello di editing).
+- **Macro**: registra testo, movimenti del cursore e comandi di modifica (commenta, duplica/elimina/sposta riga, rientro); salvate nel profilo; mai comandi di sistema. Limite: non registra selezioni col mouse né cancellazioni «a parola».
+- **Suggerimenti / IntelliSense**: parole chiave, funzioni/classi/variabili/moduli/membri realmente presenti nei file aperti, con firma e commento; suggerimento dei parametri dentro le chiamate. Limite: nessuna conoscenza di librerie esterne o della libreria standard (non c'è un language server). Soluzione: client LSP (pyright, rust-analyzer, clangd…) su stdin/stdout, senza crate, usando il parser JSON già presente.
+- **Navigazione**: vai alla definizione/dichiarazione (F12, Ctrl+clic), trova riferimenti (Maiusc+F12), rinomina simbolo con anteprima. Limite: ricerca testuale nei file aperti e nella cartella, non semantica. Soluzione: LSP.
+- **Correzioni rapide** (Ctrl+.): organizza import (Python/Rust/JS/Java/Kotlin), spazi finali, riga finale, tab↔spazi, estrai variabile, estrai funzione (senza parametri: avviso), rinomina; sempre con anteprima. Correzioni del compilatore solo per Rust (cargo, `MachineApplicable`).
+- **Diagnostica (Problemi)**: usa i controlli reali (py_compile, node --check, cargo check, go vet, gcc/g++ -fsyntax-only, sh -n, php -l, ruby -c, luac -p).
+- **Test Explorer**: trova i test di Python, Rust, Go, JS/TS; esegue tutti o uno con pytest (ripiega su unittest), cargo test, go test, npm test; legge l'output vero e porta alla riga che fallisce. Limite: Java/C#/C++ non ancora; per JS i singoli test dipendono dal formato dell'output.
+- **Debug**: variabili locali, call stack, Debug Console, passo/entra/esci, breakpoint ricordati per progetto. Solo Python.
+- **Workspace**: più cartelle (le ricerche le guardano tutte), impostazioni di progetto (profilo da attivare, breakpoint), file aperti ripristinati.
+- **Profili**: modelli (Python, Rust, C/C++, Java, Web, Altri), rinomina, elimina con conferma. «Estensioni attive» per profilo: non applicabile finché le estensioni non vengono eseguite.
+- **Timeline**: versioni locali, snapshot che contengono il file e commit Git, con confronto e ripristino con conferma (le modifiche non salvate vanno prima in una bozza).
+- **Schede**: menu contestuale (chiudi altre/tutte, copia percorso, sposta, vista divisa), riapri l'ultima chiusa. **Tema**: 4 varianti scure.
+
+## 9.2 Esegui C# e rilevamento account
+
+- **C# (`.cs`)**: `runner.rs::plan_csharp` compila in una cartella temporanea (cancellata a fine esecuzione o dopo un errore) e non tocca il file dell'utente. Ordine: SDK .NET (`dotnet build` con un `.csproj` temporaneo che include il file originale per percorso assoluto, funziona con spazi), poi `csc`, poi `mcs`+`mono`. Errori di compilazione nel pannello Output; input da tastiera con il campo del pannello (`Console.ReadLine()`). **Limite:** senza PTY, `Console.ReadKey()` e simili falliscono (stdin non è una console). **Non provato su Windows reale né con un SDK .NET vero** (la sandbox non ha dotnet): i test usano un `dotnet` finto. Il progetto temporaneo usa `net{versione SDK}.0` con `ImplicitUsings`.
+- **Account** (`account.rs`): su Windows `GetUserNameW`, `GetUserNameExW(NameDisplay)`, `SHGetKnownFolderPath(FOLDERID_Profile)`; altrove variabili d'ambiente e `/etc/passwd`. Nome visualizzato, login e nome cartella restano distinti. Nessun dato esce dal computer. **Il ramo API Windows compila solo su Windows e non è stato eseguito qui**; la logica comune è coperta da test con account finti (spazi, accenti, caratteri speciali).
+
+### 9.3 Esegui per i linguaggi del Catalogo
+
+`runner.rs::plan_for` ora copre ogni linguaggio del Catalogo che ha un comando di esecuzione reale: interpreti (Scala, Elixir, Erlang/escript, OCaml, Clojure, Racket, Guile, Common Lisp, CoffeeScript, TSX via Deno, Mojo, Wolfram, VBScript, AutoHotkey, SQL via sqlite3, Sass, Less, Kotlin script), compilatori generici in cartella temporanea (`Kind::Build`: Kotlin, Pascal/fpc, Ada/gnatmake, Fortran/gfortran, COBOL/cobc, D, Nim, Crystal, Odin), e .NET (C#, Visual Basic con progetto temporaneo, F# con `dotnet fsi`). **Non provati con i compilatori veri** (la sandbox non li ha): i test usano compilatori finti e controllano comandi, errori, cartelle temporanee e che accanto al sorgente non resti nulla.
+
+Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CSS/Vue/Svelte/SVG/JSX (browser o bundler), Assembly/Objective-C/VHDL/Smali (collegamento o simulatore specifici), Jupyter/SAS/Stata/PL-SQL/Cypher/SPARQL/Prisma/GraphQL (serve un server o un ambiente dedicato), e i formati di testo/configurazione (Markdown, JSON, YAML, TOML, XML, INI, CSV, LaTeX, rST, AsciiDoc, Protobuf, Properties, Terraform, Nix, Dockerfile).
+
+### 9.4 Colori del logo per linguaggio
+
+- `logo.rs`: palette ufficiale (8 colori), assegnazione linguaggio → 1-3 categorie per tutti i 90 linguaggi del catalogo (tabella in `COLORI-LOGO.md`), validazione di estensioni e categorie dei linguaggi aggiunti, API `logo_map`, `lang_add` (con `exts`/`cats`) e `lang_logo` (modifica successiva). `userlangs.rs` salva estensioni e categorie in `linguaggi.cfg` (ora nella cartella delle impostazioni di LoneCode, quindi anche con `LONECODE_CONFIG_DIR`).
+- Rendering: UNA sola sagoma, `assets/logo-mask.png`, colorata via CSS `mask` con campiture piatte (punti di arresto uguali = nessuna sfumatura; 2 colori a metà, 3 a terzi, taglio diagonale). Nessuna immagine per linguaggio. `ui/js_logo.js` aggiorna intestazione, schermata iniziale e icona della scheda del browser a ogni apertura/cambio scheda/nuovo file/rinomina/cambio linguaggio (clic sul nome del linguaggio nel piè di pagina o comando «Linguaggio: cambia per questa scheda…»).
+- **Limiti:** (1) il logo originale è un'immagine con sfumature e bagliori: nelle varianti la sagoma è ricavata da quell'immagine (non è un vettore disegnato a mano) e le sfaccettature interne, che erano solo luminosità, diventano un unico colore piatto; il bordo destro conserva l'irregolarità dell'originale. (2) Il cambio manuale del linguaggio vale per la scheda finché è aperta, non viene ricordato al riavvio. (3) La finestra nativa e l'icona dell'eseguibile restano il logo originale (le icone di Windows non cambiano a runtime). (4) Le categorie dei linguaggi del catalogo sono fisse nel codice; solo quelle dei linguaggi aggiunti dall'utente si modificano dall'interfaccia.
+
+### 9.5 Rimozione di AI HUB e delle battute (versione attuale)
+
+- **AI HUB rimosso del tutto**: `ai.rs`, `js_ai.js`, la scheda, il pulsante nel piè di pagina, il comando nella palette, le API `ai_*`, la preferenza `ai-hub.cfg`, i test e la dipendenza usata solo da lui. Nessuna richiesta di rete resta nel programma.
+- **Battute rimosse del tutto**: `persona.rs` non esiste più (nessun altro modulo lo usava), né `Mood`, né le righe su stderr, né `LONECODE_QUIET`. Il messaggio di chiusura è «LoneCode è stato chiuso. Puoi chiudere questa scheda.»
+- **Colori dell'interfaccia** dalla palette del logo attuale (rosso #FA160B, arancio #FD8201, giallo #FDD405, verde #38E356, azzurro #15F0F1, magenta #F50276), usata per pulsante principale, bordo e nome in alto. Il cambio colore del logo per linguaggio (§9.4) non è stato toccato.

@@ -1,0 +1,21 @@
+[package]
+name = "lonecode-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "lonecode"
+path = "src/main.rs"
+
+[dependencies]
+lonecode-core = { path = "../lonecode-core" }
+lonecode-run = { path = "../lonecode-run" }
+lonecode-search = { path = "../lonecode-search" }
+lonecode-security = { path = "../lonecode-security" }
+lonecode-diff = { path = "../lonecode-diff" }
+lonecode-snapshot = { path = "../lonecode-snapshot" }
+lonecode-git = { path = "../lonecode-git" }
+lonecode-sandbox = { path = "../lonecode-sandbox" }
+lonecode-app = { path = "../lonecode-app" }

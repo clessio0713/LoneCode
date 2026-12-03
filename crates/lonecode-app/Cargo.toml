@@ -1,0 +1,25 @@
+[package]
+name = "lonecode-app"
+description = "Interfaccia di LoneCode: azioni condivise e server locale per l'applicazione"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+name = "lonecode_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lonecode-ide"
+path = "src/main.rs"
+
+[dependencies]
+lonecode-core = { path = "../lonecode-core" }
+lonecode-run = { path = "../lonecode-run" }
+lonecode-search = { path = "../lonecode-search" }
+lonecode-security = { path = "../lonecode-security" }
+lonecode-diff = { path = "../lonecode-diff" }
+lonecode-snapshot = { path = "../lonecode-snapshot" }
+lonecode-git = { path = "../lonecode-git" }
+lonecode-plugins = { path = "../lonecode-plugins" }

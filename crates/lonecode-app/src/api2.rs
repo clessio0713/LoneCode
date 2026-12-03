@@ -1,0 +1,780 @@
+//! Azioni dell'interfaccia di LoneCode: apertura/salvataggio protetti, cronologia
+//! locale, bozze di recupero, catalogo linguaggi, impostazioni, dati del
+//! progetto, snapshot con confronto e ripristino sicuro, Git, ricerca con
+//! anteprima e confronto di testi. Ogni azione risponde con JSON nel campo `text`.
+
+use crate::actions::{Params, Reply};
+use crate::catalog;
+use crate::fileio::{self, SaveError, SaveReq};
+use crate::json;
+use crate::server::json_str;
+use crate::store;
+use lonecode_git::Repo;
+use lonecode_snapshot::ChangeKind;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+type Res = Result<Reply, String>;
+
+fn arg<'a>(p: &'a Params, k: &str) -> Result<&'a str, String> {
+    p.get(k).map(String::as_str).filter(|v| !v.is_empty()).ok_or_else(|| format!("manca il parametro '{k}'"))
+}
+
+fn flag(p: &Params, k: &str) -> bool {
+    p.get(k).is_some_and(|v| v == "1")
+}
+
+fn ok(text: impl Into<String>) -> Res {
+    Ok(Reply { text: text.into() })
+}
+
+fn cfg_dir() -> Result<PathBuf, String> {
+    store::dir().ok_or_else(|| "nessuna cartella delle impostazioni disponibile".to_string())
+}
+
+fn b(v: bool) -> &'static str {
+    if v {
+        "true"
+    } else {
+        "false"
+    }
+}
+
+const MAX_BLOB: usize = 512 * 1024;
+const CFG_NAMES: [&str; 4] = ["settings", "profiles", "workspace", "recent"];
+const PROJ_NAMES: [&str; 2] = ["tasks", "project"];
+
+pub fn handle(name: &str, p: &Params) -> Option<Res> {
+    Some(match name {
+        "open" => open(p),
+        "save" => save(p),
+        "stat_many" => stat_many(p),
+        "hist_list" => hist_list(p),
+        "hist_read" => hist_read(p),
+        "draft_save" => (|| {
+            fileio::draft_save(&cfg_dir()?, arg(p, "path")?, p.get("content").map(String::as_str).unwrap_or(""))?;
+            ok("")
+        })(),
+        "draft_clear" => (|| {
+            fileio::draft_clear(&cfg_dir()?, arg(p, "path")?);
+            ok("")
+        })(),
+        "draft_list" => (|| {
+            let l: Vec<String> = fileio::draft_list(&cfg_dir()?)
+                .iter()
+                .map(|(path, content, ms)| format!(r#"{{"path":{},"content":{},"ms":{ms}}}"#, json_str(path), json_str(content)))
+                .collect();
+            ok(format!("[{}]", l.join(",")))
+        })(),
+        "cfg_get" => cfg_get(p),
+        "cfg_set" => cfg_set(p),
+        "proj_get" => proj_get(p),
+        "proj_set" => proj_set(p),
+        "cat_list" => cat_list(),
+        "cat_add" => cat_edit(|pr| pr.add_category(arg(p, "label")?).map(|_| ())),
+        "cat_rename" => cat_edit(|pr| pr.rename_category(arg(p, "id")?, arg(p, "label")?)),
+        "cat_delete" => cat_edit(|pr| pr.delete_category(arg(p, "id")?).map(|_| ())),
+        "cat_move" => cat_edit(|pr| pr.move_lang(arg(p, "lang")?, arg(p, "cat")?)),
+        "snap_list" => snap_list(p),
+        "snap_compare" => snap_compare(p),
+        "snap_file" => snap_file(p),
+        "snap_restore" => snap_restore(p),
+        "git_state" => git_state(p),
+        "git_init" => git_init(p),
+        "git_stage" => git_paths(p, true),
+        "git_unstage" => git_paths(p, false),
+        "git_commit" => git_commit(p),
+        "git_branch_new" => git_branch(p, true),
+        "git_checkout" => git_branch(p, false),
+        "git_diff" => git_diff(p),
+        "git_filelog" => git_filelog(p),
+        "git_show" => git_show(p),
+        "search2" => search2(p),
+        "diff_text" => diff_text(p),
+        "ext_list" => ext_list(),
+        _ => return None,
+    })
+}
+
+// ------------------------------------------------------------------ file
+
+fn lang_of(path: &str) -> String {
+    Path::new(path).extension().and_then(|e| e.to_str()).and_then(catalog::by_ext).map_or(String::new(), |l| l.name.to_string())
+}
+
+fn open(p: &Params) -> Res {
+    let path = arg(p, "path")?;
+    let (o, mtime, size) = fileio::open(path)?;
+    ok(
+        format!(
+            r#"{{"text":{},"enc":"{}","eol":"{}","mixed":{},"mtime":{mtime},"size":{size},"lang":{}}}"#,
+            json_str(&o.text),
+            o.enc,
+            o.eol,
+            b(o.mixed_eol),
+            json_str(&lang_of(path))
+        ))
+}
+
+fn save(p: &Params) -> Res {
+    let path = arg(p, "path")?;
+    let content = p.get("content").map(String::as_str).unwrap_or("");
+    let enc = p.get("enc").map(String::as_str).filter(|e| !e.is_empty()).unwrap_or("UTF-8");
+    let eol = p.get("eol").map(String::as_str).filter(|e| !e.is_empty()).unwrap_or("LF");
+    let expect = p.get("mtime").and_then(|v| v.parse::<u128>().ok());
+    let cfg = store::dir();
+    let r = fileio::save(cfg.as_deref(), &SaveReq { path, content, enc, eol, expect_mtime: expect, force: flag(p, "force") });
+    match r {
+        Ok(m) => {
+            if let Some(c) = &cfg {
+                fileio::draft_clear(c, path);
+            }
+            ok(format!(r#"{{"mtime":{m}}}"#))
+        }
+        Err(SaveError::ChangedOnDisk) => Err(format!("CAMBIATO: {path} è stato modificato da un altro programma dopo l'apertura: non l'ho sovrascritto")),
+        Err(SaveError::Other(e)) => Err(e),
+    }
+}
+
+fn stat_many(p: &Params) -> Res {
+    let l: Vec<String> = p
+        .get("paths")
+        .map(String::as_str)
+        .unwrap_or("")
+        .lines()
+        .filter(|s| !s.is_empty())
+        .map(|path| match fs::metadata(path) {
+            Ok(m) if m.is_file() => format!("[{},{}]", fileio::mtime_ms(&m), m.len()),
+            _ => "null".to_string(),
+        })
+        .collect();
+    ok(format!("[{}]", l.join(",")))
+}
+
+fn hist_list(p: &Params) -> Res {
+    let path = arg(p, "path")?;
+    let cfg = cfg_dir()?;
+    let l: Vec<String> = fileio::hist_ids(&cfg, path).iter().map(|ts| format!(r#"{{"ts":{ts},"size":{}}}"#, fileio::hist_size(&cfg, path, *ts))).collect();
+    ok(format!("[{}]", l.join(",")))
+}
+
+fn hist_read(p: &Params) -> Res {
+    let ts: u128 = arg(p, "ts")?.parse().map_err(|_| "ts non valido".to_string())?;
+    let o = fileio::hist_read(&cfg_dir()?, arg(p, "path")?, ts)?;
+    ok(format!(r#"{{"text":{}}}"#, json_str(&o.text)))
+}
+
+// ------------------------------------------------------------------ impostazioni
+
+fn blob_check(data: &str) -> Result<(), String> {
+    if data.len() > MAX_BLOB {
+        return Err("dati troppo grandi".into());
+    }
+    json::parse(data).map(|_| ()).map_err(|e| format!("JSON non valido: {e}"))
+}
+
+fn cfg_get(p: &Params) -> Res {
+    let name = arg(p, "name")?;
+    if !CFG_NAMES.contains(&name) {
+        return Err("nome non consentito".into());
+    }
+    let f = cfg_dir()?.join(format!("{name}.json"));
+    match fs::read_to_string(&f) {
+        Ok(t) if blob_check(&t).is_ok() => ok(t),
+        _ => ok("null"),
+    }
+}
+
+fn cfg_set(p: &Params) -> Res {
+    let name = arg(p, "name")?;
+    if !CFG_NAMES.contains(&name) {
+        return Err("nome non consentito".into());
+    }
+    let data = arg(p, "data")?;
+    blob_check(data)?;
+    store::write_atomic(&cfg_dir()?.join(format!("{name}.json")), data.as_bytes())?;
+    ok("")
+}
+
+fn proj_file(p: &Params) -> Result<PathBuf, String> {
+    let dir = Path::new(arg(p, "dir")?);
+    let name = arg(p, "name")?;
+    if !PROJ_NAMES.contains(&name) {
+        return Err("nome non consentito".into());
+    }
+    if !dir.is_dir() {
+        return Err(format!("{}: cartella non trovata", dir.display()));
+    }
+    Ok(dir.join(".lonecode").join(format!("{name}.json")))
+}
+
+fn proj_get(p: &Params) -> Res {
+    match fs::read_to_string(proj_file(p)?) {
+        Ok(t) if blob_check(&t).is_ok() => ok(t),
+        _ => ok("null"),
+    }
+}
+
+fn proj_set(p: &Params) -> Res {
+    let f = proj_file(p)?;
+    let data = arg(p, "data")?;
+    blob_check(data)?;
+    store::write_atomic(&f, data.as_bytes())?;
+    ok("")
+}
+
+// ------------------------------------------------------------------ catalogo
+
+fn cat_list() -> Res {
+    let prefs = catalog::prefs_file().map(|f| catalog::load(&f)).unwrap_or_default();
+    let cats: Vec<String> = prefs.categories().iter().map(|(id, n, c)| format!(r#"{{"id":{},"name":{},"custom":{}}}"#, json_str(id), json_str(n), b(*c))).collect();
+    let langs: Vec<String> = catalog::LANGS
+        .iter()
+        .map(|l| {
+            let found = !l.tool.is_empty() && lonecode_run::find_in_path(l.tool).is_some();
+            let more: Vec<String> = l.more.iter().map(|m| json_str(m)).collect();
+            format!(
+                r#"{{"name":{},"ext":{},"more":[{}],"cat":{},"tool":{},"found":{}}}"#,
+                json_str(l.name),
+                json_str(l.ext),
+                more.join(","),
+                json_str(&prefs.cat_of(l)),
+                json_str(l.tool),
+                b(found)
+            )
+        })
+        .collect();
+    ok(format!(r#"{{"cats":[{}],"langs":[{}]}}"#, cats.join(","), langs.join(",")))
+}
+
+fn cat_edit(f: impl FnOnce(&mut catalog::Prefs) -> Result<(), String>) -> Res {
+    let file = catalog::prefs_file().ok_or("nessuna cartella delle impostazioni disponibile")?;
+    let mut prefs = catalog::load(&file);
+    f(&mut prefs)?;
+    catalog::save(&file, &prefs)?;
+    cat_list()
+}
+
+// ------------------------------------------------------------------ snapshot
+
+fn store_of(project: &str) -> PathBuf {
+    Path::new(project).join(".lonecode-snapshots")
+}
+
+fn snap_err(e: lonecode_snapshot::SnapshotError) -> String {
+    use lonecode_snapshot::SnapshotError::*;
+    match e {
+        Io(e) => format!("errore di lettura/scrittura: {e}"),
+        BadManifest(m) => format!("snapshot non valido: {m}"),
+        Corrupted(f) => format!("snapshot danneggiato (file {f}): non lo uso"),
+        NotFound(n) => format!("non trovato: {n}"),
+    }
+}
+
+fn snap_list(p: &Params) -> Res {
+    let dir = arg(p, "dir")?;
+    let st = store_of(dir);
+    let ids = lonecode_snapshot::list(&st).map_err(|e| e.to_string())?;
+    let l: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            let (n, ms) = lonecode_snapshot::info(&st, id).unwrap_or((0, 0));
+            format!(r#"{{"id":{},"files":{n},"ms":{ms}}}"#, json_str(id))
+        })
+        .collect();
+    ok(format!("[{}]", l.join(",")))
+}
+
+fn snap_compare(p: &Params) -> Res {
+    let dir = arg(p, "dir")?;
+    let id = arg(p, "id")?;
+    let ch = lonecode_snapshot::compare(Path::new(dir), &store_of(dir), id).map_err(snap_err)?;
+    let l: Vec<String> = ch
+        .iter()
+        .map(|(path, k)| {
+            let k = match k {
+                ChangeKind::Added => "added",
+                ChangeKind::Removed => "removed",
+                ChangeKind::Modified => "modified",
+            };
+            format!(r#"{{"path":{},"kind":"{k}"}}"#, json_str(path))
+        })
+        .collect();
+    ok(format!("[{}]", l.join(",")))
+}
+
+fn snap_file(p: &Params) -> Res {
+    let dir = arg(p, "dir")?;
+    let bytes = lonecode_snapshot::file_bytes(&store_of(dir), arg(p, "id")?, arg(p, "rel")?).map_err(snap_err)?;
+    let o = fileio::decode(&bytes)?;
+    ok(format!(r#"{{"text":{}}}"#, json_str(&o.text)))
+}
+
+/// Ripristino protetto: serve `confirm=1`, lo snapshot viene verificato e, PRIMA di
+/// toccare qualsiasi file, lo stato attuale del progetto viene salvato in un nuovo
+/// snapshot di sicurezza. Se quello non riesce, non si ripristina nulla.
+fn snap_restore(p: &Params) -> Res {
+    let dir = arg(p, "dir")?;
+    let id = arg(p, "id")?;
+    if !flag(p, "confirm") {
+        return Err("serve la tua conferma per ripristinare uno snapshot".into());
+    }
+    let st = store_of(dir);
+    let project = Path::new(dir);
+    lonecode_snapshot::verify(&st, id).map_err(snap_err)?;
+    // nome unico anche se due ripristini avvengono nello stesso millisecondo
+    let base = format!("prima-del-ripristino-{}", store::now_ms());
+    let mut safety = base.clone();
+    let mut n = 1;
+    while st.join(&safety).exists() {
+        n += 1;
+        safety = format!("{base}-{n}");
+    }
+    lonecode_snapshot::create(project, &st, &safety).map_err(|e| format!("non riesco a proteggere lo stato attuale, quindi non ripristino nulla: {}", snap_err(e)))?;
+    let n = lonecode_snapshot::restore(project, &st, id, flag(p, "extra")).map_err(snap_err)?;
+    ok(format!("Ripristinati {n} file da «{id}». Lo stato di prima è salvato nello snapshot «{safety}»: puoi tornare indietro ripristinando quello."))
+}
+
+// ------------------------------------------------------------------ git
+
+fn git_root(p: &Params) -> Result<Repo, String> {
+    let dir = arg(p, "dir")?;
+    if !Path::new(dir).is_dir() {
+        return Err(format!("{dir}: cartella non trovata"));
+    }
+    let top = Repo::open(dir).toplevel().map_err(|_| format!("{dir} non è dentro un repository Git"))?;
+    Ok(Repo::open(top))
+}
+
+fn is_conflict(i: char, w: char) -> bool {
+    i == 'U' || w == 'U' || (i == 'A' && w == 'A') || (i == 'D' && w == 'D')
+}
+
+fn git_state(p: &Params) -> Res {
+    let dir = arg(p, "dir")?;
+    if !Path::new(dir).is_dir() {
+        return Err(format!("{dir}: cartella non trovata"));
+    }
+    let Ok(top) = Repo::open(dir).toplevel() else {
+        let git = lonecode_run::find_working("git").is_some();
+        return ok(format!(r#"{{"repo":false,"git":{}}}"#, b(git)));
+    };
+    let r = Repo::open(&top);
+    let st = r.status().map_err(|e| e.to_string())?;
+    let entries: Vec<String> = st
+        .iter()
+        .map(|e| format!(r#"{{"i":{},"w":{},"path":{},"conflict":{}}}"#, json_str(&e.index.to_string()), json_str(&e.worktree.to_string()), json_str(&e.path), b(is_conflict(e.index, e.worktree))))
+        .collect();
+    let branch = r.current_branch().unwrap_or_default();
+    let branches: Vec<String> = r.branches().unwrap_or_default().iter().map(|s| json_str(s)).collect();
+    ok(format!(r#"{{"repo":true,"git":true,"root":{},"branch":{},"branches":[{}],"entries":[{}]}}"#, json_str(&top), json_str(&branch), branches.join(","), entries.join(",")))
+}
+
+fn git_init(p: &Params) -> Res {
+    if !flag(p, "confirm") {
+        return Err("serve la tua conferma per creare un repository Git in questa cartella".into());
+    }
+    let dir = arg(p, "dir")?;
+    if Repo::open(dir).toplevel().is_ok() {
+        return Err("la cartella è già dentro un repository Git".into());
+    }
+    Repo::init(dir).map_err(|e| e.to_string())?;
+    ok("Repository Git creato.")
+}
+
+fn git_paths(p: &Params, stage: bool) -> Res {
+    let r = git_root(p)?;
+    let paths: Vec<&str> = p.get("paths").map(String::as_str).unwrap_or("").lines().filter(|s| !s.is_empty()).collect();
+    if paths.is_empty() {
+        return Err("nessun file indicato".into());
+    }
+    if stage {
+        r.add(&paths).map_err(|e| e.to_string())?;
+    } else {
+        r.unstage(&paths).map_err(|e| e.to_string())?;
+    }
+    ok("")
+}
+
+fn git_commit(p: &Params) -> Res {
+    let r = git_root(p)?;
+    let msg = arg(p, "message")?;
+    let (name, email) = (arg(p, "name")?, arg(p, "email")?);
+    if !r.status().map_err(|e| e.to_string())?.iter().any(|e| e.index != ' ' && e.index != '?') {
+        return Err("non c'è niente in stage: metti prima i file in stage".into());
+    }
+    let c = r.commit(msg, name, email).map_err(|e| e.to_string())?;
+    ok(format!("Commit {} creato: {}", &c.hash[..c.hash.len().min(8)], c.subject))
+}
+
+fn git_branch(p: &Params, create: bool) -> Res {
+    let r = git_root(p)?;
+    let n = arg(p, "name")?;
+    if create {
+        r.create_branch(n).map_err(|e| e.to_string())?;
+        ok(format!("Ramo «{n}» creato (non ci sei ancora passato)."))
+    } else {
+        r.checkout(n).map_err(|e| e.to_string())?;
+        ok(format!("Ora sei sul ramo «{n}»."))
+    }
+}
+
+fn git_diff(p: &Params) -> Res {
+    let r = git_root(p)?;
+    let staged = flag(p, "staged");
+    let t = match p.get("path").filter(|s| !s.is_empty()) {
+        Some(f) => r.diff_file(f, staged),
+        None => r.diff(staged),
+    }
+    .map_err(|e| e.to_string())?;
+    ok(if t.trim().is_empty() { "Nessuna differenza.".to_string() } else { t })
+}
+
+fn file_repo(p: &Params) -> Result<(Repo, String), String> {
+    let path = Path::new(arg(p, "path")?);
+    let name = path.file_name().and_then(|n| n.to_str()).ok_or("percorso non valido")?.to_string();
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let top = Repo::open(dir).toplevel().map_err(|_| "il file non è in un repository Git".to_string())?;
+    let _ = top;
+    Ok((Repo::open(dir), name))
+}
+
+fn git_filelog(p: &Params) -> Res {
+    let (r, name) = file_repo(p)?;
+    let l: Vec<String> = r.log_path(&name, 50).map_err(|e| e.to_string())?.iter().map(|(h, t, s)| format!(r#"{{"hash":{},"ts":{t},"subject":{}}}"#, json_str(h), json_str(s))).collect();
+    ok(format!("[{}]", l.join(",")))
+}
+
+fn git_show(p: &Params) -> Res {
+    let (r, name) = file_repo(p)?;
+    let t = r.show(arg(p, "hash")?, &name).map_err(|e| e.to_string())?;
+    let o = fileio::decode(t.as_bytes())?;
+    ok(format!(r#"{{"text":{}}}"#, json_str(&o.text)))
+}
+
+// ------------------------------------------------------------------ ricerca e confronto
+
+fn search2(p: &Params) -> Res {
+    let dir = arg(p, "dir")?;
+    let q = arg(p, "q")?;
+    if !Path::new(dir).is_dir() {
+        return Err(format!("{dir}: cartella non trovata"));
+    }
+    let opts = lonecode_search::Options { case_sensitive: !flag(p, "ci"), whole_word: flag(p, "ww") };
+    let hits = lonecode_search::search_dir(Path::new(dir), q, opts).map_err(|e| e.to_string())?;
+    const MAX_RESULTS: usize = 2000;
+    let mut out: Vec<String> = Vec::new();
+    let (mut total, mut files) = (0usize, 0usize);
+    for h in &hits {
+        files += 1;
+        let text = fs::read_to_string(&h.path).unwrap_or_default();
+        let lines: Vec<&str> = text.lines().collect();
+        for m in &h.matches {
+            total += 1;
+            if out.len() < MAX_RESULTS {
+                let prev: String = lines.get(m.line.saturating_sub(1)).map_or(String::new(), |l| l.trim().chars().take(160).collect());
+                out.push(format!(r#"{{"path":{},"line":{},"col":{},"preview":{}}}"#, json_str(&h.path.display().to_string()), m.line, m.column, json_str(&prev)));
+            }
+        }
+    }
+    ok(format!(r#"{{"total":{total},"files":{files},"shown":{},"results":[{}]}}"#, out.len(), out.join(",")))
+}
+
+fn diff_text(p: &Params) -> Res {
+    let a = p.get("a").map(String::as_str).unwrap_or("");
+    let bb = p.get("b").map(String::as_str).unwrap_or("");
+    let ops = lonecode_diff::diff_lines(a, bb);
+    if lonecode_diff::changed_lines(&ops) == 0 {
+        return ok("Le due versioni sono identiche.");
+    }
+    ok(lonecode_diff::render(&ops).trim_end().to_string())
+}
+
+// ------------------------------------------------------------------ estensioni
+
+/// Elenca le cartelle in `<impostazioni>/extensions/*/manifest.toml` e ne valida il
+/// manifesto. NON esegue nulla: LoneCode non ha ancora il motore isolato (WebAssembly)
+/// per far girare le estensioni.
+fn ext_list() -> Res {
+    let dir = cfg_dir()?.join("extensions");
+    let mut l: Vec<String> = Vec::new();
+    if let Ok(rd) = fs::read_dir(&dir) {
+        let mut names: Vec<_> = rd.flatten().filter(|e| e.path().is_dir()).collect();
+        names.sort_by_key(|e| e.file_name());
+        for e in names {
+            let folder = e.file_name().to_string_lossy().into_owned();
+            let text = fs::read_to_string(e.path().join("manifest.toml")).unwrap_or_default();
+            match lonecode_plugins::parse_manifest(&text) {
+                Ok(m) => l.push(format!(
+                    r#"{{"folder":{},"id":{},"name":{},"version":{},"valid":true,"permissions":{}}}"#,
+                    json_str(&folder),
+                    json_str(&m.id),
+                    json_str(&m.name),
+                    json_str(&m.version),
+                    json_str(&format!("{:?}", m.permissions))
+                )),
+                Err(err) => l.push(format!(r#"{{"folder":{},"valid":false,"error":{}}}"#, json_str(&folder), json_str(&format!("{err:?}")))),
+            }
+        }
+    }
+    ok(format!(r#"{{"dir":{},"items":[{}]}}"#, json_str(&dir.display().to_string()), l.join(",")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Mutex, Once};
+
+    static LOCK: Mutex<()> = Mutex::new(());
+    static INIT: Once = Once::new();
+
+    /// Cartella delle impostazioni di prova, pulita a ogni test; i test sono seriali.
+    fn sandbox(tag: &str) -> (std::sync::MutexGuard<'static, ()>, PathBuf) {
+        let g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        INIT.call_once(|| {});
+        let d = std::env::temp_dir().join(format!("lc_api2_{tag}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        std::env::set_var("LONECODE_CONFIG_DIR", d.join("cfg"));
+        (g, d)
+    }
+
+    fn params(kv: &[(&str, &str)]) -> Params {
+        kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    fn call(name: &str, kv: &[(&str, &str)]) -> Result<json::Json, String> {
+        let r = handle(name, &params(kv)).expect("azione nota")?;
+        if r.text.is_empty() {
+            return Ok(json::Json::Null);
+        }
+        json::parse(&r.text).map_err(|e| format!("{e}: {}", r.text))
+    }
+
+    fn s(j: &json::Json, k: &str) -> String {
+        j.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string()
+    }
+
+    #[test]
+    fn open_and_save_keep_encoding_eol_history_and_detect_external_changes() {
+        let (_g, d) = sandbox("file");
+        let f = d.join("main.py");
+        fs::write(&f, b"\xEF\xBB\xBFprint(1)\r\nprint(2)\r\n").unwrap();
+        let fp = f.to_str().unwrap();
+        let o = call("open", &[("path", fp)]).unwrap();
+        assert_eq!((s(&o, "enc").as_str(), s(&o, "eol").as_str(), s(&o, "lang").as_str()), ("UTF-8 BOM", "CRLF", "Python"));
+        assert_eq!(s(&o, "text"), "print(1)\nprint(2)\n");
+        let mtime = o.get("mtime").and_then(|v| v.as_f64()).unwrap() as u128;
+        let r = call("save", &[("path", fp), ("content", "print(1)\nprint(3)\n"), ("enc", "UTF-8 BOM"), ("eol", "CRLF"), ("mtime", &mtime.to_string())]).unwrap();
+        assert!(r.get("mtime").is_some());
+        assert_eq!(fs::read(&f).unwrap(), b"\xEF\xBB\xBFprint(1)\r\nprint(3)\r\n");
+        let h = call("hist_list", &[("path", fp)]).unwrap();
+        let ts = h.idx(0).unwrap().get("ts").and_then(|v| v.as_f64()).unwrap() as u128;
+        let old = call("hist_read", &[("path", fp), ("ts", &ts.to_string())]).unwrap();
+        assert_eq!(s(&old, "text"), "print(1)\nprint(2)\n", "la versione precedente è nella cronologia");
+        // modifica esterna: il salvataggio viene rifiutato e il file dell'altro programma resta
+        fs::write(&f, "ALTRO").unwrap();
+        fs::File::options().write(true).open(&f).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(9)).unwrap();
+        let e = call("save", &[("path", fp), ("content", "mio"), ("mtime", &mtime.to_string())]).unwrap_err();
+        assert!(e.starts_with("CAMBIATO:"), "{e}");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "ALTRO");
+        let st = call("stat_many", &[("paths", &format!("{fp}\n{}/manca", d.display()))]).unwrap();
+        assert!(st.idx(0).unwrap().idx(0).is_some() && st.idx(1) == Some(&json::Json::Null));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn drafts_survive_and_saving_clears_them() {
+        let (_g, d) = sandbox("draft");
+        let f = d.join("a.txt");
+        fs::write(&f, "x").unwrap();
+        let fp = f.to_str().unwrap();
+        call("draft_save", &[("path", fp), ("content", "bozza non salvata\n")]).unwrap();
+        let l = call("draft_list", &[]).unwrap();
+        assert_eq!(l.as_array().unwrap().len(), 1);
+        assert_eq!(s(l.idx(0).unwrap(), "content"), "bozza non salvata\n");
+        call("save", &[("path", fp), ("content", "salvato")]).unwrap();
+        assert_eq!(call("draft_list", &[]).unwrap().as_array().unwrap().len(), 0);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn settings_blobs_roundtrip_and_reject_bad_names_and_json() {
+        let (_g, d) = sandbox("cfg");
+        assert_eq!(call("cfg_get", &[("name", "settings")]).unwrap(), json::Json::Null);
+        call("cfg_set", &[("name", "settings"), ("data", r#"{"fontSize":15,"tab":2}"#)]).unwrap();
+        let g = call("cfg_get", &[("name", "settings")]).unwrap();
+        assert_eq!(g.get("fontSize").and_then(|v| v.as_f64()), Some(15.0));
+        assert!(call("cfg_set", &[("name", "../evil"), ("data", "{}")]).is_err());
+        assert!(call("cfg_set", &[("name", "settings"), ("data", "{rotto")]).is_err());
+        assert!(call("cfg_set", &[("name", "settings"), ("data", &format!("\"{}\"", "x".repeat(MAX_BLOB)))]).is_err());
+        // il file rotto non ha rovinato quello buono
+        assert_eq!(call("cfg_get", &[("name", "settings")]).unwrap().get("tab").and_then(|v| v.as_f64()), Some(2.0));
+        // dati di progetto
+        let proj = d.join("prog");
+        fs::create_dir_all(&proj).unwrap();
+        let pd = proj.to_str().unwrap();
+        assert_eq!(call("proj_get", &[("dir", pd), ("name", "tasks")]).unwrap(), json::Json::Null);
+        call("proj_set", &[("dir", pd), ("name", "tasks"), ("data", r#"[{"name":"Test","cmd":"cargo test"}]"#)]).unwrap();
+        assert!(proj.join(".lonecode/tasks.json").is_file());
+        assert_eq!(s(call("proj_get", &[("dir", pd), ("name", "tasks")]).unwrap().idx(0).unwrap(), "cmd"), "cargo test");
+        assert!(call("proj_set", &[("dir", pd), ("name", "../x"), ("data", "{}")]).is_err());
+        assert!(call("proj_set", &[("dir", "/non/esiste"), ("name", "tasks"), ("data", "{}")]).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn catalog_actions_persist_between_sessions() {
+        let (_g, d) = sandbox("cat");
+        let l = call("cat_list", &[]).unwrap();
+        assert!(l.get("langs").and_then(|x| x.as_array()).unwrap().len() >= 70);
+        assert_eq!(l.get("cats").and_then(|x| x.as_array()).unwrap().len(), 8);
+        let l = call("cat_add", &[("label", "Mia categoria")]).unwrap();
+        let cats = l.get("cats").and_then(|x| x.as_array()).unwrap();
+        let mine = cats.iter().find(|c| s(c, "name") == "Mia categoria").unwrap();
+        let id = s(mine, "id");
+        call("cat_move", &[("lang", "Python"), ("cat", &id)]).unwrap();
+        call("cat_rename", &[("id", "web"), ("label", "Web & co")]).unwrap();
+        // «nuova sessione»: si rilegge tutto dal disco
+        let l = call("cat_list", &[]).unwrap();
+        let py = l.get("langs").and_then(|x| x.as_array()).unwrap().iter().find(|x| s(x, "name") == "Python").unwrap();
+        assert_eq!((s(py, "cat"), s(py, "ext")), (id.clone(), "py".to_string()));
+        assert!(l.get("cats").and_then(|x| x.as_array()).unwrap().iter().any(|c| s(c, "name") == "Web & co"));
+        call("cat_delete", &[("id", &id)]).unwrap();
+        let l = call("cat_list", &[]).unwrap();
+        let py = l.get("langs").and_then(|x| x.as_array()).unwrap().iter().find(|x| s(x, "name") == "Python").unwrap();
+        assert_eq!(s(py, "cat"), "general");
+        assert!(call("cat_delete", &[("id", "web")]).is_err());
+        assert!(call("cat_add", &[("label", "")]).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn restoring_a_snapshot_needs_confirmation_and_first_saves_the_current_state() {
+        let (_g, d) = sandbox("snap");
+        let proj = d.join("p");
+        fs::create_dir_all(&proj).unwrap();
+        fs::write(proj.join("a.txt"), "versione 1").unwrap();
+        let pd = proj.to_str().unwrap();
+        lonecode_snapshot::create(&proj, &store_of(pd), "s1").unwrap();
+        fs::write(proj.join("a.txt"), "versione 2 IMPORTANTE").unwrap();
+        fs::write(proj.join("nuovo.txt"), "nuovo").unwrap();
+        let ch = call("snap_compare", &[("dir", pd), ("id", "s1")]).unwrap();
+        assert_eq!(ch.as_array().unwrap().len(), 2);
+        assert_eq!(s(&call("snap_file", &[("dir", pd), ("id", "s1"), ("rel", "a.txt")]).unwrap(), "text"), "versione 1");
+        let e = call("snap_restore", &[("dir", pd), ("id", "s1")]).unwrap_err();
+        assert!(e.contains("conferma"));
+        assert_eq!(fs::read_to_string(proj.join("a.txt")).unwrap(), "versione 2 IMPORTANTE", "senza conferma non si tocca nulla");
+        let r = handle("snap_restore", &params(&[("dir", pd), ("id", "s1"), ("confirm", "1"), ("extra", "1")])).unwrap().unwrap();
+        assert!(r.text.contains("prima-del-ripristino-"));
+        assert_eq!(fs::read_to_string(proj.join("a.txt")).unwrap(), "versione 1");
+        assert!(!proj.join("nuovo.txt").exists());
+        // lo stato precedente al ripristino è recuperabile
+        let list = call("snap_list", &[("dir", pd)]).unwrap();
+        let safety = list.as_array().unwrap().iter().map(|x| s(x, "id")).find(|i| i.starts_with("prima-del-ripristino-")).unwrap();
+        handle("snap_restore", &params(&[("dir", pd), ("id", &safety), ("confirm", "1"), ("extra", "1")])).unwrap().unwrap();
+        assert_eq!(fs::read_to_string(proj.join("a.txt")).unwrap(), "versione 2 IMPORTANTE");
+        assert_eq!(fs::read_to_string(proj.join("nuovo.txt")).unwrap(), "nuovo");
+        // uno snapshot danneggiato non si usa e non cambia nulla
+        let bad = store_of(pd).join("s1/files/a.txt");
+        fs::write(&bad, "manomesso").unwrap();
+        let e = handle("snap_restore", &params(&[("dir", pd), ("id", "s1"), ("confirm", "1")])).unwrap().unwrap_err();
+        assert!(e.contains("danneggiato"), "{e}");
+        assert_eq!(fs::read_to_string(proj.join("a.txt")).unwrap(), "versione 2 IMPORTANTE");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn git_panel_actions_use_the_real_repository() {
+        if lonecode_run::find_working("git").is_none() {
+            return;
+        }
+        let (_g, d) = sandbox("git");
+        let pd = d.join("repo");
+        fs::create_dir_all(&pd).unwrap();
+        let pds = pd.to_str().unwrap();
+        let st = call("git_state", &[("dir", pds)]).unwrap();
+        assert_eq!(st.get("repo").and_then(|v| v.as_bool()), Some(false));
+        assert!(call("git_init", &[("dir", pds)]).is_err(), "serve conferma");
+        handle("git_init", &params(&[("dir", pds), ("confirm", "1")])).unwrap().unwrap();
+        fs::write(pd.join("a.txt"), "uno\n").unwrap();
+        let st = call("git_state", &[("dir", pds)]).unwrap();
+        assert_eq!(st.get("entries").and_then(|e| e.idx(0)).map(|e| s(e, "path")), Some("a.txt".to_string()));
+        assert!(call("git_commit", &[("dir", pds), ("message", "m"), ("name", "T"), ("email", "t@e.com")]).unwrap_err().contains("stage"));
+        call("git_stage", &[("dir", pds), ("paths", "a.txt")]).unwrap();
+        assert_eq!(s(call("git_state", &[("dir", pds)]).unwrap().get("entries").unwrap().idx(0).unwrap(), "i"), "A");
+        call("git_unstage", &[("dir", pds), ("paths", "a.txt")]).unwrap();
+        assert_eq!(s(call("git_state", &[("dir", pds)]).unwrap().get("entries").unwrap().idx(0).unwrap(), "i"), "?");
+        call("git_stage", &[("dir", pds), ("paths", "a.txt")]).unwrap();
+        let r = handle("git_commit", &params(&[("dir", pds), ("message", "primo"), ("name", "T"), ("email", "t@e.com")])).unwrap().unwrap();
+        assert!(r.text.contains("primo"));
+        fs::write(pd.join("a.txt"), "due\n").unwrap();
+        let df = handle("git_diff", &params(&[("dir", pds), ("path", "a.txt")])).unwrap().unwrap();
+        assert!(df.text.contains("+due"));
+        let fl = call("git_filelog", &[("path", pd.join("a.txt").to_str().unwrap())]).unwrap();
+        assert_eq!(fl.as_array().unwrap().len(), 1);
+        let hash = s(fl.idx(0).unwrap(), "hash");
+        assert_eq!(s(&call("git_show", &[("path", pd.join("a.txt").to_str().unwrap()), ("hash", &hash)]).unwrap(), "text"), "uno\n");
+        handle("git_branch_new", &params(&[("dir", pds), ("name", "prova")])).unwrap().unwrap();
+        handle("git_checkout", &params(&[("dir", pds), ("name", "prova")])).unwrap().unwrap();
+        assert_eq!(s(&call("git_state", &[("dir", pds)]).unwrap(), "branch"), "prova");
+        assert!(call("git_branch_new", &[("dir", pds), ("name", "--evil")]).is_err());
+        // un conflitto vero viene segnalato come tale
+        fs::write(pd.join("a.txt"), "ramo prova\n").unwrap();
+        call("git_stage", &[("dir", pds), ("paths", "a.txt")]).unwrap();
+        handle("git_commit", &params(&[("dir", pds), ("message", "su prova"), ("name", "T"), ("email", "t@e.com")])).unwrap().unwrap();
+        handle("git_checkout", &params(&[("dir", pds), ("name", "main")])).unwrap().unwrap();
+        fs::write(pd.join("a.txt"), "ramo main\n").unwrap();
+        call("git_stage", &[("dir", pds), ("paths", "a.txt")]).unwrap();
+        handle("git_commit", &params(&[("dir", pds), ("message", "su main"), ("name", "T"), ("email", "t@e.com")])).unwrap().unwrap();
+        let _ = lonecode_run::run("git", &["-c", "user.name=T", "-c", "user.email=t@e.com", "merge", "prova"], &lonecode_run::RunConfig { cwd: Some(pd.clone()), env: crate::runner::host_env(), ..Default::default() });
+        let st = call("git_state", &[("dir", pds)]).unwrap();
+        let e0 = st.get("entries").unwrap().idx(0).unwrap();
+        assert_eq!(e0.get("conflict").and_then(|v| v.as_bool()), Some(true), "{st:?}");
+        assert!(fs::read_to_string(pd.join("a.txt")).unwrap().contains("<<<<<<<"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn search_with_preview_and_text_diff() {
+        let (_g, d) = sandbox("search");
+        fs::write(d.join("a.rs"), "fn uno() {}\nfn due() { uno(); }\n").unwrap();
+        fs::write(d.join("b.rs"), "// niente\n").unwrap();
+        let r = call("search2", &[("dir", d.to_str().unwrap()), ("q", "uno")]).unwrap();
+        assert_eq!(r.get("total").and_then(|v| v.as_f64()), Some(2.0));
+        assert_eq!(r.get("files").and_then(|v| v.as_f64()), Some(1.0));
+        let first = r.get("results").unwrap().idx(0).unwrap();
+        assert_eq!(s(first, "preview"), "fn uno() {}");
+        assert!(s(first, "path").ends_with("a.rs"));
+        let none = call("search2", &[("dir", d.to_str().unwrap()), ("q", "zzzz")]).unwrap();
+        assert_eq!(none.get("total").and_then(|v| v.as_f64()), Some(0.0));
+        assert!(call("search2", &[("dir", "/non/esiste"), ("q", "x")]).is_err());
+        let df = handle("diff_text", &params(&[("a", "a\nb\n"), ("b", "a\nc\n")])).unwrap().unwrap();
+        assert!(df.text.contains("- b") && df.text.contains("+ c"), "{}", df.text);
+        let same = handle("diff_text", &params(&[("a", "x"), ("b", "x")])).unwrap().unwrap();
+        assert!(same.text.contains("identiche"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn extensions_are_listed_and_validated_but_never_run() {
+        let (_g, d) = sandbox("ext");
+        let e = d.join("cfg/extensions");
+        fs::create_dir_all(e.join("buona")).unwrap();
+        fs::create_dir_all(e.join("rotta")).unwrap();
+        fs::write(e.join("buona/manifest.toml"), "id = \"buona\"\nname = \"Buona\"\nversion = \"1.0.0\"\npermissions = []\n").unwrap();
+        fs::write(e.join("rotta/manifest.toml"), "boh").unwrap();
+        let l = call("ext_list", &[]).unwrap();
+        let items = l.get("items").and_then(|i| i.as_array()).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].get("valid").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(items[1].get("valid").and_then(|v| v.as_bool()), Some(false));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn unknown_names_fall_through() {
+        assert!(handle("run", &params(&[])).is_none());
+        assert!(handle("ping", &params(&[])).is_none());
+    }
+}

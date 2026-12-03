@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+exclude = ["window"]
+members = [
+    "crates/lonecode-core",
+    "crates/lonecode-text",
+    "crates/lonecode-audit",
+    "crates/lonecode-search",
+    "crates/lonecode-security",
+    "crates/lonecode-run",
+    "crates/lonecode-diff",
+    "crates/lonecode-git",
+    "crates/lonecode-snapshot",
+    "crates/lonecode-sandbox",
+    "crates/lonecode-plugins",
+    "crates/lonecode-editor",
+    "crates/lonecode-cli",
+    "crates/lonecode-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Clessio"]

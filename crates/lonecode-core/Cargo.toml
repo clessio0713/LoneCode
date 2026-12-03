@@ -1,0 +1,7 @@
+[package]
+name = "lonecode-core"
+description = "Core di LoneCode: bus di eventi, permessi deny-by-default, piano e conferma"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true

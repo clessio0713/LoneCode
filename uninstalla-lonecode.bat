@@ -2,7 +2,7 @@
 setlocal
 title Disinstalla LoneCode
 REM Disinstalla LoneCode. Non tocca i tuoi progetti, Rust, Git, ne i compilatori installati.
-REM LoneCode non si installa nel sistema: non scrive nel registro e non crea collegamenti.
+REM LoneCode non si installa nel sistema. Solo se hai usato apri-con-lonecode.bat ci sono voci nel registro dell'utente: le togliamo con le scelte 3 e 4.
 REM Lascia tracce solo in queste posizioni, che questo programma ti elenca prima di cancellare.
 set "HERE=%~dp0"
 if "%HERE:~-1%"=="\" set "HERE=%HERE:~0,-1%"
@@ -23,7 +23,8 @@ echo       %CFG%
 echo       (profili, cartelle recenti, repository recenti, cronologia locale dei file,
 echo        recupero dopo chiusura improvvisa, estensioni)
 echo   [2] Dati della finestra (WebView2) e file temporanei di LoneCode
-echo   [3] Programma: LoneCode-App.exe, LoneCode-IDE.exe, lonecode.exe e le cartelle "target"
+echo   [3] Programma: LoneCode-App.exe, LoneCode-IDE.exe, lonecode.exe, le cartelle "target"
+echo       e la voce "Apri con LoneCode" di Windows (se l'hai aggiunta)
 echo   [4] TUTTO: [1] + [2] + l'intera cartella di LoneCode (anche codice sorgente e questo file)
 echo   [0] Esci senza cancellare niente
 echo.
@@ -73,7 +74,16 @@ tasklist /FI "IMAGENAME eq LoneCode-IDE.exe" 2>nul | find /I "LoneCode-IDE.exe" 
 
 if "%SCELTA%"=="1" call :dati
 if "%SCELTA%"=="2" call :finestra
-if "%SCELTA%"=="3" call :programma
+if "%SCELTA%"=="3" call :registro
+if "%SCELTA%"=="3" call :registro
+reg delete "HKCU\Software\Classes\Applications\LoneCode-App.exe" /f >nul 2>&1
+reg delete "HKCU\Software\Classes\*\shell\LoneCode" /f >nul 2>&1
+for %%E in (py js ts tsx jsx rs go c h cpp hpp cs java kt swift rb php lua pl sh bat ps1 sql html css json xml yml yaml toml md txt ini cfg) do reg delete "HKCU\Software\Classes\.%%E\OpenWithList\LoneCode-App.exe" /f >nul 2>&1
+echo Tolta la voce "Apri con LoneCode" da Windows (se c'era).
+exit /b 0
+
+:programma
+if "%SCELTA%"=="4" call :registro
 if "%SCELTA%"=="4" call :dati
 if "%SCELTA%"=="4" call :finestra
 if "%SCELTA%"=="4" call :tutto

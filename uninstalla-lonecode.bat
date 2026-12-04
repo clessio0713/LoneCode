@@ -1,0 +1,116 @@
+@echo off
+setlocal
+title Disinstalla LoneCode
+REM Disinstalla LoneCode. Non tocca i tuoi progetti, Rust, Git, ne i compilatori installati.
+REM LoneCode non si installa nel sistema: non scrive nel registro e non crea collegamenti.
+REM Lascia tracce solo in queste posizioni, che questo programma ti elenca prima di cancellare.
+set "HERE=%~dp0"
+if "%HERE:~-1%"=="\" set "HERE=%HERE:~0,-1%"
+set "CFG=%APPDATA%\LoneCode"
+set "WV1=%HERE%\LoneCode-App.exe.WebView2"
+set "WV2=%LOCALAPPDATA%\LoneCode-App.exe"
+set "TMP1=%TEMP%\lonecode-finestra"
+set "TMP2=%TEMP%\lonecode-url.txt"
+
+echo.
+echo ================== Disinstalla LoneCode ==================
+echo.
+echo Cartella di LoneCode:  %HERE%
+echo.
+echo Cosa posso togliere:
+echo   [1] Impostazioni e dati di LoneCode
+echo       %CFG%
+echo       (profili, cartelle recenti, repository recenti, cronologia locale dei file,
+echo        recupero dopo chiusura improvvisa, estensioni)
+echo   [2] Dati della finestra (WebView2) e file temporanei di LoneCode
+echo   [3] Programma: LoneCode-App.exe, LoneCode-IDE.exe, lonecode.exe e le cartelle "target"
+echo   [4] TUTTO: [1] + [2] + l'intera cartella di LoneCode (anche codice sorgente e questo file)
+echo   [0] Esci senza cancellare niente
+echo.
+echo NON viene mai toccato: i tuoi progetti, le cartelle ".lonecode-snapshots" e ".lonecode"
+echo dentro i progetti, Rust, Git e i compilatori che hai installato.
+echo.
+set "SCELTA="
+set /p SCELTA=Scegli 0, 1, 2, 3 o 4 e premi Invio: 
+if "%SCELTA%"=="0" goto fine
+if "%SCELTA%"=="1" goto conferma
+if "%SCELTA%"=="2" goto conferma
+if "%SCELTA%"=="3" goto conferma
+if "%SCELTA%"=="4" goto conferma
+echo Scelta non valida. Non ho cancellato niente.
+goto fine
+
+:conferma
+REM controlli di sicurezza: la cartella deve essere davvero quella di LoneCode
+if "%SCELTA%"=="1" goto chiedi
+if "%SCELTA%"=="2" goto chiedi
+set "OK="
+if exist "%HERE%\Cargo.toml" if exist "%HERE%\build-windows.bat" set "OK=1"
+if exist "%HERE%\LoneCode-App.exe" set "OK=1"
+if exist "%HERE%\LoneCode-IDE.exe" set "OK=1"
+if not defined OK (
+  echo Questa cartella non sembra quella di LoneCode. Non cancello niente.
+  goto fine
+)
+:chiedi
+echo.
+echo Chiudi prima LoneCode se e aperto.
+set "SI="
+set /p SI=Per confermare scrivi SI e premi Invio (qualsiasi altra cosa annulla): 
+if /I not "%SI%"=="SI" (
+  echo Annullato. Non ho cancellato niente.
+  goto fine
+)
+echo.
+tasklist /FI "IMAGENAME eq LoneCode-App.exe" 2>nul | find /I "LoneCode-App.exe" >nul && (
+  echo LoneCode-App.exe e ancora aperto: chiudilo e riprova.
+  goto fine
+)
+tasklist /FI "IMAGENAME eq LoneCode-IDE.exe" 2>nul | find /I "LoneCode-IDE.exe" >nul && (
+  echo LoneCode-IDE.exe e ancora aperto: chiudilo e riprova.
+  goto fine
+)
+
+if "%SCELTA%"=="1" call :dati
+if "%SCELTA%"=="2" call :finestra
+if "%SCELTA%"=="3" call :programma
+if "%SCELTA%"=="4" call :dati
+if "%SCELTA%"=="4" call :finestra
+if "%SCELTA%"=="4" call :tutto
+goto fine
+
+:dati
+if not exist "%CFG%\" echo Nessun dato di LoneCode in %CFG%
+if exist "%CFG%\" rd /s /q "%CFG%" && echo Tolto: %CFG%
+if exist "%CFG%\" echo Non sono riuscito a togliere: %CFG%
+exit /b 0
+
+:finestra
+for %%D in ("%WV1%" "%WV2%" "%TMP1%") do if exist "%%~D\" rd /s /q "%%~D" && echo Tolto: %%~D
+if exist "%TMP2%" del /q "%TMP2%" && echo Tolto: %TMP2%
+for /d %%D in ("%TEMP%\lonecode-run-*") do rd /s /q "%%~D" 2>nul
+exit /b 0
+
+:programma
+for %%F in ("%HERE%\LoneCode-App.exe" "%HERE%\LoneCode-IDE.exe" "%HERE%\lonecode.exe") do if exist "%%~F" del /q "%%~F" && echo Tolto: %%~F
+for %%D in ("%HERE%\target" "%HERE%\window\target") do if exist "%%~D\" rd /s /q "%%~D" && echo Tolto: %%~D
+exit /b 0
+
+:tutto
+REM la cartella non puo cancellare se stessa mentre questo file e in esecuzione:
+REM si lancia un comando separato che aspetta qualche secondo e poi la toglie.
+echo La cartella di LoneCode verra tolta tra pochi secondi: %HERE%
+start "" /min cmd /c "ping 127.0.0.1 -n 4 >nul & rd /s /q "%HERE%""
+exit /b 0
+
+:fine
+echo.
+if "%SCELTA%"=="4" goto chiudi
+pause
+endlocal
+exit /b 0
+
+:chiudi
+echo Fatto. Puoi chiudere questa finestra.
+endlocal
+exit

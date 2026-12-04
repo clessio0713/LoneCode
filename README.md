@@ -34,4 +34,4 @@ LoneCode non si installa nel sistema (niente collegamenti; il registro viene toc
 
 ## Aprire un file con LoneCode
 
-Prima fai doppio clic su `apri-con-lonecode.bat` e scegli 1: aggiunge «Apri con LoneCode» (solo per il tuo utente, senza amministratore; si toglie con la scelta 2 o con il disinstallatore). Poi: tasto destro su un file → «Apri con» → «Scegli un'altra app» → `LoneCode-App.exe` (spunta «Usa sempre questa app» per i `.py`). Funziona anche trascinando il file sull'exe, o da terminale: `LoneCode-App.exe file.py` (si può passare anche una cartella). Ogni avvio apre una finestra nuova.
+Prima fai doppio clic su `apri-con-lonecode.bat` e scegli 1: aggiunge «Apri con LoneCode» per tutti i linguaggi del catalogo (solo per il tuo utente, senza amministratore; si toglie con la scelta 2 o con il disinstallatore). Poi: tasto destro su un file → «Apri con» → «Scegli un'altra app» → `LoneCode-App.exe` (spunta «Usa sempre questa app» per i `.py`). Funziona anche trascinando il file sull'exe, o da terminale: `LoneCode-App.exe file.py` (si può passare anche una cartella). Ogni avvio apre una finestra nuova.

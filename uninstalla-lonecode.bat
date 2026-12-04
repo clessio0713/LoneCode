@@ -75,19 +75,19 @@ tasklist /FI "IMAGENAME eq LoneCode-IDE.exe" 2>nul | find /I "LoneCode-IDE.exe" 
 if "%SCELTA%"=="1" call :dati
 if "%SCELTA%"=="2" call :finestra
 if "%SCELTA%"=="3" call :registro
-if "%SCELTA%"=="3" call :registro
-reg delete "HKCU\Software\Classes\Applications\LoneCode-App.exe" /f >nul 2>&1
-reg delete "HKCU\Software\Classes\*\shell\LoneCode" /f >nul 2>&1
-for %%E in (py js ts tsx jsx rs go c h cpp hpp cs java kt swift rb php lua pl sh bat ps1 sql html css json xml yml yaml toml md txt ini cfg) do reg delete "HKCU\Software\Classes\.%%E\OpenWithList\LoneCode-App.exe" /f >nul 2>&1
-echo Tolta la voce "Apri con LoneCode" da Windows (se c'era).
-exit /b 0
-
-:programma
+if "%SCELTA%"=="3" call :programma
 if "%SCELTA%"=="4" call :registro
 if "%SCELTA%"=="4" call :dati
 if "%SCELTA%"=="4" call :finestra
 if "%SCELTA%"=="4" call :tutto
 goto fine
+
+:registro
+reg delete "HKCU\Software\Classes\Applications\LoneCode-App.exe" /f >nul 2>&1
+reg delete "HKCU\Software\Classes\*\shell\LoneCode" /f >nul 2>&1
+for %%E in (py pyw java cs go scala sc rb hs ex exs erl hrl fs fsx ml mli clj cljs nim cr groovy gvy rkt scm ss lisp lsp cl vb pas pp adb ads f90 f95 f03 for cob cbl html htm css scss sass less js mjs cjs ts mts cts jsx tsx php vue svelte coffee wat wast graphql gql c h cpp cc cxx hpp hh hxx rs zig asm s d m mm vhd vhdl odin swift kt kts dart smali sh bash zsh fish ps1 psm1 bat cmd vbs lua pl pm raku p6 tcl awk ahk sql plsql pks pkb cypher cql rq sparql prisma r jl wl wls sas do ado ipynb mojo md markdown json jsonc yaml yml toml xml xsd xsl xslt ini cfg conf csv tsv tex sty rst adoc asciidoc proto svg properties tf hcl nix dockerfile txt) do reg delete "HKCU\Software\Classes\.%%E\OpenWithList\LoneCode-App.exe" /f >nul 2>&1
+echo Tolta la voce "Apri con LoneCode" da Windows (se c'era).
+exit /b 0
 
 :dati
 if not exist "%CFG%\" echo Nessun dato di LoneCode in %CFG%

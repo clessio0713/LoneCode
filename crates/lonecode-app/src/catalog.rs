@@ -428,4 +428,20 @@ mod tests {
         assert!(Prefs::default().add_category("a\u{0}b").is_err());
         assert!(Prefs::default().move_lang("Python", "boh").is_err());
     }
+
+    /// «Apri con LoneCode» deve valere per tutti i linguaggi del catalogo: lo script di Windows
+    /// e il disinstallatore devono elencare tutte le loro estensioni.
+    #[test]
+    fn windows_open_with_scripts_list_every_catalog_extension() {
+        let reg = include_str!("../../../apri-con-lonecode.bat");
+        let unreg = include_str!("../../../uninstalla-lonecode.bat");
+        for l in LANGS {
+            for e in std::iter::once(&l.ext).chain(l.more.iter()) {
+                let w = format!(" {e} ");
+                let listed = |t: &str| t.contains(&w) || t.contains(&format!("EXTS={e} ")) || t.contains(&format!("({e} ")) || t.contains(&format!(" {e})"));
+                assert!(listed(reg), "apri-con-lonecode.bat non elenca .{e} ({})", l.name);
+                assert!(listed(unreg), "uninstalla-lonecode.bat non elenca .{e} ({})", l.name);
+            }
+        }
+    }
 }

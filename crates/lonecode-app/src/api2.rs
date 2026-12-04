@@ -108,6 +108,7 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         })(),
         "git_push_preview" => crate::gitnet::push_preview(p).map(|text| Reply { text }),
         "repo_info" => (|| crate::gitnet::repo_info(arg(p, "dir")?).map(|text| Reply { text }))(),
+        "startup_files" => ok(take_startup()),
         "repo_recent_list" => ok(crate::gitnet::recent_list()),
         "repo_recent_add" => (|| crate::gitnet::recent_add(arg(p, "path")?).map(|_| Reply { text: String::new() }))(),
         "repo_recent_remove" => (|| crate::gitnet::recent_remove(arg(p, "path")?).map(|_| Reply { text: String::new() }))(),
@@ -770,6 +771,19 @@ mod tests {
     }
 
     #[test]
+    fn startup_files_are_delivered_once_and_only_if_they_exist() {
+        let (_g, d) = sandbox("startup");
+        let f = d.join("x.py");
+        fs::write(&f, "print(1)\n").unwrap();
+        set_startup(vec!["--strano".into(), f.to_string_lossy().into_owned(), d.join("manca.py").to_string_lossy().into_owned()]);
+        let l = call("startup_files", &[]).unwrap();
+        assert_eq!(l.as_array().unwrap().len(), 1);
+        assert!(s(l.idx(0).unwrap(), "path").ends_with("x.py"));
+        assert_eq!(call("startup_files", &[]).unwrap().as_array().unwrap().len(), 0);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn merge_conflicts_are_resolved_or_aborted_only_with_confirmation_and_state_reports_remote_info() {
         if lonecode_run::find_working("git").is_none() {
             return;
@@ -951,4 +965,21 @@ mod tests {
         assert!(handle("run", &params(&[])).is_none());
         assert!(handle("ping", &params(&[])).is_none());
     }
+}
+
+/// File o cartelle passati a LoneCode all'avvio («Apri con», doppio clic, trascinamento sull'exe).
+static STARTUP: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Chiamata da `main` con gli argomenti del programma (senza il nome dell'exe). Si tengono solo
+/// percorsi che esistono davvero; le opzioni (che iniziano con «-») si ignorano.
+pub fn set_startup(args: Vec<String>) {
+    let ok: Vec<String> = args.into_iter().filter(|a| !a.starts_with('-') && Path::new(a).exists()).filter_map(|a| fs::canonicalize(&a).ok()).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string()).take(20).collect();
+    *STARTUP.lock().unwrap() = ok;
+}
+
+/// Si consegnano una volta sola: aggiornare la pagina non riapre di nuovo gli stessi file.
+fn take_startup() -> String {
+    let v = std::mem::take(&mut *STARTUP.lock().unwrap());
+    let items: Vec<String> = v.iter().map(|p| format!(r#"{{"path":{},"dir":{}}}"#, json_str(p), Path::new(p).is_dir())).collect();
+    format!("[{}]", items.join(","))
 }

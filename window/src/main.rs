@@ -49,6 +49,7 @@ fn main() {
     let Ok((listener, app)) = server::bind() else {
         return;
     };
+    lonecode_app::api2::set_startup(std::env::args().skip(1).collect());
     let url = app.url();
     println!("LoneCode {} pronto su {url}", lonecode_app::VERSION);
     let _ = std::fs::write(std::env::temp_dir().join("lonecode-url.txt"), &url);

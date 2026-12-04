@@ -31,3 +31,7 @@ Rete spenta di default, nessuna telemetria. Limiti noti e parti incomplete: vedi
 ## Disinstallare
 
 LoneCode non si installa nel sistema (niente registro, niente collegamenti). Per toglierlo fai doppio clic su `uninstalla-lonecode.bat`: elenca cosa può togliere (impostazioni in `%APPDATA%\LoneCode`, dati della finestra, programma, o tutto), chiede conferma scrivendo SI e non tocca mai i tuoi progetti, Rust, Git né i compilatori.
+
+## Aprire un file con LoneCode
+
+Tasto destro su un file → «Apri con» → «Scegli un'altra app» → `LoneCode-App.exe` (spunta «Usa sempre questa app» per i `.py`). Funziona anche trascinando il file sull'exe, o da terminale: `LoneCode-App.exe file.py` (si può passare anche una cartella). Ogni avvio apre una finestra nuova.

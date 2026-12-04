@@ -320,6 +320,10 @@ async function recoverDrafts() {
     await setCwd(ws && ws.cwd ? ws.cwd : h.text) || await setCwd(h.text);
     if (ws && Array.isArray(ws.files)) { for (const f of ws.files.slice(0, 20)) await openFile(f); const i = tabs.findIndex((t) => t.path === ws.cur); if (i >= 0) activate(i); }
     buildForm(); renderSide(); renderRight(); loadTasks();
+    try {   // file passati all'avvio («Apri con», doppio clic): si aprono qui
+      const sf = await callJ("startup_files");
+      for (const f of sf) { if (f.dir) await setCwd(f.path); else await openFile(f.path); }
+    } catch (e) { /* niente da aprire */ }
     await greet();   // per ultimo: l'apertura della cartella non deve coprire il saluto
     await recoverDrafts();
   } catch (e) { setMsg("Non riesco a parlare con il programma. Riaprilo."); }

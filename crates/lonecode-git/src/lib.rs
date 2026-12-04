@@ -228,6 +228,20 @@ impl Repo {
         Ok(v)
     }
 
+    /// Collega un server remoto. Il nome è controllato; l'indirizzo va validato prima con `validate_clone_url`.
+    pub fn remote_add(&self, name: &str, url: &str) -> Result<(), GitError> {
+        let ok = !name.is_empty() && name.len() <= 50 && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c)) && !name.starts_with(['-', '.']);
+        if !ok {
+            return Err(GitError::InvalidArgument(name.to_string()));
+        }
+        self.git(&["remote", "add", "--", name, url]).map(|_| ())
+    }
+
+    /// Toglie un server remoto dalla configurazione (non tocca i commit locali).
+    pub fn remote_remove(&self, name: &str) -> Result<(), GitError> {
+        self.git(&["remote", "remove", "--", safe_name(name)?]).map(|_| ())
+    }
+
     /// Ramo remoto seguito dal ramo attuale (es. `origin/main`), se c'è.
     pub fn upstream(&self) -> Option<String> {
         self.git(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).ok().map(|o| o.stdout.trim().to_string()).filter(|s| !s.is_empty())

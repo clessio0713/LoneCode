@@ -758,6 +758,7 @@ function acUpdate(force) {
   if (!m || (m[0].length < 2 && !force)) { acClose(); return; }
   const prefix = m[0];
   const items = acItems(t, prefix, before);
+  if (force && typeof lspComplete === "function") lspComplete(t, prefix);
   if (!items.length) { acClose(); return; }
   AC.items = items; AC.sel = 0; AC.prefix = prefix; AC.open = true; acRender(); acPlace();
 }

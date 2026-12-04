@@ -313,6 +313,40 @@ fn temp_run_dir() -> Result<PathBuf, String> {
     Ok(d)
 }
 
+/// Compila `file` (C, C++ o Rust) con le informazioni di debug e senza ottimizzazioni,
+/// in una cartella temporanea. Ritorna (eseguibile, cartella da cancellare a fine debug).
+pub fn compile_for_debug(file: &str) -> Result<(PathBuf, PathBuf), String> {
+    let path = Path::new(file);
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let (tools, flags): (&[&str], &[&str]) = match ext.as_str() {
+        "c" => (&["gcc", "clang", "cc"], &["-g", "-O0"]),
+        "cpp" | "cc" | "cxx" => (&["g++", "clang++", "c++"], &["-g", "-O0"]),
+        "rs" => (&["rustc"], &["-g", "-C", "opt-level=0"]),
+        _ => return Err("il debugger con gdb funziona con file C, C++ e Rust".into()),
+    };
+    let (short, exe) = first_found(tools).ok_or_else(|| format!("{} non è installato: installalo da «Compilatori e interpreti» (Ctrl+Shift+P)", tools[0]))?;
+    let out_dir = temp_run_dir()?;
+    let out = out_dir.join(if cfg!(windows) { "programma.exe" } else { "programma" });
+    let outs = out.to_string_lossy().into_owned();
+    let mut args: Vec<&str> = flags.to_vec();
+    if ext == "rs" {
+        args.extend(["-o", &outs, file]);
+    } else {
+        args.extend([file, "-o", &outs]);
+    }
+    let cfg = lonecode_run::RunConfig { timeout: std::time::Duration::from_secs(120), cwd: path.parent().map(Path::to_path_buf), env: host_env(), ..Default::default() };
+    let res = lonecode_run::run(&exe.to_string_lossy(), &args, &cfg);
+    let fail = |m: String| {
+        let _ = std::fs::remove_dir_all(&out_dir);
+        Err(m)
+    };
+    match res {
+        Err(e) => fail(format!("impossibile avviare {short}: {e:?}")),
+        Ok(o) if o.exit_code != Some(0) => fail(format!("$ {short} {}\n{}", args.join(" "), tail_text(&o))),
+        Ok(_) => Ok((out, out_dir)),
+    }
+}
+
 /// File di progetto minimo per compilare un singolo .cs con l'SDK .NET.
 pub fn csproj_for(cs_file: &str, major: u32) -> String {
     let esc = cs_file.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");

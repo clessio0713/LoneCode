@@ -372,6 +372,8 @@ async function defsFor(word, decl) {
 async function goDefinition(decl) {
   const t = curTab(); if (!t) return; const w = wordUnderCaret();
   if (!w) { toast("Metti il cursore su un nome (funzione, classe, variabile)."); return; }
+  pushNav();
+  if (await lspDefinition()) return;   // server dei linguaggi vero, se c'è; altrimenti ricerca testuale qui sotto
   if (!SYM_RE[SYM_ALIAS[t.ext] || t.ext] && !["c", "cpp", "h", "hpp"].includes(t.ext)) { toast("Per i file «" + (langName(t.ext) || t.ext || "testo") + "» non posso cercare le definizioni: funziono per Python, Rust, JS/TS, Go, C/C++/Java/C#, Ruby, PHP, Lua, shell."); return; }
   const defs = await defsFor(w, decl);
   if (!defs.length) { toast("Non trovo la definizione di «" + w + "» (ricerca testuale nei file aperti e nella cartella, non analisi semantica)."); return; }
@@ -382,8 +384,9 @@ async function goDefinition(decl) {
   if (d) openFile(d.path, d.line);
 }
 let SEARCH_PRESET = null;
-function findReferences() {
+async function findReferences() {
   const w = wordUnderCaret(); if (!w) { toast("Metti il cursore su un nome."); return; }
+  if (await lspReferences()) return;
   if (!cwd) { toast("Imposta una cartella di lavoro: cerco i riferimenti nei file del progetto."); return; }
   SEARCH_PRESET = {q: w, ww: true}; openTool("search");
   setMsg("Riferimenti a «" + w + "»: ricerca testuale a parola intera nei file salvati della cartella (non analisi semantica).");
@@ -391,6 +394,7 @@ function findReferences() {
 async function renameSymbol() {
   const t = curTab(); if (!t || foldGuard()) return; const w = wordUnderCaret();
   if (!w) { toast("Metti il cursore sul nome da rinominare."); return; }
+  if (await lspRename()) return;
   const nn = el("input", {type: "text", spellcheck: false, value: w}); const [others, othersL] = chk("Rinomina anche negli altri file aperti (resta tutto da salvare)");
   const v = await dialog("Rinomina simbolo «" + w + "»", [el("label", {className: "fld"}, ["Nuovo nome", nn]), othersL, el("div", {className: "note", textContent: "Sostituzione a parola intera, anche in commenti e stringhe: non è un'analisi semantica. Vedrai le differenze prima di applicare; si annulla con Ctrl+Z."})], [{label: "Annulla", value: null}, {label: "Anteprima", cls: "primary", value: true}]);
   if (!v) return; const nw = nn.value.trim();

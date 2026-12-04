@@ -151,12 +151,13 @@ function dbgParse(p, text) { if (p.id !== DBG.id) return; if (!DQ.q.length) dbgR
 function dbgEnd() { DBG.id = 0; DBG.line = 0; gutN = -1; schedulePaint(); renderRight(); }
 async function debugStart() {
   const t = curTab(); if (!t) { toast("Apri un file Python (.py)."); return; }
-  if (t.ext !== "py") { showMsg("Il debugger integrato usa pdb e funziona solo con file Python (.py).\nPer C, C++ o Rust serve gdb/lldb, che LoneCode non integra ancora."); return; }
+  const kind = t.ext === "py" ? "pdb" : (["c", "cpp", "cc", "cxx", "rs"].includes(t.ext) ? "gdb" : "");
+  if (!kind) { showMsg("Il debugger integrato funziona con Python (pdb) e con C, C++ e Rust (gdb).\nPer gli altri linguaggi non c'è ancora un debugger integrato."); return; }
   if (isDirty(t) && !(await saveTab(t))) return;
-  if (!(await confirmBox("Avviare il debugger?", "Il programma verrà eseguito con i tuoi permessi sotto pdb (il debugger standard di Python). Si ferma ai breakpoint che hai messo cliccando sui numeri di riga.", "Avvia"))) return;
+  if (!(await confirmBox("Avviare il debugger?", "Il programma verrà eseguito con i tuoi permessi sotto " + (kind === "gdb" ? "gdb (compilato prima con le informazioni di debug)" : "pdb (il debugger standard di Python)") + ". Si ferma ai breakpoint che hai messo cliccando sui numeri di riga.", "Avvia"))) return;
   try {
     const info = await callJ("debug_start", {path: t.path, confirm: "1", lines: [...t.bps].sort((a, b) => a - b).join(",")});
-    DBG.id = info.id; DBG.path = t.path; DBG.line = 0; dbgReset(); DQ.q = [{cb: (seg) => dbgStopped(seg)}]; addProc(info); renderRight();
+    DBG.id = info.id; DBG.kind = kind; DBG.path = t.path; DBG.line = 0; dbgReset(); DQ.q = [{cb: (seg) => dbgStopped(seg)}]; addProc(info); renderRight();
   } catch (e) { showMsg(e.message); }
 }
 function dbgCmd(c) { dbgStep(c); }

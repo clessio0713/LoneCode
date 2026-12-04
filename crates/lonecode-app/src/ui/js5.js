@@ -48,15 +48,24 @@ function parseDiag(text, ext, base) {
 }
 async function diagRun(silent) {
   const t = curTab(); if (!t) { toast("Apri un file."); return; }
-  const cmd = diagCommand(t);
-  if (!cmd) { PROB.note = "Per i file «" + (langName(t.ext) || t.ext || "testo") + "» non c'è un controllo configurato (disponibili: Python, JS, Rust, Go, C, C++, shell, PHP, Ruby, Lua)."; PROB.list = []; showRight(true, "prob"); return; }
+  const cmd = diagCommand(t), lspI = await lspInfo(t);
+  const hasLsp = !!(lspI && lspI.installed);
+  if (!cmd && !hasLsp) { PROB.note = "Per i file «" + (langName(t.ext) || t.ext || "testo") + "» non c'è un controllo configurato (disponibili: Python, JS, Rust, Go, C, C++, shell, PHP, Ruby, Lua)."; PROB.list = []; showRight(true, "prob"); return; }
   if (isDirty(t) && !(await saveTab(t))) return;
-  PROB.running = true; PROB.note = "Controllo in corso…"; PROB.tool = cmd.split(" ")[0]; if (!silent) showRight(true, "prob");
+  PROB.running = true; PROB.note = "Controllo in corso…"; PROB.tool = cmd ? cmd.split(" ")[0] : (lspI ? lspI.name : ""); if (!silent) showRight(true, "prob");
   try {
-    const dir = t.ext === "rs" || t.ext === "go" ? cwd : dirOf(t.path);
-    const r = await runCapture(cmd, {dir, hidden: true, name: "Diagnostica", secs: 120});
-    PROB.list = parseDiag(r.text, t.ext, dir).map((p) => (p.path === t.path || baseName(p.path) === baseName(t.path) ? Object.assign(p, {path: t.path}) : p));
-    PROB.note = PROB.list.length ? "" : (r.exit === 0 ? "Nessun problema trovato da " + PROB.tool + "." : "Il controllo è finito con codice " + r.exit + " ma non so leggere l'output:\n" + r.text.slice(0, 600));
+    PROB.list = []; let note = "";
+    if (cmd) {
+      const dir = t.ext === "rs" || t.ext === "go" ? cwd : dirOf(t.path);
+      const r = await runCapture(cmd, {dir, hidden: true, name: "Diagnostica", secs: 120});
+      PROB.list = parseDiag(r.text, t.ext, dir).map((p) => (p.path === t.path || baseName(p.path) === baseName(t.path) ? Object.assign(p, {path: t.path}) : p));
+      note = PROB.list.length ? "" : (r.exit === 0 ? "Nessun problema trovato da " + PROB.tool + "." : "Il controllo è finito con codice " + r.exit + " ma non so leggere l'output:\n" + r.text.slice(0, 600));
+    }
+    /* in più, l'analisi del server dei linguaggi (se installato): stessa lista, con l'origine indicata */
+    const ld = hasLsp ? await lspDiag(t, !silent) : null;
+    if (ld && ld.items.length) { const seen = new Set(PROB.list.map((p) => p.line + "|" + p.msg)); ld.items.forEach((x) => { if (!seen.has(x.line + "|" + x.msg)) PROB.list.push(x); }); }
+    if (ld && ld.error) note += (note ? "\n" : "") + ld.error;
+    PROB.note = PROB.list.length ? "" : (note || (ld && ld.published ? "Nessun problema trovato da " + ld.server + "." : "Nessun problema trovato."));
   } catch (e) { PROB.list = []; PROB.note = e.message; }
   PROB.running = false; renderRight();
 }
@@ -65,7 +74,7 @@ function rProb(b) {
   b.appendChild(el("div", {className: "note", textContent: "Usa il compilatore/interprete reale del linguaggio (non sono errori inventati). Niente viene modificato da solo."}));
   if (PROB.note) b.appendChild(el("pre", {textContent: PROB.note, style: "white-space:pre-wrap;color:var(--muted);font-size:12px"}));
   PROB.list.forEach((p) => {
-    const row = el("div", {className: "item", title: p.msg}, [el("span", {textContent: (p.level === "error" ? "✖ " : p.level === "warning" ? "⚠ " : "ℹ ") + baseName(p.path) + ":" + p.line + "  " + p.msg.slice(0, 70), onclick: () => openFile(p.path, p.line), style: "flex:1"})]);
+    const row = el("div", {className: "item", title: p.msg}, [el("span", {textContent: (p.level === "error" ? "✖ " : p.level === "warning" ? "⚠ " : "ℹ ") + baseName(p.path) + ":" + p.line + (p.col ? ":" + p.col : "") + "  " + p.msg.slice(0, 70) + (p.src ? "  · " + p.src : ""), onclick: () => openFile(p.path, p.line), style: "flex:1"})]);
     if (p.fixes && p.fixes.length) row.appendChild(el("button", {className: "btn sm", textContent: "Correggi", title: "Applica la correzione proposta dal compilatore (con anteprima)", onclick: () => applyRustFix(p)}));
     b.appendChild(row);
   });
@@ -198,38 +207,60 @@ async function testDetails(i) {
 /* ---------- debugger esteso: coda comandi pdb, variabili, call stack, console ---------- */
 const DQ = {q: [], buf: "", vars: "", stack: "", log: []};
 function dbgReset() { DQ.q = [{cb: null}]; DQ.buf = ""; DQ.vars = ""; DQ.stack = ""; DQ.log = []; }
+const dbgGdb = () => DBG.kind === "gdb";
+const dbgPrompt = () => (dbgGdb() ? "(gdb) " : "(Pdb) ");
 function dbgFeed(text) {
   DQ.buf += text;
   let k;
-  while ((k = DQ.buf.indexOf("(Pdb) ")) >= 0) {
-    const seg = DQ.buf.slice(0, k); DQ.buf = DQ.buf.slice(k + 6);
+  while ((k = DQ.buf.indexOf(dbgPrompt())) >= 0) {
+    const seg = DQ.buf.slice(0, k); DQ.buf = DQ.buf.slice(k + dbgPrompt().length);
     const ent = DQ.q.shift();
     if (ent && ent.cb) ent.cb(seg); else if (!ent) { /* prompt non atteso */ }
   }
 }
 function dbgSend(cmd, cb) {
   const p = procOf(DBG.id); if (!p || !p.running) return false;
-  DQ.q.push({cb: cb || null}); api("proc_input", {id: p.id, text: cmd + "\n"}); return true;
+  DQ.q.push({cb: cb || null});
+  /* i comandi arrivano al server uno dopo l'altro, nell'ordine in cui li invio */
+  DQ.chain = (DQ.chain || Promise.resolve()).then(() => api("proc_input", {id: p.id, text: cmd + "\n"})).catch(() => {}); return true;
+}
+function dbgGoto(path, line) {
+  DBG.path = path; DBG.line = line;
+  const t = tabs.find((x) => x.path === path); if (t) { const i = tabs.indexOf(t); if (i !== cur) activate(i); goLine(line); }
+  gutN = -1; schedulePaint();
 }
 function dbgStopped(seg) {
+  if (dbgGdb()) {
+    if (/exited (normally|with code)|\[Inferior \d+ \(process \d+\) exited|Program terminated|The program is not being run/.test(seg)) { DBG.line = 0; gutN = -1; schedulePaint(); DQ.vars = ""; DQ.stack = "Il programma è terminato."; renderRight(); return; }
+    dbgSend("frame", (f) => { const m = /^#\d+\s.* at (.+):(\d+)\s*$/m.exec(f); if (m) dbgGoto(m[1], parseInt(m[2], 10)); });
+    dbgSend("bt", (s2) => { DQ.stack = s2.trim(); renderRight(); });
+    dbgSend("info args", (a) => { dbgSend("info locals", (l) => { DQ.vars = (a.trim() && !/No arguments/.test(a) ? a.trim() + "\n" : "") + (/No locals/.test(l) ? "" : l.trim()); if (!DQ.vars) DQ.vars = "(nessuna variabile locale)"; renderRight(); }); });
+    renderRight(); return;
+  }
   const m = /^> (.+?)\((\d+)\)[^\n]*$/m.exec(seg);
-  if (m) { DBG.path = m[1]; DBG.line = parseInt(m[2], 10); const t = tabs.find((x) => x.path === DBG.path); if (t) { const i = tabs.indexOf(t); if (i !== cur) activate(i); goLine(DBG.line); } gutN = -1; schedulePaint(); }
-  dbgSend("w", (s) => { DQ.stack = s.trim(); renderRight(); });
-  dbgSend("pp {k: v for k, v in locals().items() if not k.startswith('__')}", (s) => { DQ.vars = s.trim(); renderRight(); });
+  if (m) dbgGoto(m[1], parseInt(m[2], 10));
+  dbgSend("w", (s2) => { DQ.stack = s2.trim(); renderRight(); });
+  dbgSend("pp {k: v for k, v in locals().items() if not k.startswith('__')}", (s2) => { DQ.vars = s2.trim(); renderRight(); });
   renderRight();
 }
+/* comando del pulsante → comando del debugger in uso */
+const DBG_CMDS = {pdb: {c: "c", s: "s", n: "n", r: "r"}, gdb: {c: "continue", s: "step", n: "next", r: "finish"}};
 function dbgStep(c) {
   const p = procOf(DBG.id); if (!p || !p.running) { toast("Il debugger non è attivo."); return; }
-  p.chunks.push([3, "(pdb) " + c + "\n"]); appendLocal("(pdb) " + c + "\n");
-  dbgSend(c, (seg) => { if (c === "q" || c === "quit") return; dbgStopped(seg); });
+  const cmd = (DBG_CMDS[DBG.kind || "pdb"] || {})[c] || c, pr = dbgGdb() ? "(gdb) " : "(pdb) ";
+  p.chunks.push([3, pr + cmd + "\n"]); appendLocal(pr + cmd + "\n");
+  dbgSend(cmd, (seg) => { if (cmd === "q" || cmd === "quit") return; dbgStopped(seg); });
 }
 function dbgConsole(expr) {
   const p = procOf(DBG.id); if (!p || !p.running) { toast("Il debugger non è attivo."); return; }
-  DQ.log.push("» " + expr); p.chunks.push([3, "(pdb) " + expr + "\n"]); appendLocal("(pdb) " + expr + "\n");
-  dbgSend(/^\s*(p|pp|!|w|l|ll|a|bt|whatis|display)\b/.test(expr) ? expr : "p " + expr, (seg) => { DQ.log.push(seg.trim()); renderRight(); });
+  const pr = dbgGdb() ? "(gdb) " : "(pdb) ";
+  DQ.log.push("» " + expr); p.chunks.push([3, pr + expr + "\n"]); appendLocal(pr + expr + "\n");
+  const cmd = dbgGdb() ? (/^\s*(p|print|bt|info|ptype|whatis|display|frame|list|up|down)\b|^\s*x\//.test(expr) ? expr : "print " + expr)
+    : (/^\s*(p|pp|!|w|l|ll|a|bt|whatis|display)\b/.test(expr) ? expr : "p " + expr);
+  dbgSend(cmd, (seg) => { DQ.log.push(seg.trim()); renderRight(); });
 }
 function rDbg2(b) {
-  b.appendChild(el("div", {className: "note", textContent: "Debugger Python reale (pdb). Clic sul numero di riga = breakpoint (rosso). F6 avvia. Per C/C++/Rust serve gdb/lldb: non ancora integrato."}));
+  b.appendChild(el("div", {className: "note", textContent: "Debugger reale: Python con pdb; C, C++ e Rust con gdb (compila con -g, serve gdb installato). Clic sul numero di riga = breakpoint (rosso). F6 avvia."}));
   const on = !!(DBG.id && procOf(DBG.id) && procOf(DBG.id).running), t = curTab();
   b.appendChild(el("div", {className: "row"}, [el("button", {className: "btn primary", textContent: "▶ Avvia debug", disabled: on, onclick: debugStart})]));
   const row = el("div", {className: "row"});
@@ -244,7 +275,7 @@ function rDbg2(b) {
   else DQ.stack.split("\n").filter((l) => /\(\d+\)/.test(l)).forEach((l) => { const m = /^[> ]\s*(.+?)\((\d+)\)(\S*)/.exec(l); if (m) st.appendChild(el("div", {className: "item", title: l, onclick: () => openFile(m[1], +m[2])}, [el("span", {textContent: m[3] || "(?)"}), el("small", {textContent: baseName(m[1]) + ":" + m[2]})])); });
   b.appendChild(el("div", {className: "grp", textContent: "Debug Console", style: "color:var(--silver);font-weight:600;margin-top:6px"}));
   const con = el("pre", {textContent: DQ.log.slice(-40).join("\n"), style: "white-space:pre-wrap;font-size:12px;margin:2px 0;max-height:140px;overflow:auto"}); b.appendChild(con);
-  const ex = txt("Espressione o comando pdb (es. x, len(lista), w)"); ex.disabled = !on; b.appendChild(ex);
+  const ex = txt("Espressione o comando del debugger (es. x, y*2, bt)"); ex.disabled = !on; b.appendChild(ex);
   ex.onkeydown = (e) => { if (e.key === "Enter" && ex.value.trim()) { dbgConsole(ex.value.trim()); ex.value = ""; } };
   b.appendChild(el("div", {className: "grp", textContent: "Breakpoint" + (t ? " in " + baseName(t.path) : ""), style: "color:var(--silver);font-weight:600"}));
   if (!t || !t.bps.size) b.appendChild(el("div", {className: "note", textContent: "Nessuno."}));

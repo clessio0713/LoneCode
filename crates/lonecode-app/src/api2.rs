@@ -89,7 +89,12 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "git_diff" => git_diff(p),
         "git_filelog" => git_filelog(p),
         "git_show" => git_show(p),
+        "lsp_info" => crate::lsp::info(p),
+        "lsp_query" => crate::lsp::query(p),
+        "lsp_stop" => crate::lsp::stop(p),
         "git_log" => git_log(p),
+        "git_remote_add" => git_remote(p, true),
+        "git_remote_remove" => git_remote(p, false),
         "git_commit_diff" => git_commit_diff(p),
         "git_merge" => git_merge(p),
         "git_merge_abort" => git_merge_end(p, false),
@@ -399,6 +404,26 @@ fn git_state(p: &Params) -> Res {
         b(r.merge_in_progress()),
         entries.join(",")
     ))
+}
+
+fn git_remote(p: &Params, add: bool) -> Res {
+    let r = git_root(p)?;
+    let name = arg(p, "name")?;
+    if add {
+        let url = arg(p, "url")?.trim();
+        lonecode_git::validate_clone_url(url)?;
+        if r.remotes().map_err(|e| e.to_string())?.iter().any(|(n, _)| n == name) {
+            return Err(format!("il remoto «{name}» esiste già"));
+        }
+        r.remote_add(name, url).map_err(|e| e.to_string())?;
+        ok(format!("Server remoto «{name}» collegato. Non è stato contattato: ora puoi fare Fetch o Push."))
+    } else {
+        if !flag(p, "confirm") {
+            return Err("serve la tua conferma per togliere il collegamento al server (i tuoi commit restano)".into());
+        }
+        r.remote_remove(name).map_err(|e| e.to_string())?;
+        ok(format!("Collegamento «{name}» tolto."))
+    }
 }
 
 fn git_log(p: &Params) -> Res {
@@ -767,6 +792,13 @@ mod tests {
         g(&["commit", "-qam", "main"]);
         let t = |n: &str, kv: &[(&str, &str)]| -> Result<String, String> { handle(n, &params(kv)).unwrap().map(|r| r.text) };
         let log = call("git_log", &[("dir", pd)]).unwrap();
+        assert!(t("git_remote_add", &[("dir", pd), ("name", "origin"), ("url", "--upload-pack=x")]).is_err());
+        assert!(t("git_remote_add", &[("dir", pd), ("name", "-x"), ("url", "https://h.org/a/b.git")]).is_err());
+        t("git_remote_add", &[("dir", pd), ("name", "origin"), ("url", "https://h.org/a/b.git")]).unwrap();
+        assert!(t("git_remote_add", &[("dir", pd), ("name", "origin"), ("url", "https://h.org/a/c.git")]).unwrap_err().contains("esiste già"));
+        assert_eq!(s(call("git_state", &[("dir", pd)]).unwrap().get("remotes").unwrap().idx(0).unwrap(), "url"), "https://h.org/a/b.git");
+        assert!(t("git_remote_remove", &[("dir", pd), ("name", "origin")]).is_err());
+        t("git_remote_remove", &[("dir", pd), ("name", "origin"), ("confirm", "1")]).unwrap();
         assert_eq!(s(log.idx(0).unwrap(), "subject"), "main");
         assert!(t("git_merge", &[("dir", pd), ("name", "altro"), ("author", "T"), ("email", "t@e.com")]).is_err(), "serve conferma");
         let e = t("git_merge", &[("dir", pd), ("name", "altro"), ("author", "T"), ("email", "t@e.com"), ("confirm", "1")]).unwrap_err();

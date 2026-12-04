@@ -196,3 +196,10 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 - **Recenti**: `repos.cfg` nella cartella delle impostazioni; si vedono quelle spostate o sparite; «Togli dall'elenco» non cancella nulla dal disco.
 - **Comandi**: «Git: Clona repository…», «Git: Repository recenti…», «Git: Apri repository locale…» (Ctrl+Shift+P), pannello laterale e scheda Git (Fetch, Pull, Push, unisci ramo, cronologia, conflitti).
 - **Non verificato**: clone/push verso GitHub/GitLab/Bitbucket reali, SSH e Git Credential Manager (non c'è rete né Windows in questo ambiente): provati con Git vero su repository locali.
+
+### 9.7 Debugger gdb, LSP, remoti Git, indietro/avanti
+
+- **Debugger gdb (C, C++, Rust):** `procs.rs::gdb_start` compila con `-g -O0` in una cartella temporanea (poi cancellata) e avvia gdb vero con i breakpoint scelti. Stesso pannello di Python: riga evidenziata, variabili (`info args/locals`), stack (`bt`), console, continua/passo/sopra/esci. Serve gdb installato (su Windows MSYS2/MinGW). L'output del programma può comparire a blocchi (buffer del C su pipe).
+- **LSP (`lsp.rs`, solo std):** usa i server veri se installati: pyright, rust-analyzer, gopls, typescript-language-server, clangd. Parte solo dopo conferma, gira con i permessi dell'utente e si ferma all'uscita. Offre definizione, riferimenti, informazioni sul simbolo (Ctrl+Alt+I), rinomina semantica con anteprima, diagnostica (nella lista Problemi, con l'origine) e suggerimenti (Ctrl+Spazio). Senza server resta la ricerca testuale, e i messaggi lo dicono. Provato con pyright reale; gli altri server non sono stati provati qui.
+- **Remoti Git:** «Collega server remoto…» e «Aggiungi/togli remoto…» (non contattano la rete; togliere chiede conferma).
+- **Indietro/avanti:** Alt+Sinistra / Alt+Destra dopo «vai alla definizione».

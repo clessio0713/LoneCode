@@ -182,6 +182,8 @@ impl Procs {
 
     /// Ferma tutto (all'uscita dell'applicazione).
     pub fn kill_all(&self) {
+        #[cfg(not(test))]
+        crate::lsp::stop_all();
         let mut map = self.map.lock().unwrap();
         for e in map.values() {
             e.session.stop();
@@ -304,8 +306,12 @@ impl Procs {
         if !path.is_file() {
             return Err(format!("{file}: file non trovato (salvalo prima)"));
         }
-        if path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() != Some("py") {
-            return Err("il debugger integrato usa pdb e funziona solo con file Python (.py). Per C, C++ o Rust serve gdb/lldb, che LoneCode non integra ancora".into());
+        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        if matches!(ext.as_str(), "c" | "cpp" | "cc" | "cxx" | "rs") {
+            return self.gdb_start(path, p);
+        }
+        if ext != "py" {
+            return Err("il debugger funziona con Python (pdb) e con C, C++ e Rust (gdb). Per gli altri linguaggi non c'è ancora un debugger integrato".into());
         }
         let (short, exe) = ["python3", "python"].iter().find_map(|n| lonecode_run::find_working(n).map(|e| (n.to_string(), e))).ok_or("Python non è installato: installalo da «Compilatori e interpreti» (Ctrl+Shift+P)")?;
         let mut args: Vec<String> = vec!["-m".into(), "pdb".into()];
@@ -332,6 +338,33 @@ impl Procs {
         // se la cartella esisteva (vuota) non la si cancella a clone fallito: si svuota solo ciò che ha creato git
         let partial = c.clone_dest.filter(|_| !existed);
         self.start_with(c.label, "git", &git.to_string_lossy(), &args, &cfg, None, partial)
+    }
+
+    /// Debugger gdb reale per C, C++ e Rust: compila con `-g`, poi avvia gdb con i
+    /// breakpoint scelti. Comandi e risposte passano dallo stdin/stdout di gdb.
+    fn gdb_start(&self, path: &Path, p: &Params) -> Res {
+        let gdb = lonecode_run::find_working("gdb").ok_or("gdb non è installato: per il debug di C, C++ e Rust serve gdb (Windows: MSYS2/MinGW «mingw-w64-gdb»). Puoi cercarlo in «Compilatori e interpreti» (Ctrl+Shift+P)")?;
+        let file = path.to_string_lossy().into_owned();
+        let (exe, out_dir) = runner::compile_for_debug(&file)?;
+        let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let mut args: Vec<String> = ["-q", "-nx", "-ex", "set pagination off", "-ex", "set confirm off", "-ex", "set width 0", "-ex", "set height 0", "-ex", "set filename-display absolute"].iter().map(|s| s.to_string()).collect();
+        for l in p.get("lines").map(String::as_str).unwrap_or("").split(',').filter(|s| !s.trim().is_empty()) {
+            let n: u32 = match l.trim().parse() {
+                Ok(n) => n,
+                Err(_) => {
+                    let _ = std::fs::remove_dir_all(&out_dir);
+                    return Err(format!("numero di riga non valido: {l}"));
+                }
+            };
+            args.push("-ex".into());
+            args.push(format!("break {}:{n}", abs.display()));
+        }
+        args.extend(["-ex".to_string(), "run".to_string(), "--args".to_string(), exe.to_string_lossy().into_owned()]);
+        let args_r: Vec<&str> = args.iter().map(String::as_str).collect();
+        let cwd = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf();
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+        let cfg = SessionConfig { cwd: Some(cwd), env: run_env(), clear_env: true, timeout: None };
+        self.start(format!("Debug gdb {name}"), "debug", &gdb.to_string_lossy(), &args_r, &cfg, Some(out_dir))
     }
 
     fn poll(&self, p: &Params) -> Res {
@@ -594,6 +627,46 @@ mod tests {
         assert!(pr.handle("net_start", &params(&[("op", "clone"), ("url", ss), ("parent", ds), ("name", "copia"), ("confirm", "1")])).unwrap().unwrap_err().contains("non lo sovrascrivo"));
         pr.kill_all();
         assert!(copia.join("a.txt").exists(), "chiudere non cancella un clone riuscito");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn real_gdb_debugs_c_and_rust_and_stops_at_a_breakpoint() {
+        if lonecode_run::find_working("gdb").is_none() {
+            return;
+        }
+        let pr = Procs::new();
+        let d = temp("gdb");
+        let mut cases: Vec<(&str, &str, &str)> = vec![];
+        if lonecode_run::find_working("gcc").is_some() {
+            cases.push(("d.c", "#include <stdio.h>\nint main(void){\n  int x = 5;\n  int y = x * 2;\n  printf(\"risultato %d\\n\", y);\n  return 0;\n}\n", "4"));
+        }
+        if lonecode_run::find_working("rustc").is_some() {
+            cases.push(("d.rs", "fn main() {\n    let x = 5;\n    let y = x * 2;\n    println!(\"risultato {}\", y);\n}\n", "3"));
+        }
+        for (name, src, line) in cases {
+            let f = d.join(name);
+            fs::write(&f, src).unwrap();
+            let fp = f.to_str().unwrap();
+            let s = call(&pr, "debug_start", &[("path", fp), ("confirm", "1"), ("lines", line)]).unwrap();
+            let id = num(&s, "id").to_string();
+            let (mut from, mut out) = (0, String::new());
+            collect(&pr, &id, &mut from, &mut out, |o| o.contains("(gdb) "));
+            assert!(out.contains("Breakpoint 1") && out.contains(name), "{name}: {out}");
+            call(&pr, "proc_input", &[("id", &id), ("text", "next\ninfo locals\n")]).unwrap();
+            collect(&pr, &id, &mut from, &mut out, |o| o.contains("y = 10"));
+            assert!(out.contains("y = 10"), "{name}: valore reale di y: {out}");
+            call(&pr, "proc_input", &[("id", &id), ("text", "bt\ncontinue\n")]).unwrap();
+            collect(&pr, &id, &mut from, &mut out, |o| o.contains("exited normally"));
+            assert!(out.contains("risultato 10") && out.contains("#0"), "{name}: {out}");
+            pr.kill_all();
+        }
+        // file con errore di compilazione: messaggio del compilatore, niente processo
+        if lonecode_run::find_working("gcc").is_some() {
+            let bad = d.join("e.c");
+            fs::write(&bad, "int main(){ x = ; }\n").unwrap();
+            assert!(pr.handle("debug_start", &params(&[("path", bad.to_str().unwrap()), ("confirm", "1")])).unwrap().is_err());
+        }
         let _ = fs::remove_dir_all(&d);
     }
 

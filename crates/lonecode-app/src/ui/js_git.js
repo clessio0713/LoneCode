@@ -156,7 +156,8 @@ function gitExtras(f, st, dir) {
   f.appendChild(el("h4", {textContent: "Server remoto"}));
   if (st.health) f.appendChild(el("div", {className: "note", style: "color:var(--err2)", textContent: "⚠ Repository con problemi: " + st.health + ". Non modifico nulla: controlla la cartella .git."}));
   if (!st.remotes.length) {
-    f.appendChild(el("div", {className: "note", textContent: "Nessun server remoto. Per collegarne uno: git remote add origin <indirizzo> (dal terminale)."}));
+    f.appendChild(el("div", {className: "note", textContent: "Nessun server remoto collegato: con uno puoi usare Fetch, Pull e Push."}));
+    f.appendChild(el("button", {className: "btn primary", textContent: "Collega server remoto…", onclick: () => remoteAdd(dir, f)}));
   } else {
     f.appendChild(el("div", {className: "note", textContent: st.remotes.map((r) => r.name + " → " + r.url).join("\n") + (st.upstream ? "\nIl ramo segue " + st.upstream + " (" + st.ahead + " avanti, " + st.behind + " indietro)" : "\nIl ramo non segue ancora un ramo remoto.")}));
     const tokenField = () => { const user = txt("Utente (facoltativo)"), tk = el("input", {type: "password", autocomplete: "off", spellcheck: false, placeholder: "Token (facoltativo, solo https)"}); return {nodes: [labelOf("Utente", user), labelOf("Token (usato una volta, mai salvato)", tk)], get: () => ({user: user.value.trim(), token: tk.value.trim()}), clear: () => { tk.value = ""; }}; };
@@ -184,6 +185,9 @@ function gitExtras(f, st, dir) {
       else toast(label + ": completato.");
       refresh();
     };
+    f.appendChild(el("div", {className: "row2"}, [
+      el("button", {className: "btn", textContent: "Aggiungi/togli remoto…", onclick: () => remoteManage(dir, f, st)})
+    ]));
     f.appendChild(el("div", {className: "row2"}, [
       el("button", {className: "btn", textContent: "Fetch", title: "Scarica gli aggiornamenti senza toccare i tuoi file", onclick: () => net("fetch", "Fetch")}),
       el("button", {className: "btn", textContent: "Pull", title: "Scarica e unisce gli aggiornamenti", onclick: () => net("pull", "Pull")}),
@@ -235,4 +239,23 @@ async function gitHistory(dir) {
     box.appendChild(row);
   });
   await dialog("Cronologia dei commit", [box], [{label: "Chiudi", cls: "primary", value: true}], {wide: true});
+}
+
+/* ---------- collegare / togliere un server remoto ---------- */
+async function remoteAdd(dir, f) {
+  const name = txt("origin", "origin"), url = txt("https://github.com/utente/progetto.git  oppure  git@server:utente/progetto.git");
+  const v = await dialog("Collega server remoto", [labelOf("Nome del collegamento", name), labelOf("Indirizzo della repository (https o ssh)", url), el("div", {className: "note", textContent: "Collegare non contatta il server: serve solo a ricordare l'indirizzo. La rete parte solo con Fetch, Pull o Push, dopo la tua conferma."})], [{label: "Annulla", value: null}, {label: "Collega", cls: "primary", value: true}]);
+  if (!v) return;
+  try { toast(await call("git_remote_add", {dir, name: name.value.trim(), url: url.value.trim()})); } catch (e) { await showText("Collega server remoto", e.message, false); }
+  formGit(f);
+}
+async function remoteManage(dir, f, st) {
+  const box = el("div", {className: "plist"});
+  st.remotes.forEach((r) => box.appendChild(el("div", {className: "row2"}, [el("span", {className: "path", textContent: r.name + " → " + r.url}), el("button", {className: "btn sm danger", textContent: "Togli", onclick: async () => {
+    if (!(await confirmBox("Togli server remoto", "Togli il collegamento «" + r.name + "». I tuoi commit restano; non viene cancellato nulla sul server.", "Togli", true))) return;
+    try { toast(await call("git_remote_remove", {dir, name: r.name, confirm: "1"})); } catch (e) { toast(e.message); }
+    if (closeModal) closeModal(null); formGit(f);
+  }})])));
+  const v = await dialog("Server remoti", [box], [{label: "Chiudi", value: false}, {label: "Collega un altro…", cls: "primary", value: true}]);
+  if (v) remoteAdd(dir, f);
 }

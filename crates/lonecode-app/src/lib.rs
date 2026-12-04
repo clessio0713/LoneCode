@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod fileio;
 pub mod gitnet;
 pub mod json;
+pub mod lsp;
 pub mod logo;
 pub mod procs;
 pub mod runner;

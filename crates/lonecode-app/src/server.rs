@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const PAGE: &str = concat!(include_str!("ui/head.html"), include_str!("ui/js1.js"), include_str!("ui/js2.js"), include_str!("ui/js4.js"), include_str!("ui/js5.js"), include_str!("ui/js_logo.js"), include_str!("ui/js_git.js"), include_str!("ui/js3.js"));
+const PAGE: &str = concat!(include_str!("ui/head.html"), include_str!("ui/js1.js"), include_str!("ui/js2.js"), include_str!("ui/js4.js"), include_str!("ui/js5.js"), include_str!("ui/js_logo.js"), include_str!("ui/js_git.js"), include_str!("ui/js_lsp.js"), include_str!("ui/js3.js"));
 const LOGO: &[u8] = include_bytes!("../assets/logo.png");
 const LOGO_MASK: &[u8] = include_bytes!("../assets/logo-mask.png");
 const MAX_HEADERS: usize = 32 * 1024;

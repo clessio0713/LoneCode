@@ -322,7 +322,9 @@ async function recoverDrafts() {
     buildForm(); renderSide(); renderRight(); loadTasks();
     try {   // file passati all'avvio («Apri con», doppio clic): si aprono qui
       const sf = await callJ("startup_files");
-      for (const f of sf) { if (f.dir) await setCwd(f.path); else await openFile(f.path); }
+      for (const f of sf.files) { if (f.dir) await setCwd(f.path); else if (!(await openFile(f.path))) toast("Non sono riuscito ad aprire " + f.path); }
+      if (sf.rejected.length) showMsg("LoneCode ha ricevuto da Windows questo file, ma non riesco a trovarlo:\n\n" + sf.rejected.join("\n"));
+      else if (sf.files.length) toast("Aperto da Windows: " + sf.files.map(baseName).join(", "));
     } catch (e) { /* niente da aprire */ }
     await greet();   // per ultimo: l'apertura della cartella non deve coprire il saluto
     await recoverDrafts();

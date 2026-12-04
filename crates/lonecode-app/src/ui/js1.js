@@ -394,6 +394,8 @@ function renderSide() {
   if (rd.length) { s.appendChild(el("h4", {textContent: "Cartelle recenti"})); rd.forEach((d) => s.appendChild(el("div", {className: "rec", textContent: d, title: d, onclick: () => setCwd(d)}))); }
 }
 async function setCwd(dir) {
+  /* nella casella «cartella» c'è il percorso di un FILE: lo apro, e uso la sua cartella */
+  try { const st = await callJ("stat_many", {paths: dir}); if (Array.isArray(st) && st[0]) { const parent = dirOf(dir); const t = await openFile(dir); if (t && parent) { await setCwd(parent); } return !!t; } } catch (e) { /* si prosegue come cartella */ }
   try {
     const t = await call("ls", {dir});
     const l = t.split("\n"); cwd = l[0]; $("cwd").value = cwd;

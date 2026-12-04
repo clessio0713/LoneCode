@@ -777,9 +777,12 @@ mod tests {
         fs::write(&f, "print(1)\n").unwrap();
         set_startup(vec!["--strano".into(), f.to_string_lossy().into_owned(), d.join("manca.py").to_string_lossy().into_owned()]);
         let l = call("startup_files", &[]).unwrap();
-        assert_eq!(l.as_array().unwrap().len(), 1);
-        assert!(s(l.idx(0).unwrap(), "path").ends_with("x.py"));
-        assert_eq!(call("startup_files", &[]).unwrap().as_array().unwrap().len(), 0);
+        let files = l.get("files").unwrap();
+        assert_eq!(files.as_array().unwrap().len(), 1);
+        assert!(s(files.idx(0).unwrap(), "path").ends_with("x.py"));
+        assert_eq!(l.get("rejected").unwrap().as_array().unwrap().len(), 1, "il file che non esiste viene segnalato");
+        let again = call("startup_files", &[]).unwrap();
+        assert_eq!(again.get("files").unwrap().as_array().unwrap().len(), 0);
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -968,18 +971,26 @@ mod tests {
 }
 
 /// File o cartelle passati a LoneCode all'avvio («Apri con», doppio clic, trascinamento sull'exe).
-static STARTUP: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static STARTUP: std::sync::Mutex<(Vec<String>, Vec<String>)> = std::sync::Mutex::new((Vec::new(), Vec::new()));
 
 /// Chiamata da `main` con gli argomenti del programma (senza il nome dell'exe). Si tengono solo
-/// percorsi che esistono davvero; le opzioni (che iniziano con «-») si ignorano.
+/// percorsi che esistono davvero; le opzioni (che iniziano con «-») si ignorano. Quelli scartati
+/// si ricordano, per dire all'utente perché non si è aperto niente.
 pub fn set_startup(args: Vec<String>) {
-    let ok: Vec<String> = args.into_iter().filter(|a| !a.starts_with('-') && Path::new(a).exists()).filter_map(|a| fs::canonicalize(&a).ok()).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string()).take(20).collect();
-    *STARTUP.lock().unwrap() = ok;
+    let (mut ok, mut bad) = (Vec::new(), Vec::new());
+    for a in args.into_iter().filter(|a| !a.starts_with('-') && !a.trim().is_empty()).take(20) {
+        match fs::canonicalize(a.trim().trim_matches('"')) {
+            Ok(p) => ok.push(p.to_string_lossy().trim_start_matches(r"\\?\").to_string()),
+            Err(e) => bad.push(format!("{a}: {}", fileio::io_msg(&e))),
+        }
+    }
+    *STARTUP.lock().unwrap() = (ok, bad);
 }
 
 /// Si consegnano una volta sola: aggiornare la pagina non riapre di nuovo gli stessi file.
 fn take_startup() -> String {
-    let v = std::mem::take(&mut *STARTUP.lock().unwrap());
+    let (v, bad) = std::mem::take(&mut *STARTUP.lock().unwrap());
     let items: Vec<String> = v.iter().map(|p| format!(r#"{{"path":{},"dir":{}}}"#, json_str(p), Path::new(p).is_dir())).collect();
-    format!("[{}]", items.join(","))
+    let bads: Vec<String> = bad.iter().map(|b| json_str(b)).collect();
+    format!(r#"{{"files":[{}],"rejected":[{}]}}"#, items.join(","), bads.join(","))
 }

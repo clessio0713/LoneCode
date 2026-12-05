@@ -1,8 +1,8 @@
 //! `lonecode`: strumenti a riga di comando che usano i crate di LoneCode.
 //! Non è l'IDE: è un accesso testuale alle funzioni già implementate.
 
-use lonecode_core::{ConfirmationGate, Decision, EventBus, Permission, PermissionSet};
 use lonecode_app::setup;
+use lonecode_core::{ConfirmationGate, Decision, EventBus, Permission, PermissionSet};
 use lonecode_git::Repo;
 use lonecode_run::RunConfig;
 use lonecode_search::Options;
@@ -85,18 +85,32 @@ fn run(args: &[String]) -> Result<u8, String> {
                 if meta.len() > 4 * 1024 * 1024 {
                     continue;
                 }
-                let Ok(text) = fs::read_to_string(&f) else { continue };
+                let Ok(text) = fs::read_to_string(&f) else {
+                    continue;
+                };
                 for x in lonecode_security::scan(&text) {
                     found += 1;
-                    println!("{:?} {}:{} [{}] {} -> {}", x.severity, f.display(), x.line, x.rule, x.preview, x.suggestion);
+                    println!(
+                        "{:?} {}:{} [{}] {} -> {}",
+                        x.severity,
+                        f.display(),
+                        x.line,
+                        x.rule,
+                        x.preview,
+                        x.suggestion
+                    );
                 }
             }
             println!("{found} segnalazioni");
             Ok(u8::from(found > 0))
         }
         ["search", dir, query, rest @ ..] => {
-            let opts = Options { case_sensitive: !rest.contains(&"-i"), whole_word: rest.contains(&"-w") };
-            let hits = lonecode_search::search_dir(Path::new(dir), query, opts).map_err(|e| e.to_string())?;
+            let opts = Options {
+                case_sensitive: !rest.contains(&"-i"),
+                whole_word: rest.contains(&"-w"),
+            };
+            let hits = lonecode_search::search_dir(Path::new(dir), query, opts)
+                .map_err(|e| e.to_string())?;
             let mut n = 0;
             for h in &hits {
                 for m in &h.matches {
@@ -121,7 +135,8 @@ fn run(args: &[String]) -> Result<u8, String> {
             Ok(u8::from(changed > 0))
         }
         ["snapshot", "create", project, id] => {
-            lonecode_snapshot::create(Path::new(project), &snap_store(project), id).map_err(|e| format!("{e:?}"))?;
+            lonecode_snapshot::create(Path::new(project), &snap_store(project), id)
+                .map_err(|e| format!("{e:?}"))?;
             println!("snapshot '{id}' creato");
             Ok(0)
         }
@@ -132,7 +147,8 @@ fn run(args: &[String]) -> Result<u8, String> {
             Ok(0)
         }
         ["snapshot", "verify", project, id] => {
-            let n = lonecode_snapshot::verify(&snap_store(project), id).map_err(|e| format!("{e:?}"))?;
+            let n = lonecode_snapshot::verify(&snap_store(project), id)
+                .map_err(|e| format!("{e:?}"))?;
             println!("snapshot '{id}' integro ({n} file)");
             Ok(0)
         }
@@ -163,11 +179,22 @@ fn run(args: &[String]) -> Result<u8, String> {
             let mut perms = PermissionSet::deny_all();
             perms.grant(Permission::SpawnProcess);
             let bus = EventBus::new();
-            match lonecode_sandbox::run_sandboxed("cli", &perms, &bus, prog, rest, &RunConfig::default()) {
+            match lonecode_sandbox::run_sandboxed(
+                "cli",
+                &perms,
+                &bus,
+                prog,
+                rest,
+                &RunConfig::default(),
+            ) {
                 Ok(o) => {
                     print!("{}", o.stdout);
                     eprint!("{}", o.stderr);
-                    Ok(if o.timed_out { 124 } else { o.exit_code.unwrap_or(1).clamp(0, 255) as u8 })
+                    Ok(if o.timed_out {
+                        124
+                    } else {
+                        o.exit_code.unwrap_or(1).clamp(0, 255) as u8
+                    })
                 }
                 Err(lonecode_sandbox::SandboxError::Unavailable) => {
                     Err("isolamento non disponibile su questo sistema: comando NON eseguito".into())
@@ -185,7 +212,10 @@ fn run(args: &[String]) -> Result<u8, String> {
 }
 
 fn installed_languages() -> Vec<(&'static str, PathBuf)> {
-    lonecode_run::detect_toolchains().into_iter().map(|t| (t.language, t.path)).collect()
+    lonecode_run::detect_toolchains()
+        .into_iter()
+        .map(|t| (t.language, t.path))
+        .collect()
 }
 
 fn setup_status() -> u8 {
@@ -220,7 +250,10 @@ fn setup_install() -> Result<u8, String> {
         let _ = std::io::stdout().flush();
         let mut a = String::new();
         let _ = std::io::stdin().read_line(&mut a);
-        if matches!(a.trim().to_lowercase().as_str(), "s" | "si" | "sì" | "y" | "yes") {
+        if matches!(
+            a.trim().to_lowercase().as_str(),
+            "s" | "si" | "sì" | "y" | "yes"
+        ) {
             Decision::Approve
         } else {
             Decision::Reject
@@ -235,15 +268,26 @@ fn setup_install() -> Result<u8, String> {
     for e in &missing {
         let Some(id) = e.winget else { continue };
         println!("\n== {} ==", e.language);
-        match std::process::Command::new("winget").args(setup::winget_args(id)).status() {
+        match std::process::Command::new("winget")
+            .args(setup::winget_args(id))
+            .status()
+        {
             Ok(st) if st.success() => println!("{} installato.", e.language),
             Ok(st) => {
                 failed += 1;
-                println!("winget ha fallito per {} (codice {:?}). Alternativa: {}", e.language, st.code(), e.manual);
+                println!(
+                    "winget ha fallito per {} (codice {:?}). Alternativa: {}",
+                    e.language,
+                    st.code(),
+                    e.manual
+                );
             }
             Err(err) => {
                 failed += 1;
-                println!("impossibile avviare winget ({err}). Alternativa: {}", e.manual);
+                println!(
+                    "impossibile avviare winget ({err}). Alternativa: {}",
+                    e.manual
+                );
             }
         }
     }

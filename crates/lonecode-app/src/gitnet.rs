@@ -44,7 +44,10 @@ impl std::fmt::Debug for NetCmd {
 }
 
 fn arg<'a>(p: &'a Params, k: &str) -> Result<&'a str, String> {
-    p.get(k).map(String::as_str).filter(|v| !v.is_empty()).ok_or_else(|| format!("manca il parametro '{k}'"))
+    p.get(k)
+        .map(String::as_str)
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| format!("manca il parametro '{k}'"))
 }
 
 fn flag(p: &Params, k: &str) -> bool {
@@ -59,34 +62,59 @@ fn host_of(url: &str) -> Option<String> {
 }
 
 fn token_ok(t: &str) -> bool {
-    !t.is_empty() && t.len() <= 512 && t.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
+    !t.is_empty()
+        && t.len() <= 512
+        && t.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
 }
 
 fn user_ok(t: &str) -> bool {
-    !t.is_empty() && t.len() <= 100 && t.chars().all(|c| c.is_ascii_alphanumeric() || "_-.@".contains(c))
+    !t.is_empty()
+        && t.len() <= 100
+        && t.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-.@".contains(c))
 }
 
 /// Opzioni `-c` e variabili d'ambiente per usare un token una sola volta. `url` deve essere https.
 fn token_auth(p: &Params, url: &str) -> Result<(Vec<String>, Vec<(String, String)>), String> {
-    let Some(token) = p.get("token").map(|t| t.trim()).filter(|t| !t.is_empty()) else { return Ok((vec![], vec![])) };
-    let host = host_of(url).ok_or("il token si può usare solo con indirizzi https:// (con ssh usa la tua chiave)")?;
+    let Some(token) = p.get("token").map(|t| t.trim()).filter(|t| !t.is_empty()) else {
+        return Ok((vec![], vec![]));
+    };
+    let host = host_of(url)
+        .ok_or("il token si può usare solo con indirizzi https:// (con ssh usa la tua chiave)")?;
     if !token_ok(token) {
         return Err("il token contiene caratteri non ammessi (sono ammessi lettere, numeri, «_», «-» e «.»)".into());
     }
-    let user = p.get("user").map(|u| u.trim()).filter(|u| !u.is_empty()).unwrap_or("git");
+    let user = p
+        .get("user")
+        .map(|u| u.trim())
+        .filter(|u| !u.is_empty())
+        .unwrap_or("git");
     if !user_ok(user) {
         return Err("nome utente non valido per il token".into());
     }
     // L'helper risponde solo al comando «get» e solo per il server atteso.
     let helper = "!f() { test \"$1\" = get || exit 0; h=; while IFS= read -r l; do case \"$l\" in host=*) h=${l#host=};; esac; done; test \"$h\" = \"$LC_GIT_HOST\" || exit 0; printf 'username=%s\\npassword=%s\\n' \"$LC_GIT_USER\" \"$LC_GIT_TOKEN\"; }; f";
     Ok((
-        vec!["-c".into(), "credential.helper=".into(), "-c".into(), format!("credential.helper={helper}")],
-        vec![("LC_GIT_TOKEN".into(), token.into()), ("LC_GIT_USER".into(), user.into()), ("LC_GIT_HOST".into(), host)],
+        vec![
+            "-c".into(),
+            "credential.helper=".into(),
+            "-c".into(),
+            format!("credential.helper={helper}"),
+        ],
+        vec![
+            ("LC_GIT_TOKEN".into(), token.into()),
+            ("LC_GIT_USER".into(), user.into()),
+            ("LC_GIT_HOST".into(), host),
+        ],
     ))
 }
 
 fn base_env() -> Vec<(String, String)> {
-    let mut e = vec![("GIT_TERMINAL_PROMPT".to_string(), "0".to_string()), ("LC_ALL".to_string(), "C".to_string())];
+    let mut e = vec![
+        ("GIT_TERMINAL_PROMPT".to_string(), "0".to_string()),
+        ("LC_ALL".to_string(), "C".to_string()),
+    ];
     if std::env::var_os("GIT_SSH_COMMAND").is_none() {
         // niente domande nel terminale: chiave senza passphrase o agente SSH; i server nuovi vanno confermati una volta a mano
         e.push(("GIT_SSH_COMMAND".into(), "ssh -o BatchMode=yes".into()));
@@ -99,7 +127,9 @@ fn repo_of(p: &Params) -> Result<(Repo, PathBuf), String> {
     if !Path::new(dir).is_dir() {
         return Err(format!("{dir}: cartella non trovata"));
     }
-    let top = Repo::open(dir).toplevel().map_err(|_| format!("{dir} non è dentro un repository Git"))?;
+    let top = Repo::open(dir)
+        .toplevel()
+        .map_err(|_| format!("{dir} non è dentro un repository Git"))?;
     Ok((Repo::open(&top), PathBuf::from(top)))
 }
 
@@ -109,7 +139,10 @@ fn pick_remote(r: &Repo, p: &Params) -> Result<(String, String), String> {
         return Err("questa repository non ha un server remoto: aggiungilo prima (git remote add origin <indirizzo>)".into());
     }
     match p.get("remote").filter(|s| !s.is_empty()) {
-        Some(n) => remotes.into_iter().find(|(name, _)| name == n).ok_or_else(|| format!("remoto «{n}» non trovato")),
+        Some(n) => remotes
+            .into_iter()
+            .find(|(name, _)| name == n)
+            .ok_or_else(|| format!("remoto «{n}» non trovato")),
         None => Ok(remotes.into_iter().next().unwrap()),
     }
 }
@@ -132,13 +165,21 @@ pub fn build(p: &Params) -> Result<NetCmd, String> {
             let kind = lg::validate_clone_url(&url)?;
             let parent = Path::new(arg(p, "parent")?);
             if !parent.is_dir() {
-                return Err(format!("{}: la cartella di destinazione non esiste", parent.display()));
+                return Err(format!(
+                    "{}: la cartella di destinazione non esiste",
+                    parent.display()
+                ));
             }
-            let name = p.get("name").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| lg::default_folder_name(&url));
+            let name = p
+                .get("name")
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| lg::default_folder_name(&url));
             lg::valid_folder_name(&name)?;
             let dest = parent.join(&name);
             if dest.exists() {
-                let empty_dir = dest.is_dir() && fs::read_dir(&dest).map_or(false, |mut d| d.next().is_none());
+                let empty_dir =
+                    dest.is_dir() && fs::read_dir(&dest).map_or(false, |mut d| d.next().is_none());
                 if !empty_dir {
                     return Err(format!("{} esiste già: non lo sovrascrivo. Scegli un altro nome o un'altra cartella", dest.display()));
                 }
@@ -154,7 +195,11 @@ pub fn build(p: &Params) -> Result<NetCmd, String> {
             }
             args = lg::clone_args(&url, &dest.to_string_lossy());
             label = format!("Clona {name}");
-            display = format!("git clone --progress -- {} {}", lg::sanitize_url(&url), dest.display());
+            display = format!(
+                "git clone --progress -- {} {}",
+                lg::sanitize_url(&url),
+                dest.display()
+            );
             cwd = parent.to_path_buf();
             clone_dest = Some(dest);
         }
@@ -178,14 +223,25 @@ pub fn build(p: &Params) -> Result<NetCmd, String> {
                 }
                 "pull" => {
                     let (n, em) = (arg(p, "name")?, arg(p, "email")?);
-                    a.extend(["-c".into(), format!("user.name={n}"), "-c".into(), format!("user.email={em}")]);
+                    a.extend([
+                        "-c".into(),
+                        format!("user.name={n}"),
+                        "-c".into(),
+                        format!("user.email={em}"),
+                    ]);
                     a.extend(["pull", "--progress", "--no-rebase", "--no-edit"].map(String::from));
                     display = format!("git pull --no-rebase   ({url})");
                     label = format!("Pull {remote}");
                 }
                 _ => {
                     let branch = r.current_branch().map_err(|_| "non sei su nessun ramo (HEAD staccato): crea o scegli un ramo prima del push".to_string())?;
-                    let head = r.log(1).map_err(|e| e.to_string())?.into_iter().next().ok_or("non c'è ancora nessun commit da inviare")?.hash;
+                    let head = r
+                        .log(1)
+                        .map_err(|e| e.to_string())?
+                        .into_iter()
+                        .next()
+                        .ok_or("non c'è ancora nessun commit da inviare")?
+                        .hash;
                     if p.get("head").map(String::as_str) != Some(head.as_str()) {
                         return Err("l'anteprima del push non è più valida (i commit sono cambiati): riaprila e conferma di nuovo".into());
                     }
@@ -194,7 +250,14 @@ pub fn build(p: &Params) -> Result<NetCmd, String> {
                         a.push("--set-upstream".into());
                     }
                     a.extend(["--".to_string(), remote.clone(), branch.clone()]);
-                    display = format!("git push {}{remote} {branch}   ({url})", if r.upstream().is_none() { "--set-upstream " } else { "" });
+                    display = format!(
+                        "git push {}{remote} {branch}   ({url})",
+                        if r.upstream().is_none() {
+                            "--set-upstream "
+                        } else {
+                            ""
+                        }
+                    );
                     label = format!("Push {branch}");
                 }
             }
@@ -204,17 +267,41 @@ pub fn build(p: &Params) -> Result<NetCmd, String> {
     }
     let mut all = pre;
     all.extend(args);
-    Ok(NetCmd { label, args: all, cwd, env, display, clone_dest })
+    Ok(NetCmd {
+        label,
+        args: all,
+        cwd,
+        env,
+        display,
+        clone_dest,
+    })
 }
 
 /// Prima di un push: quali commit partirebbero, verso dove.
 pub fn push_preview(p: &Params) -> Result<String, String> {
     let (r, _) = repo_of(p)?;
     let (remote, url) = pick_remote(&r, p)?;
-    let branch = r.current_branch().map_err(|_| "non sei su nessun ramo (HEAD staccato)".to_string())?;
-    let head = r.log(1).map_err(|e| e.to_string())?.into_iter().next().map(|c| c.hash).ok_or("non c'è ancora nessun commit da inviare")?;
+    let branch = r
+        .current_branch()
+        .map_err(|_| "non sei su nessun ramo (HEAD staccato)".to_string())?;
+    let head = r
+        .log(1)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .next()
+        .map(|c| c.hash)
+        .ok_or("non c'è ancora nessun commit da inviare")?;
     let out = r.outgoing(&remote).map_err(|e| e.to_string())?;
-    let commits: Vec<String> = out.iter().map(|c| format!(r#"{{"hash":{},"subject":{}}}"#, json_str(&c.hash), json_str(&c.subject))).collect();
+    let commits: Vec<String> = out
+        .iter()
+        .map(|c| {
+            format!(
+                r#"{{"hash":{},"subject":{}}}"#,
+                json_str(&c.hash),
+                json_str(&c.subject)
+            )
+        })
+        .collect();
     let behind = r.ahead_behind().map_or(0, |(_, b)| b);
     Ok(format!(
         r#"{{"remote":{},"url":{},"branch":{},"head":{},"new_branch":{},"behind":{behind},"commits":[{}]}}"#,
@@ -237,18 +324,32 @@ fn recent_file() -> Option<PathBuf> {
 
 fn norm(path: &str) -> String {
     let t = path.trim().trim_end_matches(['/', '\\']);
-    if t.is_empty() { path.trim().to_string() } else { t.to_string() }
+    if t.is_empty() {
+        path.trim().to_string()
+    } else {
+        t.to_string()
+    }
 }
 
 fn recent_read() -> Vec<(String, u128)> {
-    let Some(f) = recent_file() else { return vec![] };
-    let Ok(t) = fs::read_to_string(f) else { return vec![] };
-    t.lines().filter_map(|l| l.split_once('\t')).filter_map(|(ms, p)| Some((store::unesc(p), ms.parse().ok()?))).collect()
+    let Some(f) = recent_file() else {
+        return vec![];
+    };
+    let Ok(t) = fs::read_to_string(f) else {
+        return vec![];
+    };
+    t.lines()
+        .filter_map(|l| l.split_once('\t'))
+        .filter_map(|(ms, p)| Some((store::unesc(p), ms.parse().ok()?)))
+        .collect()
 }
 
 fn recent_write(v: &[(String, u128)]) -> Result<(), String> {
     let f = recent_file().ok_or("nessuna cartella delle impostazioni disponibile")?;
-    let text: String = v.iter().map(|(p, ms)| format!("{ms}\t{}\n", store::esc(p))).collect();
+    let text: String = v
+        .iter()
+        .map(|(p, ms)| format!("{ms}\t{}\n", store::esc(p)))
+        .collect();
     store::write_atomic(&f, text.as_bytes())
 }
 
@@ -278,8 +379,15 @@ pub fn recent_list() -> String {
         .map(|(p, ms)| {
             let dir = Path::new(p).is_dir();
             let repo = dir && Path::new(p).join(".git").exists();
-            let name = Path::new(p).file_name().and_then(|n| n.to_str()).unwrap_or(p);
-            format!(r#"{{"path":{},"name":{},"ms":{ms},"exists":{dir},"repo":{repo}}}"#, json_str(p), json_str(name))
+            let name = Path::new(p)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(p);
+            format!(
+                r#"{{"path":{},"name":{},"ms":{ms},"exists":{dir},"repo":{repo}}}"#,
+                json_str(p),
+                json_str(name)
+            )
         })
         .collect();
     format!("[{}]", items.join(","))
@@ -287,7 +395,17 @@ pub fn recent_list() -> String {
 
 // ------------------------------------------------------------------ struttura del progetto
 
-const SKIP: [&str; 9] = [".git", "node_modules", "target", ".lonecode-snapshots", "dist", "build", "__pycache__", ".venv", "venv"];
+const SKIP: [&str; 9] = [
+    ".git",
+    "node_modules",
+    "target",
+    ".lonecode-snapshots",
+    "dist",
+    "build",
+    "__pycache__",
+    ".venv",
+    "venv",
+];
 const MAX_SCAN: usize = 20_000;
 
 const CONFIGS: [(&str, &str); 28] = [
@@ -352,17 +470,33 @@ pub fn repo_info(dir: &str) -> Result<String, String> {
                 break;
             }
             if let Some((_, what)) = CONFIGS.iter().find(|(f, _)| *f == name) {
-                let rel = e.path().strip_prefix(root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or(name.clone());
+                let rel = e
+                    .path()
+                    .strip_prefix(root)
+                    .map(|r| r.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or(name.clone());
                 if depth <= 2 {
                     configs.insert(rel, (*what).to_string());
                 }
-            } else if name.ends_with(".csproj") || name.ends_with(".sln") || name.ends_with(".fsproj") || name.ends_with(".vbproj") {
-                let rel = e.path().strip_prefix(root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or(name.clone());
+            } else if name.ends_with(".csproj")
+                || name.ends_with(".sln")
+                || name.ends_with(".fsproj")
+                || name.ends_with(".vbproj")
+            {
+                let rel = e
+                    .path()
+                    .strip_prefix(root)
+                    .map(|r| r.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or(name.clone());
                 if depth <= 2 {
                     configs.insert(rel, ".NET".to_string());
                 }
             }
-            if let Some(l) = Path::new(&name).extension().and_then(|x| x.to_str()).and_then(catalog::by_ext) {
+            if let Some(l) = Path::new(&name)
+                .extension()
+                .and_then(|x| x.to_str())
+                .and_then(catalog::by_ext)
+            {
                 if l.cat != "markup" || matches!(l.name, "HTML" | "CSS" | "SQL") {
                     *langs.entry(l.name).or_insert(0) += 1;
                 }
@@ -371,15 +505,37 @@ pub fn repo_info(dir: &str) -> Result<String, String> {
     }
     let mut lv: Vec<(&str, usize)> = langs.into_iter().collect();
     lv.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-    let langs_j: Vec<String> = lv.iter().take(12).map(|(n, c)| format!(r#"{{"name":{},"files":{c}}}"#, json_str(n))).collect();
-    let conf_j: Vec<String> = configs.iter().map(|(f, w)| format!(r#"{{"file":{},"what":{}}}"#, json_str(f), json_str(w))).collect();
+    let langs_j: Vec<String> = lv
+        .iter()
+        .take(12)
+        .map(|(n, c)| format!(r#"{{"name":{},"files":{c}}}"#, json_str(n)))
+        .collect();
+    let conf_j: Vec<String> = configs
+        .iter()
+        .map(|(f, w)| format!(r#"{{"file":{},"what":{}}}"#, json_str(f), json_str(w)))
+        .collect();
     let mut deps: Vec<String> = Vec::new();
-    for (f, what) in [("package.json", "dipendenze npm: esegui «npm install»"), ("requirements.txt", "dipendenze Python: «pip install -r requirements.txt»"), ("Cargo.toml", "dipendenze Rust: le scarica «cargo build»"), ("go.mod", "dipendenze Go: «go mod download»"), ("composer.json", "dipendenze PHP: «composer install»"), ("Gemfile", "dipendenze Ruby: «bundle install»")] {
+    for (f, what) in [
+        ("package.json", "dipendenze npm: esegui «npm install»"),
+        (
+            "requirements.txt",
+            "dipendenze Python: «pip install -r requirements.txt»",
+        ),
+        ("Cargo.toml", "dipendenze Rust: le scarica «cargo build»"),
+        ("go.mod", "dipendenze Go: «go mod download»"),
+        ("composer.json", "dipendenze PHP: «composer install»"),
+        ("Gemfile", "dipendenze Ruby: «bundle install»"),
+    ] {
         if root.join(f).is_file() {
             deps.push(json_str(what));
         }
     }
-    Ok(format!(r#"{{"files":{files},"cut":{cut},"languages":[{}],"configs":[{}],"deps":[{}]}}"#, langs_j.join(","), conf_j.join(","), deps.join(",")))
+    Ok(format!(
+        r#"{{"files":{files},"cut":{cut},"languages":[{}],"configs":[{}],"deps":[{}]}}"#,
+        langs_j.join(","),
+        conf_j.join(","),
+        deps.join(",")
+    ))
 }
 
 #[cfg(all(test, unix))]
@@ -387,7 +543,9 @@ mod tests {
     use super::*;
 
     fn pr(kv: &[(&str, &str)]) -> Params {
-        kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        kv.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
     }
 
     fn tmp(tag: &str) -> PathBuf {
@@ -401,26 +559,79 @@ mod tests {
     fn nothing_starts_without_confirmation_and_bad_input_is_refused() {
         let d = tmp("bad");
         let ds = d.to_str().unwrap();
-        assert!(build(&pr(&[("op", "clone"), ("url", "https://h.org/a/b.git"), ("parent", ds)])).unwrap_err().contains("conferma"));
-        let c = |u: &str, n: &str| build(&pr(&[("op", "clone"), ("url", u), ("parent", ds), ("name", n), ("confirm", "1")]));
+        assert!(build(&pr(&[
+            ("op", "clone"),
+            ("url", "https://h.org/a/b.git"),
+            ("parent", ds)
+        ]))
+        .unwrap_err()
+        .contains("conferma"));
+        let c = |u: &str, n: &str| {
+            build(&pr(&[
+                ("op", "clone"),
+                ("url", u),
+                ("parent", ds),
+                ("name", n),
+                ("confirm", "1"),
+            ]))
+        };
         assert!(c("--upload-pack=touch /tmp/x", "x").is_err());
         assert!(c("ext::sh -c id", "x").is_err());
         assert!(c("https://u:segreto@h.org/a/b.git", "x").is_err());
         assert!(c("https://h.org/a/b.git", "../fuori").is_err());
         fs::create_dir_all(d.join("esiste")).unwrap();
         fs::write(d.join("esiste/f"), "x").unwrap();
-        assert!(c("https://h.org/a/b.git", "esiste").unwrap_err().contains("non lo sovrascrivo"));
+        assert!(c("https://h.org/a/b.git", "esiste")
+            .unwrap_err()
+            .contains("non lo sovrascrivo"));
         let ok = c("https://h.org/a/b.git", "nuova").unwrap();
-        assert_eq!(&ok.args[ok.args.len() - 3..], ["--", "https://h.org/a/b.git", d.join("nuova").to_str().unwrap()]);
+        assert_eq!(
+            &ok.args[ok.args.len() - 3..],
+            [
+                "--",
+                "https://h.org/a/b.git",
+                d.join("nuova").to_str().unwrap()
+            ]
+        );
         assert!(ok.args.contains(&"protocol.ext.allow=never".to_string()));
-        assert!(ok.env.iter().any(|(k, v)| k == "GIT_TERMINAL_PROMPT" && v == "0"));
+        assert!(ok
+            .env
+            .iter()
+            .any(|(k, v)| k == "GIT_TERMINAL_PROMPT" && v == "0"));
         // token: mai nei parametri, solo nell'ambiente; non con ssh
-        let t = build(&pr(&[("op", "clone"), ("url", "https://h.org/a/b.git"), ("parent", ds), ("confirm", "1"), ("token", "ghp_ABC123"), ("user", "me")])).unwrap();
-        assert!(!t.args.iter().any(|a| a.contains("ghp_ABC123")) && !t.display.contains("ghp_ABC123"));
-        assert!(t.env.iter().any(|(k, v)| k == "LC_GIT_TOKEN" && v == "ghp_ABC123"));
+        let t = build(&pr(&[
+            ("op", "clone"),
+            ("url", "https://h.org/a/b.git"),
+            ("parent", ds),
+            ("confirm", "1"),
+            ("token", "ghp_ABC123"),
+            ("user", "me"),
+        ]))
+        .unwrap();
+        assert!(
+            !t.args.iter().any(|a| a.contains("ghp_ABC123")) && !t.display.contains("ghp_ABC123")
+        );
+        assert!(t
+            .env
+            .iter()
+            .any(|(k, v)| k == "LC_GIT_TOKEN" && v == "ghp_ABC123"));
         assert!(t.args.contains(&"credential.helper=".to_string()));
-        assert!(build(&pr(&[("op", "clone"), ("url", "git@h.org:a/b.git"), ("parent", ds), ("confirm", "1"), ("token", "abc")])).is_err());
-        assert!(build(&pr(&[("op", "clone"), ("url", "https://h.org/a/b.git"), ("parent", ds), ("confirm", "1"), ("token", "a;b")])).is_err());
+        assert!(build(&pr(&[
+            ("op", "clone"),
+            ("url", "git@h.org:a/b.git"),
+            ("parent", ds),
+            ("confirm", "1"),
+            ("token", "abc")
+        ]))
+        .is_err());
+        assert!(build(&pr(&[
+            ("op", "clone"),
+            ("url", "https://h.org/a/b.git"),
+            ("parent", ds),
+            ("confirm", "1"),
+            ("token", "a;b")
+        ]))
+        .is_err());
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -436,10 +647,16 @@ mod tests {
         let l = crate::json::parse(&recent_list()).unwrap();
         assert_eq!(l.idx(0).unwrap().get("name").unwrap().as_str(), Some("uno"));
         assert_eq!(l.idx(0).unwrap().get("repo").unwrap().as_bool(), Some(true));
-        assert_eq!(l.idx(1).unwrap().get("exists").unwrap().as_bool(), Some(false));
+        assert_eq!(
+            l.idx(1).unwrap().get("exists").unwrap().as_bool(),
+            Some(false)
+        );
         assert!(l.idx(2).is_none());
         recent_remove(r1.to_str().unwrap()).unwrap();
-        assert!(r1.join(".git").exists(), "togliere dall'elenco non cancella dal disco");
+        assert!(
+            r1.join(".git").exists(),
+            "togliere dall'elenco non cancella dal disco"
+        );
         assert!(crate::json::parse(&recent_list()).unwrap().idx(1).is_none());
         let _ = fs::remove_dir_all(&d);
     }
@@ -457,9 +674,15 @@ mod tests {
         let count = |d: &Path| fs::read_dir(d).unwrap().count();
         let before = count(&d);
         let j = crate::json::parse(&repo_info(d.to_str().unwrap()).unwrap()).unwrap();
-        let names: Vec<String> = (0..5).filter_map(|i| j.get("languages").unwrap().idx(i)).map(|l| l.get("name").unwrap().as_str().unwrap().to_string()).collect();
+        let names: Vec<String> = (0..5)
+            .filter_map(|i| j.get("languages").unwrap().idx(i))
+            .map(|l| l.get("name").unwrap().as_str().unwrap().to_string())
+            .collect();
         assert!(names.contains(&"Rust".to_string()) && names.contains(&"Python".to_string()));
-        assert!(!names.contains(&"JavaScript".to_string()), "node_modules è escluso");
+        assert!(
+            !names.contains(&"JavaScript".to_string()),
+            "node_modules è escluso"
+        );
         assert!(j.get("configs").unwrap().idx(0).is_some());
         assert!(j.get("deps").unwrap().idx(0).is_some());
         assert_eq!(before, count(&d), "la lettura non crea né toglie nulla");

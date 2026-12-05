@@ -64,7 +64,10 @@ struct P<'a> {
 }
 
 pub fn parse(s: &str) -> Result<Json, String> {
-    let mut p = P { b: s.as_bytes(), i: 0 };
+    let mut p = P {
+        b: s.as_bytes(),
+        i: 0,
+    };
     let v = p.value(0)?;
     p.ws();
     if p.i != p.b.len() {
@@ -158,7 +161,12 @@ impl P<'_> {
             }
             Some(b'-' | b'0'..=b'9') => {
                 let start = self.i;
-                while self.i < self.b.len() && matches!(self.b[self.i], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9') {
+                while self.i < self.b.len()
+                    && matches!(
+                        self.b[self.i],
+                        b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9'
+                    )
+                {
                     self.i += 1;
                 }
                 std::str::from_utf8(&self.b[start..self.i])
@@ -167,13 +175,22 @@ impl P<'_> {
                     .map(Json::Num)
                     .ok_or_else(|| format!("numero non valido alla posizione {start}"))
             }
-            Some(c) => Err(format!("carattere inatteso '{}' alla posizione {}", c as char, self.i)),
+            Some(c) => Err(format!(
+                "carattere inatteso '{}' alla posizione {}",
+                c as char, self.i
+            )),
         }
     }
 
     fn hex4(&mut self) -> Result<u32, String> {
-        let h = self.b.get(self.i..self.i + 4).ok_or("sequenza \\u incompleta")?;
-        let v = std::str::from_utf8(h).ok().and_then(|t| u32::from_str_radix(t, 16).ok()).ok_or("sequenza \\u non valida")?;
+        let h = self
+            .b
+            .get(self.i..self.i + 4)
+            .ok_or("sequenza \\u incompleta")?;
+        let v = std::str::from_utf8(h)
+            .ok()
+            .and_then(|t| u32::from_str_radix(t, 16).ok())
+            .ok_or("sequenza \\u non valida")?;
         self.i += 4;
         Ok(v)
     }
@@ -206,7 +223,10 @@ impl P<'_> {
                                     self.i += 2;
                                     let lo = self.hex4()?;
                                     if (0xDC00..0xE000).contains(&lo) {
-                                        char::from_u32(0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)).unwrap_or('\u{FFFD}')
+                                        char::from_u32(
+                                            0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00),
+                                        )
+                                        .unwrap_or('\u{FFFD}')
                                     } else {
                                         '\u{FFFD}'
                                     }
@@ -239,7 +259,10 @@ mod tests {
         assert_eq!(parse("-12.5e1").unwrap(), Json::Num(-125.0));
         let v = parse(r#"{"a":[1,"x",{"b":null}],"c":{}}"#).unwrap();
         assert_eq!(v.get("a").unwrap().idx(1).unwrap().as_str(), Some("x"));
-        assert_eq!(v.get("a").unwrap().idx(2).unwrap().get("b"), Some(&Json::Null));
+        assert_eq!(
+            v.get("a").unwrap().idx(2).unwrap().get("b"),
+            Some(&Json::Null)
+        );
         assert_eq!(v.get("c"), Some(&Json::Obj(vec![])));
         assert_eq!(parse("[]").unwrap(), Json::Arr(vec![]));
     }
@@ -254,7 +277,19 @@ mod tests {
 
     #[test]
     fn rejects_malformed() {
-        for bad in ["", "{", "[1,]", r#"{"a" 1}"#, r#"{"a":1,}"#, "tru", r#""abc"#, r#""\x""#, "[1] x", "{1:2}", r#""\u12""#] {
+        for bad in [
+            "",
+            "{",
+            "[1,]",
+            r#"{"a" 1}"#,
+            r#"{"a":1,}"#,
+            "tru",
+            r#""abc"#,
+            r#""\x""#,
+            "[1] x",
+            "{1:2}",
+            r#""\u12""#,
+        ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }
     }

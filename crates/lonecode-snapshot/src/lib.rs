@@ -50,7 +50,11 @@ fn collect(root: &Path, skip: &Path) -> io::Result<Vec<PathBuf>> {
                     stack.push(path);
                 }
             } else if ft.is_file() {
-                files.push(path.strip_prefix(root).expect("sotto la radice").to_path_buf());
+                files.push(
+                    path.strip_prefix(root)
+                        .expect("sotto la radice")
+                        .to_path_buf(),
+                );
             }
         }
     }
@@ -71,7 +75,9 @@ pub fn create(project: &Path, store: &Path, id: &str) -> Result<String, Snapshot
     }
     let dest = store.join(id);
     if dest.exists() {
-        return Err(SnapshotError::BadManifest(format!("snapshot già esistente: {id}")));
+        return Err(SnapshotError::BadManifest(format!(
+            "snapshot già esistente: {id}"
+        )));
     }
     fs::create_dir_all(dest.join(FILES_DIR))?;
 
@@ -83,9 +89,13 @@ pub fn create(project: &Path, store: &Path, id: &str) -> Result<String, Snapshot
             fs::create_dir_all(parent)?;
         }
         fs::write(&target, &data)?;
-        let rel_str = rel.to_str().ok_or_else(|| SnapshotError::BadManifest("percorso non UTF-8".into()))?;
+        let rel_str = rel
+            .to_str()
+            .ok_or_else(|| SnapshotError::BadManifest("percorso non UTF-8".into()))?;
         if rel_str.contains('\n') || rel_str.contains('\t') {
-            return Err(SnapshotError::BadManifest(format!("nome di file non supportato: {rel_str:?}")));
+            return Err(SnapshotError::BadManifest(format!(
+                "nome di file non supportato: {rel_str:?}"
+            )));
         }
         manifest.push_str(&format!("{}\t{}\n", to_hex(&sha256(&data)), rel_str));
     }
@@ -97,7 +107,9 @@ fn read_manifest(snap: &Path) -> Result<Vec<(String, PathBuf)>, SnapshotError> {
     let text = fs::read_to_string(snap.join(MANIFEST))?;
     let mut out = Vec::new();
     for line in text.lines() {
-        let (hash, path) = line.split_once('\t').ok_or_else(|| SnapshotError::BadManifest(line.to_string()))?;
+        let (hash, path) = line
+            .split_once('\t')
+            .ok_or_else(|| SnapshotError::BadManifest(line.to_string()))?;
         let path = PathBuf::from(path);
         if hash.len() != 64 || !is_safe_relative(&path) {
             return Err(SnapshotError::BadManifest(line.to_string()));
@@ -127,7 +139,12 @@ pub fn verify(store: &Path, id: &str) -> Result<usize, SnapshotError> {
 /// Ripristina `project` allo stato dello snapshot.
 /// Se `remove_extra` è vero, elimina i file del progetto assenti nello snapshot
 /// (solo quelli che la scansione include: mai `.git`, `target`, ecc.).
-pub fn restore(project: &Path, store: &Path, id: &str, remove_extra: bool) -> Result<usize, SnapshotError> {
+pub fn restore(
+    project: &Path,
+    store: &Path,
+    id: &str,
+    remove_extra: bool,
+) -> Result<usize, SnapshotError> {
     // Verifica completa PRIMA di modificare qualsiasi cosa.
     verify(store, id)?;
     let snap = store.join(id);
@@ -163,11 +180,20 @@ pub enum ChangeKind {
 
 /// Differenze tra uno snapshot e lo stato attuale del progetto (sola lettura).
 /// Ogni voce è `(percorso relativo con «/», tipo)`, in ordine alfabetico.
-pub fn compare(project: &Path, store: &Path, id: &str) -> Result<Vec<(String, ChangeKind)>, SnapshotError> {
+pub fn compare(
+    project: &Path,
+    store: &Path,
+    id: &str,
+) -> Result<Vec<(String, ChangeKind)>, SnapshotError> {
     verify(store, id)?;
     let snap = store.join(id);
     let entries = read_manifest(&snap)?;
-    let slash = |p: &Path| p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+    let slash = |p: &Path| {
+        p.components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/")
+    };
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (hash, rel) in &entries {
@@ -192,9 +218,13 @@ pub fn file_bytes(store: &Path, id: &str, rel: &str) -> Result<Vec<u8>, Snapshot
     verify(store, id)?;
     let rel_path = PathBuf::from(rel);
     if !is_safe_relative(&rel_path) || rel.contains('\\') {
-        return Err(SnapshotError::BadManifest(format!("percorso non valido: {rel:?}")));
+        return Err(SnapshotError::BadManifest(format!(
+            "percorso non valido: {rel:?}"
+        )));
     }
-    let in_manifest = read_manifest(&store.join(id))?.iter().any(|(_, p)| p == &rel_path);
+    let in_manifest = read_manifest(&store.join(id))?
+        .iter()
+        .any(|(_, p)| p == &rel_path);
     if !in_manifest {
         return Err(SnapshotError::NotFound(rel.to_string()));
     }
@@ -205,7 +235,10 @@ pub fn file_bytes(store: &Path, id: &str, rel: &str) -> Result<Vec<u8>, Snapshot
 pub fn info(store: &Path, id: &str) -> Result<(usize, u128), SnapshotError> {
     let snap = store.join(id);
     let n = read_manifest(&snap)?.len();
-    let ms = fs::metadata(snap.join(MANIFEST))?.modified()?.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let ms = fs::metadata(snap.join(MANIFEST))?
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
     Ok((n, ms))
 }
 
@@ -261,7 +294,10 @@ mod tests {
             ]
         );
         assert_eq!(file_bytes(&store, "s1", "README.md").unwrap(), b"ciao");
-        assert_eq!(file_bytes(&store, "s1", "src/main.rs").unwrap(), b"fn main() {}");
+        assert_eq!(
+            file_bytes(&store, "s1", "src/main.rs").unwrap(),
+            b"fn main() {}"
+        );
         assert!(file_bytes(&store, "s1", "../x").is_err());
         assert!(file_bytes(&store, "s1", "nuovo.txt").is_err());
         let (n, ms) = info(&store, "s1").unwrap();
@@ -297,7 +333,10 @@ mod tests {
         fs::write(p.join("src/main.rs"), "ROTTO").unwrap();
         fs::remove_file(p.join("README.md")).unwrap();
         restore(&p, &store, "s1", false).unwrap();
-        assert_eq!(fs::read_to_string(p.join("src/main.rs")).unwrap(), "fn main() {}");
+        assert_eq!(
+            fs::read_to_string(p.join("src/main.rs")).unwrap(),
+            "fn main() {}"
+        );
         assert_eq!(fs::read_to_string(p.join("README.md")).unwrap(), "ciao");
         fs::remove_dir_all(&p).unwrap();
     }
@@ -323,8 +362,14 @@ mod tests {
         create(&p, &store, "s1").unwrap();
         fs::write(store.join("s1/files/README.md"), "manomesso").unwrap();
         fs::write(p.join("src/main.rs"), "MODIFICATO").unwrap();
-        assert!(matches!(restore(&p, &store, "s1", true), Err(SnapshotError::Corrupted(_))));
-        assert_eq!(fs::read_to_string(p.join("src/main.rs")).unwrap(), "MODIFICATO");
+        assert!(matches!(
+            restore(&p, &store, "s1", true),
+            Err(SnapshotError::Corrupted(_))
+        ));
+        assert_eq!(
+            fs::read_to_string(p.join("src/main.rs")).unwrap(),
+            "MODIFICATO"
+        );
         fs::remove_dir_all(&p).unwrap();
     }
 
@@ -334,8 +379,14 @@ mod tests {
         create(&p, &store, "s1").unwrap();
         let h = to_hex(&sha256(b"x"));
         fs::write(store.join("s1/MANIFEST"), format!("{h}\t../fuori.txt\n")).unwrap();
-        assert!(matches!(verify(&store, "s1"), Err(SnapshotError::BadManifest(_))));
-        assert!(matches!(restore(&p, &store, "s1", false), Err(SnapshotError::BadManifest(_))));
+        assert!(matches!(
+            verify(&store, "s1"),
+            Err(SnapshotError::BadManifest(_))
+        ));
+        assert!(matches!(
+            restore(&p, &store, "s1", false),
+            Err(SnapshotError::BadManifest(_))
+        ));
         fs::remove_dir_all(&p).unwrap();
     }
 
@@ -345,7 +396,10 @@ mod tests {
         assert!(create(&p, &store, "../x").is_err());
         create(&p, &store, "s1").unwrap();
         assert!(create(&p, &store, "s1").is_err());
-        assert!(matches!(verify(&store, "nope"), Err(SnapshotError::NotFound(_))));
+        assert!(matches!(
+            verify(&store, "nope"),
+            Err(SnapshotError::NotFound(_))
+        ));
         fs::remove_dir_all(&p).unwrap();
     }
 }

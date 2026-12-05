@@ -7,15 +7,16 @@ pub mod catalog;
 pub mod fileio;
 pub mod gitnet;
 pub mod json;
-pub mod lsp;
 pub mod logo;
+pub mod lsp;
 pub mod procs;
 pub mod runner;
 pub mod server;
-pub mod store;
 pub mod setup;
+pub mod store;
 pub mod userlangs;
 
+pub mod security;
 pub mod updater;
 pub mod version;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

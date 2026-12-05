@@ -31,8 +31,16 @@ pub fn available() -> bool {
         return false;
     }
     matches!(
-        run("unshare", &["--user", "--map-root-user", "--net", "--", "true"], &RunConfig::default()),
-        Ok(Output { exit_code: Some(0), timed_out: false, .. })
+        run(
+            "unshare",
+            &["--user", "--map-root-user", "--net", "--", "true"],
+            &RunConfig::default()
+        ),
+        Ok(Output {
+            exit_code: Some(0),
+            timed_out: false,
+            ..
+        })
     )
 }
 
@@ -46,10 +54,20 @@ pub fn run_sandboxed(
     args: &[&str],
     cfg: &RunConfig,
 ) -> Result<Output, SandboxError> {
-    permissions.check(subject, Permission::SpawnProcess, bus).map_err(SandboxError::Permission)?;
+    permissions
+        .check(subject, Permission::SpawnProcess, bus)
+        .map_err(SandboxError::Permission)?;
 
     let network_allowed = permissions.is_allowed(&Permission::Network);
-    let mut full: Vec<&str> = vec!["--user", "--map-root-user", "--pid", "--fork", "--kill-child", "--ipc", "--uts"];
+    let mut full: Vec<&str> = vec![
+        "--user",
+        "--map-root-user",
+        "--pid",
+        "--fork",
+        "--kill-child",
+        "--ipc",
+        "--uts",
+    ];
     if !network_allowed {
         full.push("--net");
     }
@@ -59,7 +77,10 @@ pub fn run_sandboxed(
 
     if !available() {
         // Non eseguire mai senza l'isolamento richiesto.
-        bus.publish(&Event::PermissionDenied { subject: subject.to_string(), permission: Permission::SpawnProcess });
+        bus.publish(&Event::PermissionDenied {
+            subject: subject.to_string(),
+            permission: Permission::SpawnProcess,
+        });
         return Err(SandboxError::Unavailable);
     }
     run("unshare", &full, cfg).map_err(SandboxError::Run)
@@ -79,7 +100,11 @@ mod tests {
     }
 
     fn interfaces(out: &Output) -> Vec<String> {
-        out.stdout.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
+        out.stdout
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect()
     }
 
     const LIST_IFACES: &str = "tail -n +3 /proc/net/dev | cut -d: -f1";
@@ -87,7 +112,14 @@ mod tests {
     #[test]
     fn spawn_permission_required() {
         let bus = EventBus::new();
-        let r = run_sandboxed("x", &PermissionSet::deny_all(), &bus, "true", &[], &RunConfig::default());
+        let r = run_sandboxed(
+            "x",
+            &PermissionSet::deny_all(),
+            &bus,
+            "true",
+            &[],
+            &RunConfig::default(),
+        );
         assert!(matches!(r, Err(SandboxError::Permission(_))));
     }
 
@@ -98,7 +130,15 @@ mod tests {
             return;
         }
         let bus = EventBus::new();
-        let o = run_sandboxed("x", &perms(false), &bus, "sh", &["-c", LIST_IFACES], &RunConfig::default()).unwrap();
+        let o = run_sandboxed(
+            "x",
+            &perms(false),
+            &bus,
+            "sh",
+            &["-c", LIST_IFACES],
+            &RunConfig::default(),
+        )
+        .unwrap();
         assert_eq!(interfaces(&o), vec!["lo"], "stderr: {}", o.stderr);
     }
 
@@ -110,7 +150,15 @@ mod tests {
         // Senza isolamento di rete il processo vede le stesse interfacce dell'host.
         let host = run("sh", &["-c", LIST_IFACES], &RunConfig::default()).unwrap();
         let bus = EventBus::new();
-        let o = run_sandboxed("x", &perms(true), &bus, "sh", &["-c", LIST_IFACES], &RunConfig::default()).unwrap();
+        let o = run_sandboxed(
+            "x",
+            &perms(true),
+            &bus,
+            "sh",
+            &["-c", LIST_IFACES],
+            &RunConfig::default(),
+        )
+        .unwrap();
         assert_eq!(interfaces(&o), interfaces(&host));
     }
 
@@ -121,7 +169,15 @@ mod tests {
         }
         let bus = EventBus::new();
         // Nel PID namespace, `$$` della shell figlia è 1 oppure un numero molto basso.
-        let o = run_sandboxed("x", &perms(false), &bus, "sh", &["-c", "echo $$"], &RunConfig::default()).unwrap();
+        let o = run_sandboxed(
+            "x",
+            &perms(false),
+            &bus,
+            "sh",
+            &["-c", "echo $$"],
+            &RunConfig::default(),
+        )
+        .unwrap();
         let pid: u32 = o.stdout.trim().parse().unwrap();
         assert_eq!(pid, 1);
     }
@@ -132,7 +188,15 @@ mod tests {
             return;
         }
         let bus = EventBus::new();
-        let o = run_sandboxed("x", &perms(false), &bus, "sh", &["-c", "echo ciao; exit 7"], &RunConfig::default()).unwrap();
+        let o = run_sandboxed(
+            "x",
+            &perms(false),
+            &bus,
+            "sh",
+            &["-c", "echo ciao; exit 7"],
+            &RunConfig::default(),
+        )
+        .unwrap();
         assert_eq!(o.stdout.trim(), "ciao");
         assert_eq!(o.exit_code, Some(7));
     }

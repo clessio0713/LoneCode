@@ -12,6 +12,7 @@ dependencies = [
  "lonecode-git",
  "lonecode-plugins",
  "lonecode-run",
+ "lonecode-sandbox",
  "lonecode-search",
  "lonecode-security",
  "lonecode-snapshot",

@@ -17,7 +17,10 @@ use std::path::{Path, PathBuf};
 type Res = Result<Reply, String>;
 
 fn arg<'a>(p: &'a Params, k: &str) -> Result<&'a str, String> {
-    p.get(k).map(String::as_str).filter(|v| !v.is_empty()).ok_or_else(|| format!("manca il parametro '{k}'"))
+    p.get(k)
+        .map(String::as_str)
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| format!("manca il parametro '{k}'"))
 }
 
 fn flag(p: &Params, k: &str) -> bool {
@@ -52,7 +55,11 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "hist_list" => hist_list(p),
         "hist_read" => hist_read(p),
         "draft_save" => (|| {
-            fileio::draft_save(&cfg_dir()?, arg(p, "path")?, p.get("content").map(String::as_str).unwrap_or(""))?;
+            fileio::draft_save(
+                &cfg_dir()?,
+                arg(p, "path")?,
+                p.get("content").map(String::as_str).unwrap_or(""),
+            )?;
             ok("")
         })(),
         "draft_clear" => (|| {
@@ -62,7 +69,13 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "draft_list" => (|| {
             let l: Vec<String> = fileio::draft_list(&cfg_dir()?)
                 .iter()
-                .map(|(path, content, ms)| format!(r#"{{"path":{},"content":{},"ms":{ms}}}"#, json_str(path), json_str(content)))
+                .map(|(path, content, ms)| {
+                    format!(
+                        r#"{{"path":{},"content":{},"ms":{ms}}}"#,
+                        json_str(path),
+                        json_str(content)
+                    )
+                })
                 .collect();
             ok(format!("[{}]", l.join(",")))
         })(),
@@ -104,16 +117,38 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
             let mut q = p.clone();
             q.insert("confirm".into(), "1".into());
             let c = crate::gitnet::build(&q)?;
-            Ok(Reply { text: format!(r#"{{"label":{},"display":{},"dest":{}}}"#, json_str(&c.label), json_str(&c.display), c.clone_dest.as_ref().map_or("null".to_string(), |d| json_str(&d.to_string_lossy()))) })
+            Ok(Reply {
+                text: format!(
+                    r#"{{"label":{},"display":{},"dest":{}}}"#,
+                    json_str(&c.label),
+                    json_str(&c.display),
+                    c.clone_dest
+                        .as_ref()
+                        .map_or("null".to_string(), |d| json_str(&d.to_string_lossy()))
+                ),
+            })
         })(),
         "git_push_preview" => crate::gitnet::push_preview(p).map(|text| Reply { text }),
         "repo_info" => (|| crate::gitnet::repo_info(arg(p, "dir")?).map(|text| Reply { text }))(),
         "startup_files" => ok(take_startup()),
+        n if n.starts_with("sec_") => {
+            return crate::security::api(n, p).map(|r| r.map(|text| Reply { text }))
+        }
         "update_auto_due" => ok(crate::updater::auto_due_json()),
-        n if n.starts_with("update_") => return crate::updater::api(n, p).map(|r| r.map(|text| Reply { text })),
+        n if n.starts_with("update_") => {
+            return crate::updater::api(n, p).map(|r| r.map(|text| Reply { text }))
+        }
         "repo_recent_list" => ok(crate::gitnet::recent_list()),
-        "repo_recent_add" => (|| crate::gitnet::recent_add(arg(p, "path")?).map(|_| Reply { text: String::new() }))(),
-        "repo_recent_remove" => (|| crate::gitnet::recent_remove(arg(p, "path")?).map(|_| Reply { text: String::new() }))(),
+        "repo_recent_add" => (|| {
+            crate::gitnet::recent_add(arg(p, "path")?).map(|_| Reply {
+                text: String::new(),
+            })
+        })(),
+        "repo_recent_remove" => (|| {
+            crate::gitnet::recent_remove(arg(p, "path")?).map(|_| Reply {
+                text: String::new(),
+            })
+        })(),
         "search2" => search2(p),
         "diff_text" => diff_text(p),
         "ext_list" => ext_list(),
@@ -124,31 +159,52 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
 // ------------------------------------------------------------------ file
 
 fn lang_of(path: &str) -> String {
-    Path::new(path).extension().and_then(|e| e.to_str()).and_then(catalog::by_ext).map_or(String::new(), |l| l.name.to_string())
+    Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .and_then(catalog::by_ext)
+        .map_or(String::new(), |l| l.name.to_string())
 }
 
 fn open(p: &Params) -> Res {
     let path = arg(p, "path")?;
     let (o, mtime, size) = fileio::open(path)?;
-    ok(
-        format!(
-            r#"{{"text":{},"enc":"{}","eol":"{}","mixed":{},"mtime":{mtime},"size":{size},"lang":{}}}"#,
-            json_str(&o.text),
-            o.enc,
-            o.eol,
-            b(o.mixed_eol),
-            json_str(&lang_of(path))
-        ))
+    ok(format!(
+        r#"{{"text":{},"enc":"{}","eol":"{}","mixed":{},"mtime":{mtime},"size":{size},"lang":{}}}"#,
+        json_str(&o.text),
+        o.enc,
+        o.eol,
+        b(o.mixed_eol),
+        json_str(&lang_of(path))
+    ))
 }
 
 fn save(p: &Params) -> Res {
     let path = arg(p, "path")?;
     let content = p.get("content").map(String::as_str).unwrap_or("");
-    let enc = p.get("enc").map(String::as_str).filter(|e| !e.is_empty()).unwrap_or("UTF-8");
-    let eol = p.get("eol").map(String::as_str).filter(|e| !e.is_empty()).unwrap_or("LF");
+    let enc = p
+        .get("enc")
+        .map(String::as_str)
+        .filter(|e| !e.is_empty())
+        .unwrap_or("UTF-8");
+    let eol = p
+        .get("eol")
+        .map(String::as_str)
+        .filter(|e| !e.is_empty())
+        .unwrap_or("LF");
     let expect = p.get("mtime").and_then(|v| v.parse::<u128>().ok());
     let cfg = store::dir();
-    let r = fileio::save(cfg.as_deref(), &SaveReq { path, content, enc, eol, expect_mtime: expect, force: flag(p, "force") });
+    let r = fileio::save(
+        cfg.as_deref(),
+        &SaveReq {
+            path,
+            content,
+            enc,
+            eol,
+            expect_mtime: expect,
+            force: flag(p, "force"),
+        },
+    );
     match r {
         Ok(m) => {
             if let Some(c) = &cfg {
@@ -179,12 +235,22 @@ fn stat_many(p: &Params) -> Res {
 fn hist_list(p: &Params) -> Res {
     let path = arg(p, "path")?;
     let cfg = cfg_dir()?;
-    let l: Vec<String> = fileio::hist_ids(&cfg, path).iter().map(|ts| format!(r#"{{"ts":{ts},"size":{}}}"#, fileio::hist_size(&cfg, path, *ts))).collect();
+    let l: Vec<String> = fileio::hist_ids(&cfg, path)
+        .iter()
+        .map(|ts| {
+            format!(
+                r#"{{"ts":{ts},"size":{}}}"#,
+                fileio::hist_size(&cfg, path, *ts)
+            )
+        })
+        .collect();
     ok(format!("[{}]", l.join(",")))
 }
 
 fn hist_read(p: &Params) -> Res {
-    let ts: u128 = arg(p, "ts")?.parse().map_err(|_| "ts non valido".to_string())?;
+    let ts: u128 = arg(p, "ts")?
+        .parse()
+        .map_err(|_| "ts non valido".to_string())?;
     let o = fileio::hist_read(&cfg_dir()?, arg(p, "path")?, ts)?;
     ok(format!(r#"{{"text":{}}}"#, json_str(&o.text)))
 }
@@ -195,7 +261,9 @@ fn blob_check(data: &str) -> Result<(), String> {
     if data.len() > MAX_BLOB {
         return Err("dati troppo grandi".into());
     }
-    json::parse(data).map(|_| ()).map_err(|e| format!("JSON non valido: {e}"))
+    json::parse(data)
+        .map(|_| ())
+        .map_err(|e| format!("JSON non valido: {e}"))
 }
 
 fn cfg_get(p: &Params) -> Res {
@@ -251,8 +319,21 @@ fn proj_set(p: &Params) -> Res {
 // ------------------------------------------------------------------ catalogo
 
 fn cat_list() -> Res {
-    let prefs = catalog::prefs_file().map(|f| catalog::load(&f)).unwrap_or_default();
-    let cats: Vec<String> = prefs.categories().iter().map(|(id, n, c)| format!(r#"{{"id":{},"name":{},"custom":{}}}"#, json_str(id), json_str(n), b(*c))).collect();
+    let prefs = catalog::prefs_file()
+        .map(|f| catalog::load(&f))
+        .unwrap_or_default();
+    let cats: Vec<String> = prefs
+        .categories()
+        .iter()
+        .map(|(id, n, c)| {
+            format!(
+                r#"{{"id":{},"name":{},"custom":{}}}"#,
+                json_str(id),
+                json_str(n),
+                b(*c)
+            )
+        })
+        .collect();
     let langs: Vec<String> = catalog::LANGS
         .iter()
         .map(|l| {
@@ -269,7 +350,11 @@ fn cat_list() -> Res {
             )
         })
         .collect();
-    ok(format!(r#"{{"cats":[{}],"langs":[{}]}}"#, cats.join(","), langs.join(",")))
+    ok(format!(
+        r#"{{"cats":[{}],"langs":[{}]}}"#,
+        cats.join(","),
+        langs.join(",")
+    ))
 }
 
 fn cat_edit(f: impl FnOnce(&mut catalog::Prefs) -> Result<(), String>) -> Res {
@@ -330,7 +415,8 @@ fn snap_compare(p: &Params) -> Res {
 
 fn snap_file(p: &Params) -> Res {
     let dir = arg(p, "dir")?;
-    let bytes = lonecode_snapshot::file_bytes(&store_of(dir), arg(p, "id")?, arg(p, "rel")?).map_err(snap_err)?;
+    let bytes = lonecode_snapshot::file_bytes(&store_of(dir), arg(p, "id")?, arg(p, "rel")?)
+        .map_err(snap_err)?;
     let o = fileio::decode(&bytes)?;
     ok(format!(r#"{{"text":{}}}"#, json_str(&o.text)))
 }
@@ -355,7 +441,12 @@ fn snap_restore(p: &Params) -> Res {
         n += 1;
         safety = format!("{base}-{n}");
     }
-    lonecode_snapshot::create(project, &st, &safety).map_err(|e| format!("non riesco a proteggere lo stato attuale, quindi non ripristino nulla: {}", snap_err(e)))?;
+    lonecode_snapshot::create(project, &st, &safety).map_err(|e| {
+        format!(
+            "non riesco a proteggere lo stato attuale, quindi non ripristino nulla: {}",
+            snap_err(e)
+        )
+    })?;
     let n = lonecode_snapshot::restore(project, &st, id, flag(p, "extra")).map_err(snap_err)?;
     ok(format!("Ripristinati {n} file da «{id}». Lo stato di prima è salvato nello snapshot «{safety}»: puoi tornare indietro ripristinando quello."))
 }
@@ -367,7 +458,9 @@ fn git_root(p: &Params) -> Result<Repo, String> {
     if !Path::new(dir).is_dir() {
         return Err(format!("{dir}: cartella non trovata"));
     }
-    let top = Repo::open(dir).toplevel().map_err(|_| format!("{dir} non è dentro un repository Git"))?;
+    let top = Repo::open(dir)
+        .toplevel()
+        .map_err(|_| format!("{dir} non è dentro un repository Git"))?;
     Ok(Repo::open(top))
 }
 
@@ -388,12 +481,35 @@ fn git_state(p: &Params) -> Res {
     let st = r.status().map_err(|e| e.to_string())?;
     let entries: Vec<String> = st
         .iter()
-        .map(|e| format!(r#"{{"i":{},"w":{},"path":{},"conflict":{}}}"#, json_str(&e.index.to_string()), json_str(&e.worktree.to_string()), json_str(&e.path), b(is_conflict(e.index, e.worktree))))
+        .map(|e| {
+            format!(
+                r#"{{"i":{},"w":{},"path":{},"conflict":{}}}"#,
+                json_str(&e.index.to_string()),
+                json_str(&e.worktree.to_string()),
+                json_str(&e.path),
+                b(is_conflict(e.index, e.worktree))
+            )
+        })
         .collect();
     let branch = r.current_branch().unwrap_or_default();
-    let branches: Vec<String> = r.branches().unwrap_or_default().iter().map(|s| json_str(s)).collect();
-    let remote_branches: Vec<String> = r.remote_branches().unwrap_or_default().iter().map(|s| json_str(s)).collect();
-    let remotes: Vec<String> = r.remotes().unwrap_or_default().iter().map(|(n, u)| format!(r#"{{"name":{},"url":{}}}"#, json_str(n), json_str(u))).collect();
+    let branches: Vec<String> = r
+        .branches()
+        .unwrap_or_default()
+        .iter()
+        .map(|s| json_str(s))
+        .collect();
+    let remote_branches: Vec<String> = r
+        .remote_branches()
+        .unwrap_or_default()
+        .iter()
+        .map(|s| json_str(s))
+        .collect();
+    let remotes: Vec<String> = r
+        .remotes()
+        .unwrap_or_default()
+        .iter()
+        .map(|(n, u)| format!(r#"{{"name":{},"url":{}}}"#, json_str(n), json_str(u)))
+        .collect();
     let upstream = r.upstream().map_or("null".to_string(), |u| json_str(&u));
     let (ahead, behind) = r.ahead_behind().unwrap_or((0, 0));
     let health = r.health().map_or("null".to_string(), |h| json_str(&h));
@@ -415,11 +531,17 @@ fn git_remote(p: &Params, add: bool) -> Res {
     if add {
         let url = arg(p, "url")?.trim();
         lonecode_git::validate_clone_url(url)?;
-        if r.remotes().map_err(|e| e.to_string())?.iter().any(|(n, _)| n == name) {
+        if r.remotes()
+            .map_err(|e| e.to_string())?
+            .iter()
+            .any(|(n, _)| n == name)
+        {
             return Err(format!("il remoto «{name}» esiste già"));
         }
         r.remote_add(name, url).map_err(|e| e.to_string())?;
-        ok(format!("Server remoto «{name}» collegato. Non è stato contattato: ora puoi fare Fetch o Push."))
+        ok(format!(
+            "Server remoto «{name}» collegato. Non è stato contattato: ora puoi fare Fetch o Push."
+        ))
     } else {
         if !flag(p, "confirm") {
             return Err("serve la tua conferma per togliere il collegamento al server (i tuoi commit restano)".into());
@@ -431,14 +553,37 @@ fn git_remote(p: &Params, add: bool) -> Res {
 
 fn git_log(p: &Params) -> Res {
     let r = git_root(p)?;
-    let n = p.get("max").and_then(|v| v.parse::<usize>().ok()).unwrap_or(100).clamp(1, 500);
-    let l: Vec<String> = r.log_all(n).map_err(|e| e.to_string())?.iter().map(|(h, t, a, s)| format!(r#"{{"hash":{},"time":{t},"author":{},"subject":{}}}"#, json_str(h), json_str(a), json_str(s))).collect();
+    let n = p
+        .get("max")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(100)
+        .clamp(1, 500);
+    let l: Vec<String> = r
+        .log_all(n)
+        .map_err(|e| e.to_string())?
+        .iter()
+        .map(|(h, t, a, s)| {
+            format!(
+                r#"{{"hash":{},"time":{t},"author":{},"subject":{}}}"#,
+                json_str(h),
+                json_str(a),
+                json_str(s)
+            )
+        })
+        .collect();
     ok(format!("[{}]", l.join(",")))
 }
 
 fn git_commit_diff(p: &Params) -> Res {
     let r = git_root(p)?;
-    let t = r.commit_diff(arg(p, "hash")?, p.get("against").map(String::as_str).filter(|s| !s.is_empty())).map_err(|e| e.to_string())?;
+    let t = r
+        .commit_diff(
+            arg(p, "hash")?,
+            p.get("against")
+                .map(String::as_str)
+                .filter(|s| !s.is_empty()),
+        )
+        .map_err(|e| e.to_string())?;
     ok(t)
 }
 
@@ -464,10 +609,16 @@ fn git_merge_end(p: &Params, cont: bool) -> Res {
         return Err("non c'è nessun merge in corso".into());
     }
     if cont {
-        if r.status().map_err(|e| e.to_string())?.iter().any(|e| is_conflict(e.index, e.worktree)) {
+        if r.status()
+            .map_err(|e| e.to_string())?
+            .iter()
+            .any(|e| is_conflict(e.index, e.worktree))
+        {
             return Err("ci sono ancora file in conflitto: risolvili prima".into());
         }
-        let c = r.merge_continue(arg(p, "author")?, arg(p, "email")?).map_err(|e| e.to_string())?;
+        let c = r
+            .merge_continue(arg(p, "author")?, arg(p, "email")?)
+            .map_err(|e| e.to_string())?;
         ok(format!("Merge concluso: {}", c.subject))
     } else {
         if !flag(p, "confirm") {
@@ -507,7 +658,13 @@ fn git_init(p: &Params) -> Res {
 
 fn git_paths(p: &Params, stage: bool) -> Res {
     let r = git_root(p)?;
-    let paths: Vec<&str> = p.get("paths").map(String::as_str).unwrap_or("").lines().filter(|s| !s.is_empty()).collect();
+    let paths: Vec<&str> = p
+        .get("paths")
+        .map(String::as_str)
+        .unwrap_or("")
+        .lines()
+        .filter(|s| !s.is_empty())
+        .collect();
     if paths.is_empty() {
         return Err("nessun file indicato".into());
     }
@@ -523,11 +680,20 @@ fn git_commit(p: &Params) -> Res {
     let r = git_root(p)?;
     let msg = arg(p, "message")?;
     let (name, email) = (arg(p, "name")?, arg(p, "email")?);
-    if !r.status().map_err(|e| e.to_string())?.iter().any(|e| e.index != ' ' && e.index != '?') {
+    if !r
+        .status()
+        .map_err(|e| e.to_string())?
+        .iter()
+        .any(|e| e.index != ' ' && e.index != '?')
+    {
         return Err("non c'è niente in stage: metti prima i file in stage".into());
     }
     let c = r.commit(msg, name, email).map_err(|e| e.to_string())?;
-    ok(format!("Commit {} creato: {}", &c.hash[..c.hash.len().min(8)], c.subject))
+    ok(format!(
+        "Commit {} creato: {}",
+        &c.hash[..c.hash.len().min(8)],
+        c.subject
+    ))
 }
 
 fn git_branch(p: &Params, create: bool) -> Res {
@@ -550,21 +716,45 @@ fn git_diff(p: &Params) -> Res {
         None => r.diff(staged),
     }
     .map_err(|e| e.to_string())?;
-    ok(if t.trim().is_empty() { "Nessuna differenza.".to_string() } else { t })
+    ok(if t.trim().is_empty() {
+        "Nessuna differenza.".to_string()
+    } else {
+        t
+    })
 }
 
 fn file_repo(p: &Params) -> Result<(Repo, String), String> {
     let path = Path::new(arg(p, "path")?);
-    let name = path.file_name().and_then(|n| n.to_str()).ok_or("percorso non valido")?.to_string();
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let top = Repo::open(dir).toplevel().map_err(|_| "il file non è in un repository Git".to_string())?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("percorso non valido")?
+        .to_string();
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let top = Repo::open(dir)
+        .toplevel()
+        .map_err(|_| "il file non è in un repository Git".to_string())?;
     let _ = top;
     Ok((Repo::open(dir), name))
 }
 
 fn git_filelog(p: &Params) -> Res {
     let (r, name) = file_repo(p)?;
-    let l: Vec<String> = r.log_path(&name, 50).map_err(|e| e.to_string())?.iter().map(|(h, t, s)| format!(r#"{{"hash":{},"ts":{t},"subject":{}}}"#, json_str(h), json_str(s))).collect();
+    let l: Vec<String> = r
+        .log_path(&name, 50)
+        .map_err(|e| e.to_string())?
+        .iter()
+        .map(|(h, t, s)| {
+            format!(
+                r#"{{"hash":{},"ts":{t},"subject":{}}}"#,
+                json_str(h),
+                json_str(s)
+            )
+        })
+        .collect();
     ok(format!("[{}]", l.join(",")))
 }
 
@@ -583,7 +773,10 @@ fn search2(p: &Params) -> Res {
     if !Path::new(dir).is_dir() {
         return Err(format!("{dir}: cartella non trovata"));
     }
-    let opts = lonecode_search::Options { case_sensitive: !flag(p, "ci"), whole_word: flag(p, "ww") };
+    let opts = lonecode_search::Options {
+        case_sensitive: !flag(p, "ci"),
+        whole_word: flag(p, "ww"),
+    };
     let hits = lonecode_search::search_dir(Path::new(dir), q, opts).map_err(|e| e.to_string())?;
     const MAX_RESULTS: usize = 2000;
     let mut out: Vec<String> = Vec::new();
@@ -595,12 +788,24 @@ fn search2(p: &Params) -> Res {
         for m in &h.matches {
             total += 1;
             if out.len() < MAX_RESULTS {
-                let prev: String = lines.get(m.line.saturating_sub(1)).map_or(String::new(), |l| l.trim().chars().take(160).collect());
-                out.push(format!(r#"{{"path":{},"line":{},"col":{},"preview":{}}}"#, json_str(&h.path.display().to_string()), m.line, m.column, json_str(&prev)));
+                let prev: String = lines
+                    .get(m.line.saturating_sub(1))
+                    .map_or(String::new(), |l| l.trim().chars().take(160).collect());
+                out.push(format!(
+                    r#"{{"path":{},"line":{},"col":{},"preview":{}}}"#,
+                    json_str(&h.path.display().to_string()),
+                    m.line,
+                    m.column,
+                    json_str(&prev)
+                ));
             }
         }
     }
-    ok(format!(r#"{{"total":{total},"files":{files},"shown":{},"results":[{}]}}"#, out.len(), out.join(",")))
+    ok(format!(
+        r#"{{"total":{total},"files":{files},"shown":{},"results":[{}]}}"#,
+        out.len(),
+        out.join(",")
+    ))
 }
 
 fn diff_text(p: &Params) -> Res {
@@ -640,7 +845,11 @@ fn ext_list() -> Res {
             }
         }
     }
-    ok(format!(r#"{{"dir":{},"items":[{}]}}"#, json_str(&dir.display().to_string()), l.join(",")))
+    ok(format!(
+        r#"{{"dir":{},"items":[{}]}}"#,
+        json_str(&dir.display().to_string()),
+        l.join(",")
+    ))
 }
 
 #[cfg(test)]
@@ -663,7 +872,9 @@ mod tests {
     }
 
     fn params(kv: &[(&str, &str)]) -> Params {
-        kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        kv.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
     }
 
     fn call(name: &str, kv: &[(&str, &str)]) -> Result<json::Json, String> {
@@ -685,23 +896,69 @@ mod tests {
         fs::write(&f, b"\xEF\xBB\xBFprint(1)\r\nprint(2)\r\n").unwrap();
         let fp = f.to_str().unwrap();
         let o = call("open", &[("path", fp)]).unwrap();
-        assert_eq!((s(&o, "enc").as_str(), s(&o, "eol").as_str(), s(&o, "lang").as_str()), ("UTF-8 BOM", "CRLF", "Python"));
+        assert_eq!(
+            (
+                s(&o, "enc").as_str(),
+                s(&o, "eol").as_str(),
+                s(&o, "lang").as_str()
+            ),
+            ("UTF-8 BOM", "CRLF", "Python")
+        );
         assert_eq!(s(&o, "text"), "print(1)\nprint(2)\n");
         let mtime = o.get("mtime").and_then(|v| v.as_f64()).unwrap() as u128;
-        let r = call("save", &[("path", fp), ("content", "print(1)\nprint(3)\n"), ("enc", "UTF-8 BOM"), ("eol", "CRLF"), ("mtime", &mtime.to_string())]).unwrap();
+        let r = call(
+            "save",
+            &[
+                ("path", fp),
+                ("content", "print(1)\nprint(3)\n"),
+                ("enc", "UTF-8 BOM"),
+                ("eol", "CRLF"),
+                ("mtime", &mtime.to_string()),
+            ],
+        )
+        .unwrap();
         assert!(r.get("mtime").is_some());
-        assert_eq!(fs::read(&f).unwrap(), b"\xEF\xBB\xBFprint(1)\r\nprint(3)\r\n");
+        assert_eq!(
+            fs::read(&f).unwrap(),
+            b"\xEF\xBB\xBFprint(1)\r\nprint(3)\r\n"
+        );
         let h = call("hist_list", &[("path", fp)]).unwrap();
-        let ts = h.idx(0).unwrap().get("ts").and_then(|v| v.as_f64()).unwrap() as u128;
+        let ts = h
+            .idx(0)
+            .unwrap()
+            .get("ts")
+            .and_then(|v| v.as_f64())
+            .unwrap() as u128;
         let old = call("hist_read", &[("path", fp), ("ts", &ts.to_string())]).unwrap();
-        assert_eq!(s(&old, "text"), "print(1)\nprint(2)\n", "la versione precedente è nella cronologia");
+        assert_eq!(
+            s(&old, "text"),
+            "print(1)\nprint(2)\n",
+            "la versione precedente è nella cronologia"
+        );
         // modifica esterna: il salvataggio viene rifiutato e il file dell'altro programma resta
         fs::write(&f, "ALTRO").unwrap();
-        fs::File::options().write(true).open(&f).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(9)).unwrap();
-        let e = call("save", &[("path", fp), ("content", "mio"), ("mtime", &mtime.to_string())]).unwrap_err();
+        fs::File::options()
+            .write(true)
+            .open(&f)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(9))
+            .unwrap();
+        let e = call(
+            "save",
+            &[
+                ("path", fp),
+                ("content", "mio"),
+                ("mtime", &mtime.to_string()),
+            ],
+        )
+        .unwrap_err();
         assert!(e.starts_with("CAMBIATO:"), "{e}");
         assert_eq!(fs::read_to_string(&f).unwrap(), "ALTRO");
-        let st = call("stat_many", &[("paths", &format!("{fp}\n{}/manca", d.display()))]).unwrap();
+        let st = call(
+            "stat_many",
+            &[("paths", &format!("{fp}\n{}/manca", d.display()))],
+        )
+        .unwrap();
         assert!(st.idx(0).unwrap().idx(0).is_some() && st.idx(1) == Some(&json::Json::Null));
         let _ = fs::remove_dir_all(&d);
     }
@@ -712,37 +969,88 @@ mod tests {
         let f = d.join("a.txt");
         fs::write(&f, "x").unwrap();
         let fp = f.to_str().unwrap();
-        call("draft_save", &[("path", fp), ("content", "bozza non salvata\n")]).unwrap();
+        call(
+            "draft_save",
+            &[("path", fp), ("content", "bozza non salvata\n")],
+        )
+        .unwrap();
         let l = call("draft_list", &[]).unwrap();
         assert_eq!(l.as_array().unwrap().len(), 1);
         assert_eq!(s(l.idx(0).unwrap(), "content"), "bozza non salvata\n");
         call("save", &[("path", fp), ("content", "salvato")]).unwrap();
-        assert_eq!(call("draft_list", &[]).unwrap().as_array().unwrap().len(), 0);
+        assert_eq!(
+            call("draft_list", &[]).unwrap().as_array().unwrap().len(),
+            0
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn settings_blobs_roundtrip_and_reject_bad_names_and_json() {
         let (_g, d) = sandbox("cfg");
-        assert_eq!(call("cfg_get", &[("name", "settings")]).unwrap(), json::Json::Null);
-        call("cfg_set", &[("name", "settings"), ("data", r#"{"fontSize":15,"tab":2}"#)]).unwrap();
+        assert_eq!(
+            call("cfg_get", &[("name", "settings")]).unwrap(),
+            json::Json::Null
+        );
+        call(
+            "cfg_set",
+            &[("name", "settings"), ("data", r#"{"fontSize":15,"tab":2}"#)],
+        )
+        .unwrap();
         let g = call("cfg_get", &[("name", "settings")]).unwrap();
         assert_eq!(g.get("fontSize").and_then(|v| v.as_f64()), Some(15.0));
         assert!(call("cfg_set", &[("name", "../evil"), ("data", "{}")]).is_err());
         assert!(call("cfg_set", &[("name", "settings"), ("data", "{rotto")]).is_err());
-        assert!(call("cfg_set", &[("name", "settings"), ("data", &format!("\"{}\"", "x".repeat(MAX_BLOB)))]).is_err());
+        assert!(call(
+            "cfg_set",
+            &[
+                ("name", "settings"),
+                ("data", &format!("\"{}\"", "x".repeat(MAX_BLOB)))
+            ]
+        )
+        .is_err());
         // il file rotto non ha rovinato quello buono
-        assert_eq!(call("cfg_get", &[("name", "settings")]).unwrap().get("tab").and_then(|v| v.as_f64()), Some(2.0));
+        assert_eq!(
+            call("cfg_get", &[("name", "settings")])
+                .unwrap()
+                .get("tab")
+                .and_then(|v| v.as_f64()),
+            Some(2.0)
+        );
         // dati di progetto
         let proj = d.join("prog");
         fs::create_dir_all(&proj).unwrap();
         let pd = proj.to_str().unwrap();
-        assert_eq!(call("proj_get", &[("dir", pd), ("name", "tasks")]).unwrap(), json::Json::Null);
-        call("proj_set", &[("dir", pd), ("name", "tasks"), ("data", r#"[{"name":"Test","cmd":"cargo test"}]"#)]).unwrap();
+        assert_eq!(
+            call("proj_get", &[("dir", pd), ("name", "tasks")]).unwrap(),
+            json::Json::Null
+        );
+        call(
+            "proj_set",
+            &[
+                ("dir", pd),
+                ("name", "tasks"),
+                ("data", r#"[{"name":"Test","cmd":"cargo test"}]"#),
+            ],
+        )
+        .unwrap();
         assert!(proj.join(".lonecode/tasks.json").is_file());
-        assert_eq!(s(call("proj_get", &[("dir", pd), ("name", "tasks")]).unwrap().idx(0).unwrap(), "cmd"), "cargo test");
+        assert_eq!(
+            s(
+                call("proj_get", &[("dir", pd), ("name", "tasks")])
+                    .unwrap()
+                    .idx(0)
+                    .unwrap(),
+                "cmd"
+            ),
+            "cargo test"
+        );
         assert!(call("proj_set", &[("dir", pd), ("name", "../x"), ("data", "{}")]).is_err());
-        assert!(call("proj_set", &[("dir", "/non/esiste"), ("name", "tasks"), ("data", "{}")]).is_err());
+        assert!(call(
+            "proj_set",
+            &[("dir", "/non/esiste"), ("name", "tasks"), ("data", "{}")]
+        )
+        .is_err());
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -754,18 +1062,38 @@ mod tests {
         assert_eq!(l.get("cats").and_then(|x| x.as_array()).unwrap().len(), 8);
         let l = call("cat_add", &[("label", "Mia categoria")]).unwrap();
         let cats = l.get("cats").and_then(|x| x.as_array()).unwrap();
-        let mine = cats.iter().find(|c| s(c, "name") == "Mia categoria").unwrap();
+        let mine = cats
+            .iter()
+            .find(|c| s(c, "name") == "Mia categoria")
+            .unwrap();
         let id = s(mine, "id");
         call("cat_move", &[("lang", "Python"), ("cat", &id)]).unwrap();
         call("cat_rename", &[("id", "web"), ("label", "Web & co")]).unwrap();
         // «nuova sessione»: si rilegge tutto dal disco
         let l = call("cat_list", &[]).unwrap();
-        let py = l.get("langs").and_then(|x| x.as_array()).unwrap().iter().find(|x| s(x, "name") == "Python").unwrap();
+        let py = l
+            .get("langs")
+            .and_then(|x| x.as_array())
+            .unwrap()
+            .iter()
+            .find(|x| s(x, "name") == "Python")
+            .unwrap();
         assert_eq!((s(py, "cat"), s(py, "ext")), (id.clone(), "py".to_string()));
-        assert!(l.get("cats").and_then(|x| x.as_array()).unwrap().iter().any(|c| s(c, "name") == "Web & co"));
+        assert!(l
+            .get("cats")
+            .and_then(|x| x.as_array())
+            .unwrap()
+            .iter()
+            .any(|c| s(c, "name") == "Web & co"));
         call("cat_delete", &[("id", &id)]).unwrap();
         let l = call("cat_list", &[]).unwrap();
-        let py = l.get("langs").and_then(|x| x.as_array()).unwrap().iter().find(|x| s(x, "name") == "Python").unwrap();
+        let py = l
+            .get("langs")
+            .and_then(|x| x.as_array())
+            .unwrap()
+            .iter()
+            .find(|x| s(x, "name") == "Python")
+            .unwrap();
         assert_eq!(s(py, "cat"), "general");
         assert!(call("cat_delete", &[("id", "web")]).is_err());
         assert!(call("cat_add", &[("label", "")]).is_err());
@@ -777,27 +1105,45 @@ mod tests {
         let (_g, d) = sandbox("startup");
         let f = d.join("x.py");
         fs::write(&f, "print(1)\n").unwrap();
-        set_startup(vec!["--strano".into(), f.to_string_lossy().into_owned(), d.join("manca.py").to_string_lossy().into_owned()]);
+        set_startup(vec![
+            "--strano".into(),
+            f.to_string_lossy().into_owned(),
+            d.join("manca.py").to_string_lossy().into_owned(),
+        ]);
         let l = call("startup_files", &[]).unwrap();
         let files = l.get("files").unwrap();
         assert_eq!(files.as_array().unwrap().len(), 1);
         assert!(s(files.idx(0).unwrap(), "path").ends_with("x.py"));
-        assert_eq!(l.get("rejected").unwrap().as_array().unwrap().len(), 1, "il file che non esiste viene segnalato");
+        assert_eq!(
+            l.get("rejected").unwrap().as_array().unwrap().len(),
+            1,
+            "il file che non esiste viene segnalato"
+        );
         let again = call("startup_files", &[]).unwrap();
         assert_eq!(again.get("files").unwrap().as_array().unwrap().len(), 0);
         let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
-    fn merge_conflicts_are_resolved_or_aborted_only_with_confirmation_and_state_reports_remote_info() {
+    fn merge_conflicts_are_resolved_or_aborted_only_with_confirmation_and_state_reports_remote_info(
+    ) {
         if lonecode_run::find_working("git").is_none() {
             return;
         }
         let (_g, d) = sandbox("merge");
         let pd = d.to_str().unwrap();
         let g = |a: &[&str]| {
-            let o = std::process::Command::new("git").current_dir(&d).args(["-c", "user.name=T", "-c", "user.email=t@e.com"]).args(a).output().unwrap();
-            assert!(o.status.success(), "{a:?}: {}", String::from_utf8_lossy(&o.stderr));
+            let o = std::process::Command::new("git")
+                .current_dir(&d)
+                .args(["-c", "user.name=T", "-c", "user.email=t@e.com"])
+                .args(a)
+                .output()
+                .unwrap();
+            assert!(
+                o.status.success(),
+                "{a:?}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
         };
         g(&["init", "-q", "-b", "main"]);
         fs::write(d.join("a.txt"), "base\n").unwrap();
@@ -809,33 +1155,145 @@ mod tests {
         g(&["checkout", "-q", "main"]);
         fs::write(d.join("a.txt"), "main\n").unwrap();
         g(&["commit", "-qam", "main"]);
-        let t = |n: &str, kv: &[(&str, &str)]| -> Result<String, String> { handle(n, &params(kv)).unwrap().map(|r| r.text) };
+        let t = |n: &str, kv: &[(&str, &str)]| -> Result<String, String> {
+            handle(n, &params(kv)).unwrap().map(|r| r.text)
+        };
         let log = call("git_log", &[("dir", pd)]).unwrap();
-        assert!(t("git_remote_add", &[("dir", pd), ("name", "origin"), ("url", "--upload-pack=x")]).is_err());
-        assert!(t("git_remote_add", &[("dir", pd), ("name", "-x"), ("url", "https://h.org/a/b.git")]).is_err());
-        t("git_remote_add", &[("dir", pd), ("name", "origin"), ("url", "https://h.org/a/b.git")]).unwrap();
-        assert!(t("git_remote_add", &[("dir", pd), ("name", "origin"), ("url", "https://h.org/a/c.git")]).unwrap_err().contains("esiste già"));
-        assert_eq!(s(call("git_state", &[("dir", pd)]).unwrap().get("remotes").unwrap().idx(0).unwrap(), "url"), "https://h.org/a/b.git");
+        assert!(t(
+            "git_remote_add",
+            &[("dir", pd), ("name", "origin"), ("url", "--upload-pack=x")]
+        )
+        .is_err());
+        assert!(t(
+            "git_remote_add",
+            &[
+                ("dir", pd),
+                ("name", "-x"),
+                ("url", "https://h.org/a/b.git")
+            ]
+        )
+        .is_err());
+        t(
+            "git_remote_add",
+            &[
+                ("dir", pd),
+                ("name", "origin"),
+                ("url", "https://h.org/a/b.git"),
+            ],
+        )
+        .unwrap();
+        assert!(t(
+            "git_remote_add",
+            &[
+                ("dir", pd),
+                ("name", "origin"),
+                ("url", "https://h.org/a/c.git")
+            ]
+        )
+        .unwrap_err()
+        .contains("esiste già"));
+        assert_eq!(
+            s(
+                call("git_state", &[("dir", pd)])
+                    .unwrap()
+                    .get("remotes")
+                    .unwrap()
+                    .idx(0)
+                    .unwrap(),
+                "url"
+            ),
+            "https://h.org/a/b.git"
+        );
         assert!(t("git_remote_remove", &[("dir", pd), ("name", "origin")]).is_err());
-        t("git_remote_remove", &[("dir", pd), ("name", "origin"), ("confirm", "1")]).unwrap();
+        t(
+            "git_remote_remove",
+            &[("dir", pd), ("name", "origin"), ("confirm", "1")],
+        )
+        .unwrap();
         assert_eq!(s(log.idx(0).unwrap(), "subject"), "main");
-        assert!(t("git_merge", &[("dir", pd), ("name", "altro"), ("author", "T"), ("email", "t@e.com")]).is_err(), "serve conferma");
-        let e = t("git_merge", &[("dir", pd), ("name", "altro"), ("author", "T"), ("email", "t@e.com"), ("confirm", "1")]).unwrap_err();
+        assert!(
+            t(
+                "git_merge",
+                &[
+                    ("dir", pd),
+                    ("name", "altro"),
+                    ("author", "T"),
+                    ("email", "t@e.com")
+                ]
+            )
+            .is_err(),
+            "serve conferma"
+        );
+        let e = t(
+            "git_merge",
+            &[
+                ("dir", pd),
+                ("name", "altro"),
+                ("author", "T"),
+                ("email", "t@e.com"),
+                ("confirm", "1"),
+            ],
+        )
+        .unwrap_err();
         assert!(e.contains("conflitti"), "{e}");
         let st = call("git_state", &[("dir", pd)]).unwrap();
         assert_eq!(st.get("merging").unwrap().as_bool(), Some(true));
-        assert!(st.get("remotes").unwrap().idx(0).is_none() && st.get("upstream").unwrap().as_str().is_none());
-        assert!(t("git_merge_continue", &[("dir", pd), ("author", "T"), ("email", "t@e.com")]).unwrap_err().contains("conflitto"));
-        assert!(t("git_resolve", &[("dir", pd), ("path", "a.txt"), ("side", "ours")]).is_err(), "serve conferma");
-        t("git_resolve", &[("dir", pd), ("path", "a.txt"), ("side", "theirs"), ("confirm", "1")]).unwrap();
+        assert!(
+            st.get("remotes").unwrap().idx(0).is_none()
+                && st.get("upstream").unwrap().as_str().is_none()
+        );
+        assert!(t(
+            "git_merge_continue",
+            &[("dir", pd), ("author", "T"), ("email", "t@e.com")]
+        )
+        .unwrap_err()
+        .contains("conflitto"));
+        assert!(
+            t(
+                "git_resolve",
+                &[("dir", pd), ("path", "a.txt"), ("side", "ours")]
+            )
+            .is_err(),
+            "serve conferma"
+        );
+        t(
+            "git_resolve",
+            &[
+                ("dir", pd),
+                ("path", "a.txt"),
+                ("side", "theirs"),
+                ("confirm", "1"),
+            ],
+        )
+        .unwrap();
         assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "altro\n");
-        t("git_merge_continue", &[("dir", pd), ("author", "T"), ("email", "t@e.com")]).unwrap();
-        assert_eq!(call("git_state", &[("dir", pd)]).unwrap().get("merging").unwrap().as_bool(), Some(false));
+        t(
+            "git_merge_continue",
+            &[("dir", pd), ("author", "T"), ("email", "t@e.com")],
+        )
+        .unwrap();
+        assert_eq!(
+            call("git_state", &[("dir", pd)])
+                .unwrap()
+                .get("merging")
+                .unwrap()
+                .as_bool(),
+            Some(false)
+        );
         // annullare un merge richiede conferma e ripristina i file
         g(&["checkout", "-qb", "terzo", "HEAD~1"]);
         fs::write(d.join("a.txt"), "terzo\n").unwrap();
         g(&["commit", "-qam", "terzo"]);
-        let _ = t("git_merge", &[("dir", pd), ("name", "main"), ("author", "T"), ("email", "t@e.com"), ("confirm", "1")]);
+        let _ = t(
+            "git_merge",
+            &[
+                ("dir", pd),
+                ("name", "main"),
+                ("author", "T"),
+                ("email", "t@e.com"),
+                ("confirm", "1"),
+            ],
+        );
         assert!(t("git_merge_abort", &[("dir", pd)]).is_err());
         t("git_merge_abort", &[("dir", pd), ("confirm", "1")]).unwrap();
         assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "terzo\n");
@@ -854,26 +1312,71 @@ mod tests {
         fs::write(proj.join("nuovo.txt"), "nuovo").unwrap();
         let ch = call("snap_compare", &[("dir", pd), ("id", "s1")]).unwrap();
         assert_eq!(ch.as_array().unwrap().len(), 2);
-        assert_eq!(s(&call("snap_file", &[("dir", pd), ("id", "s1"), ("rel", "a.txt")]).unwrap(), "text"), "versione 1");
+        assert_eq!(
+            s(
+                &call("snap_file", &[("dir", pd), ("id", "s1"), ("rel", "a.txt")]).unwrap(),
+                "text"
+            ),
+            "versione 1"
+        );
         let e = call("snap_restore", &[("dir", pd), ("id", "s1")]).unwrap_err();
         assert!(e.contains("conferma"));
-        assert_eq!(fs::read_to_string(proj.join("a.txt")).unwrap(), "versione 2 IMPORTANTE", "senza conferma non si tocca nulla");
-        let r = handle("snap_restore", &params(&[("dir", pd), ("id", "s1"), ("confirm", "1"), ("extra", "1")])).unwrap().unwrap();
+        assert_eq!(
+            fs::read_to_string(proj.join("a.txt")).unwrap(),
+            "versione 2 IMPORTANTE",
+            "senza conferma non si tocca nulla"
+        );
+        let r = handle(
+            "snap_restore",
+            &params(&[("dir", pd), ("id", "s1"), ("confirm", "1"), ("extra", "1")]),
+        )
+        .unwrap()
+        .unwrap();
         assert!(r.text.contains("prima-del-ripristino-"));
-        assert_eq!(fs::read_to_string(proj.join("a.txt")).unwrap(), "versione 1");
+        assert_eq!(
+            fs::read_to_string(proj.join("a.txt")).unwrap(),
+            "versione 1"
+        );
         assert!(!proj.join("nuovo.txt").exists());
         // lo stato precedente al ripristino è recuperabile
         let list = call("snap_list", &[("dir", pd)]).unwrap();
-        let safety = list.as_array().unwrap().iter().map(|x| s(x, "id")).find(|i| i.starts_with("prima-del-ripristino-")).unwrap();
-        handle("snap_restore", &params(&[("dir", pd), ("id", &safety), ("confirm", "1"), ("extra", "1")])).unwrap().unwrap();
-        assert_eq!(fs::read_to_string(proj.join("a.txt")).unwrap(), "versione 2 IMPORTANTE");
+        let safety = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| s(x, "id"))
+            .find(|i| i.starts_with("prima-del-ripristino-"))
+            .unwrap();
+        handle(
+            "snap_restore",
+            &params(&[
+                ("dir", pd),
+                ("id", &safety),
+                ("confirm", "1"),
+                ("extra", "1"),
+            ]),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(proj.join("a.txt")).unwrap(),
+            "versione 2 IMPORTANTE"
+        );
         assert_eq!(fs::read_to_string(proj.join("nuovo.txt")).unwrap(), "nuovo");
         // uno snapshot danneggiato non si usa e non cambia nulla
         let bad = store_of(pd).join("s1/files/a.txt");
         fs::write(&bad, "manomesso").unwrap();
-        let e = handle("snap_restore", &params(&[("dir", pd), ("id", "s1"), ("confirm", "1")])).unwrap().unwrap_err();
+        let e = handle(
+            "snap_restore",
+            &params(&[("dir", pd), ("id", "s1"), ("confirm", "1")]),
+        )
+        .unwrap()
+        .unwrap_err();
         assert!(e.contains("danneggiato"), "{e}");
-        assert_eq!(fs::read_to_string(proj.join("a.txt")).unwrap(), "versione 2 IMPORTANTE");
+        assert_eq!(
+            fs::read_to_string(proj.join("a.txt")).unwrap(),
+            "versione 2 IMPORTANTE"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -889,42 +1392,163 @@ mod tests {
         let st = call("git_state", &[("dir", pds)]).unwrap();
         assert_eq!(st.get("repo").and_then(|v| v.as_bool()), Some(false));
         assert!(call("git_init", &[("dir", pds)]).is_err(), "serve conferma");
-        handle("git_init", &params(&[("dir", pds), ("confirm", "1")])).unwrap().unwrap();
+        handle("git_init", &params(&[("dir", pds), ("confirm", "1")]))
+            .unwrap()
+            .unwrap();
         fs::write(pd.join("a.txt"), "uno\n").unwrap();
         let st = call("git_state", &[("dir", pds)]).unwrap();
-        assert_eq!(st.get("entries").and_then(|e| e.idx(0)).map(|e| s(e, "path")), Some("a.txt".to_string()));
-        assert!(call("git_commit", &[("dir", pds), ("message", "m"), ("name", "T"), ("email", "t@e.com")]).unwrap_err().contains("stage"));
+        assert_eq!(
+            st.get("entries")
+                .and_then(|e| e.idx(0))
+                .map(|e| s(e, "path")),
+            Some("a.txt".to_string())
+        );
+        assert!(call(
+            "git_commit",
+            &[
+                ("dir", pds),
+                ("message", "m"),
+                ("name", "T"),
+                ("email", "t@e.com")
+            ]
+        )
+        .unwrap_err()
+        .contains("stage"));
         call("git_stage", &[("dir", pds), ("paths", "a.txt")]).unwrap();
-        assert_eq!(s(call("git_state", &[("dir", pds)]).unwrap().get("entries").unwrap().idx(0).unwrap(), "i"), "A");
+        assert_eq!(
+            s(
+                call("git_state", &[("dir", pds)])
+                    .unwrap()
+                    .get("entries")
+                    .unwrap()
+                    .idx(0)
+                    .unwrap(),
+                "i"
+            ),
+            "A"
+        );
         call("git_unstage", &[("dir", pds), ("paths", "a.txt")]).unwrap();
-        assert_eq!(s(call("git_state", &[("dir", pds)]).unwrap().get("entries").unwrap().idx(0).unwrap(), "i"), "?");
+        assert_eq!(
+            s(
+                call("git_state", &[("dir", pds)])
+                    .unwrap()
+                    .get("entries")
+                    .unwrap()
+                    .idx(0)
+                    .unwrap(),
+                "i"
+            ),
+            "?"
+        );
         call("git_stage", &[("dir", pds), ("paths", "a.txt")]).unwrap();
-        let r = handle("git_commit", &params(&[("dir", pds), ("message", "primo"), ("name", "T"), ("email", "t@e.com")])).unwrap().unwrap();
+        let r = handle(
+            "git_commit",
+            &params(&[
+                ("dir", pds),
+                ("message", "primo"),
+                ("name", "T"),
+                ("email", "t@e.com"),
+            ]),
+        )
+        .unwrap()
+        .unwrap();
         assert!(r.text.contains("primo"));
         fs::write(pd.join("a.txt"), "due\n").unwrap();
-        let df = handle("git_diff", &params(&[("dir", pds), ("path", "a.txt")])).unwrap().unwrap();
+        let df = handle("git_diff", &params(&[("dir", pds), ("path", "a.txt")]))
+            .unwrap()
+            .unwrap();
         assert!(df.text.contains("+due"));
-        let fl = call("git_filelog", &[("path", pd.join("a.txt").to_str().unwrap())]).unwrap();
+        let fl = call(
+            "git_filelog",
+            &[("path", pd.join("a.txt").to_str().unwrap())],
+        )
+        .unwrap();
         assert_eq!(fl.as_array().unwrap().len(), 1);
         let hash = s(fl.idx(0).unwrap(), "hash");
-        assert_eq!(s(&call("git_show", &[("path", pd.join("a.txt").to_str().unwrap()), ("hash", &hash)]).unwrap(), "text"), "uno\n");
-        handle("git_branch_new", &params(&[("dir", pds), ("name", "prova")])).unwrap().unwrap();
-        handle("git_checkout", &params(&[("dir", pds), ("name", "prova")])).unwrap().unwrap();
-        assert_eq!(s(&call("git_state", &[("dir", pds)]).unwrap(), "branch"), "prova");
+        assert_eq!(
+            s(
+                &call(
+                    "git_show",
+                    &[
+                        ("path", pd.join("a.txt").to_str().unwrap()),
+                        ("hash", &hash)
+                    ]
+                )
+                .unwrap(),
+                "text"
+            ),
+            "uno\n"
+        );
+        handle(
+            "git_branch_new",
+            &params(&[("dir", pds), ("name", "prova")]),
+        )
+        .unwrap()
+        .unwrap();
+        handle("git_checkout", &params(&[("dir", pds), ("name", "prova")]))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            s(&call("git_state", &[("dir", pds)]).unwrap(), "branch"),
+            "prova"
+        );
         assert!(call("git_branch_new", &[("dir", pds), ("name", "--evil")]).is_err());
         // un conflitto vero viene segnalato come tale
         fs::write(pd.join("a.txt"), "ramo prova\n").unwrap();
         call("git_stage", &[("dir", pds), ("paths", "a.txt")]).unwrap();
-        handle("git_commit", &params(&[("dir", pds), ("message", "su prova"), ("name", "T"), ("email", "t@e.com")])).unwrap().unwrap();
-        handle("git_checkout", &params(&[("dir", pds), ("name", "main")])).unwrap().unwrap();
+        handle(
+            "git_commit",
+            &params(&[
+                ("dir", pds),
+                ("message", "su prova"),
+                ("name", "T"),
+                ("email", "t@e.com"),
+            ]),
+        )
+        .unwrap()
+        .unwrap();
+        handle("git_checkout", &params(&[("dir", pds), ("name", "main")]))
+            .unwrap()
+            .unwrap();
         fs::write(pd.join("a.txt"), "ramo main\n").unwrap();
         call("git_stage", &[("dir", pds), ("paths", "a.txt")]).unwrap();
-        handle("git_commit", &params(&[("dir", pds), ("message", "su main"), ("name", "T"), ("email", "t@e.com")])).unwrap().unwrap();
-        let _ = lonecode_run::run("git", &["-c", "user.name=T", "-c", "user.email=t@e.com", "merge", "prova"], &lonecode_run::RunConfig { cwd: Some(pd.clone()), env: crate::runner::host_env(), ..Default::default() });
+        handle(
+            "git_commit",
+            &params(&[
+                ("dir", pds),
+                ("message", "su main"),
+                ("name", "T"),
+                ("email", "t@e.com"),
+            ]),
+        )
+        .unwrap()
+        .unwrap();
+        let _ = lonecode_run::run(
+            "git",
+            &[
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@e.com",
+                "merge",
+                "prova",
+            ],
+            &lonecode_run::RunConfig {
+                cwd: Some(pd.clone()),
+                env: crate::runner::host_env(),
+                ..Default::default()
+            },
+        );
         let st = call("git_state", &[("dir", pds)]).unwrap();
         let e0 = st.get("entries").unwrap().idx(0).unwrap();
-        assert_eq!(e0.get("conflict").and_then(|v| v.as_bool()), Some(true), "{st:?}");
-        assert!(fs::read_to_string(pd.join("a.txt")).unwrap().contains("<<<<<<<"));
+        assert_eq!(
+            e0.get("conflict").and_then(|v| v.as_bool()),
+            Some(true),
+            "{st:?}"
+        );
+        assert!(fs::read_to_string(pd.join("a.txt"))
+            .unwrap()
+            .contains("<<<<<<<"));
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -942,9 +1566,17 @@ mod tests {
         let none = call("search2", &[("dir", d.to_str().unwrap()), ("q", "zzzz")]).unwrap();
         assert_eq!(none.get("total").and_then(|v| v.as_f64()), Some(0.0));
         assert!(call("search2", &[("dir", "/non/esiste"), ("q", "x")]).is_err());
-        let df = handle("diff_text", &params(&[("a", "a\nb\n"), ("b", "a\nc\n")])).unwrap().unwrap();
-        assert!(df.text.contains("- b") && df.text.contains("+ c"), "{}", df.text);
-        let same = handle("diff_text", &params(&[("a", "x"), ("b", "x")])).unwrap().unwrap();
+        let df = handle("diff_text", &params(&[("a", "a\nb\n"), ("b", "a\nc\n")]))
+            .unwrap()
+            .unwrap();
+        assert!(
+            df.text.contains("- b") && df.text.contains("+ c"),
+            "{}",
+            df.text
+        );
+        let same = handle("diff_text", &params(&[("a", "x"), ("b", "x")]))
+            .unwrap()
+            .unwrap();
         assert!(same.text.contains("identiche"));
         let _ = fs::remove_dir_all(&d);
     }
@@ -955,7 +1587,11 @@ mod tests {
         let e = d.join("cfg/extensions");
         fs::create_dir_all(e.join("buona")).unwrap();
         fs::create_dir_all(e.join("rotta")).unwrap();
-        fs::write(e.join("buona/manifest.toml"), "id = \"buona\"\nname = \"Buona\"\nversion = \"1.0.0\"\npermissions = []\n").unwrap();
+        fs::write(
+            e.join("buona/manifest.toml"),
+            "id = \"buona\"\nname = \"Buona\"\nversion = \"1.0.0\"\npermissions = []\n",
+        )
+        .unwrap();
         fs::write(e.join("rotta/manifest.toml"), "boh").unwrap();
         let l = call("ext_list", &[]).unwrap();
         let items = l.get("items").and_then(|i| i.as_array()).unwrap();
@@ -973,14 +1609,19 @@ mod tests {
 }
 
 /// File o cartelle passati a LoneCode all'avvio («Apri con», doppio clic, trascinamento sull'exe).
-static STARTUP: std::sync::Mutex<(Vec<String>, Vec<String>)> = std::sync::Mutex::new((Vec::new(), Vec::new()));
+static STARTUP: std::sync::Mutex<(Vec<String>, Vec<String>)> =
+    std::sync::Mutex::new((Vec::new(), Vec::new()));
 
 /// Chiamata da `main` con gli argomenti del programma (senza il nome dell'exe). Si tengono solo
 /// percorsi che esistono davvero; le opzioni (che iniziano con «-») si ignorano. Quelli scartati
 /// si ricordano, per dire all'utente perché non si è aperto niente.
 pub fn set_startup(args: Vec<String>) {
     let (mut ok, mut bad) = (Vec::new(), Vec::new());
-    for a in args.into_iter().filter(|a| !a.starts_with('-') && !a.trim().is_empty()).take(20) {
+    for a in args
+        .into_iter()
+        .filter(|a| !a.starts_with('-') && !a.trim().is_empty())
+        .take(20)
+    {
         match fs::canonicalize(a.trim().trim_matches('"')) {
             Ok(p) => ok.push(p.to_string_lossy().trim_start_matches(r"\\?\").to_string()),
             Err(e) => bad.push(format!("{a}: {}", fileio::io_msg(&e))),
@@ -992,7 +1633,20 @@ pub fn set_startup(args: Vec<String>) {
 /// Si consegnano una volta sola: aggiornare la pagina non riapre di nuovo gli stessi file.
 fn take_startup() -> String {
     let (v, bad) = std::mem::take(&mut *STARTUP.lock().unwrap());
-    let items: Vec<String> = v.iter().map(|p| format!(r#"{{"path":{},"dir":{}}}"#, json_str(p), Path::new(p).is_dir())).collect();
+    let items: Vec<String> = v
+        .iter()
+        .map(|p| {
+            format!(
+                r#"{{"path":{},"dir":{}}}"#,
+                json_str(p),
+                Path::new(p).is_dir()
+            )
+        })
+        .collect();
     let bads: Vec<String> = bad.iter().map(|b| json_str(b)).collect();
-    format!(r#"{{"files":[{}],"rejected":[{}]}}"#, items.join(","), bads.join(","))
+    format!(
+        r#"{{"files":[{}],"rejected":[{}]}}"#,
+        items.join(","),
+        bads.join(",")
+    )
 }

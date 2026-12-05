@@ -35,7 +35,12 @@ fn app_browser() -> Option<std::path::PathBuf> {
         }
     } else if let Some(path) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path) {
-            for n in ["google-chrome", "chromium", "chromium-browser", "microsoft-edge"] {
+            for n in [
+                "google-chrome",
+                "chromium",
+                "chromium-browser",
+                "microsoft-edge",
+            ] {
                 cands.push(dir.join(n));
             }
         }
@@ -44,10 +49,15 @@ fn app_browser() -> Option<std::path::PathBuf> {
 }
 
 fn open_app_window(url: &str) -> bool {
-    let Some(exe) = app_browser() else { return false };
+    let Some(exe) = app_browser() else {
+        return false;
+    };
     let profile = std::env::temp_dir().join("lonecode-finestra");
     let mut cmd = Command::new(exe);
-    cmd.args(app_args(url, &profile.to_string_lossy())).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.args(app_args(url, &profile.to_string_lossy()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     cmd.spawn().is_ok()
 }
 
@@ -84,11 +94,19 @@ fn main() {
     // Copia dell'indirizzo, nel caso il browser non si apra da solo.
     let _ = std::fs::write(std::env::temp_dir().join("lonecode-url.txt"), &url);
 
-    if std::env::var("LONECODE_NO_BROWSER").map(|v| v != "1").unwrap_or(true) {
+    if std::env::var("LONECODE_NO_BROWSER")
+        .map(|v| v != "1")
+        .unwrap_or(true)
+    {
         open_browser(&url);
     }
     // Il browser rallenta i timer delle schede in background: margine ampio.
-    server::serve(listener, app, Duration::from_secs(120), Duration::from_secs(180));
+    server::serve(
+        listener,
+        app,
+        Duration::from_secs(120),
+        Duration::from_secs(180),
+    );
 }
 
 #[cfg(test)]

@@ -48,13 +48,25 @@ pub fn find_all(text: &str, query: &str, opts: Options) -> Vec<Match> {
     let mut i = 0;
     let mut skip_until = 0; // evita occorrenze sovrapposte
     while i < chars.len() {
-        if i >= skip_until && i + q.len() <= chars.len() && (0..q.len()).all(|k| eq(chars[i + k].1, q[k])) {
+        if i >= skip_until
+            && i + q.len() <= chars.len()
+            && (0..q.len()).all(|k| eq(chars[i + k].1, q[k]))
+        {
             let before_ok = i == 0 || !is_word(chars[i - 1].1);
             let after_ok = i + q.len() == chars.len() || !is_word(chars[i + q.len()].1);
             if !opts.whole_word || (before_ok && after_ok) {
                 let start = chars[i].0;
-                let end = if i + q.len() < chars.len() { chars[i + q.len()].0 } else { text.len() };
-                out.push(Match { start, end, line, column: col });
+                let end = if i + q.len() < chars.len() {
+                    chars[i + q.len()].0
+                } else {
+                    text.len()
+                };
+                out.push(Match {
+                    start,
+                    end,
+                    line,
+                    column: col,
+                });
                 skip_until = i + q.len();
             }
         }
@@ -115,7 +127,10 @@ pub fn search_dir(root: &Path, query: &str, opts: Options) -> std::io::Result<Ve
                     stack.push(path);
                 }
             } else if ft.is_file() {
-                if e.metadata().map(|m| m.len() > MAX_FILE_BYTES).unwrap_or(true) {
+                if e.metadata()
+                    .map(|m| m.len() > MAX_FILE_BYTES)
+                    .unwrap_or(true)
+                {
                     continue;
                 }
                 if let Ok(text) = fs::read_to_string(&path) {
@@ -135,8 +150,14 @@ pub fn search_dir(root: &Path, query: &str, opts: Options) -> std::io::Result<Ve
 mod tests {
     use super::*;
 
-    const CS: Options = Options { case_sensitive: true, whole_word: false };
-    const WW: Options = Options { case_sensitive: true, whole_word: true };
+    const CS: Options = Options {
+        case_sensitive: true,
+        whole_word: false,
+    };
+    const WW: Options = Options {
+        case_sensitive: true,
+        whole_word: true,
+    };
 
     #[test]
     fn finds_with_line_and_column() {
@@ -148,7 +169,10 @@ mod tests {
 
     #[test]
     fn case_insensitive() {
-        let o = Options { case_sensitive: false, whole_word: false };
+        let o = Options {
+            case_sensitive: false,
+            whole_word: false,
+        };
         assert_eq!(find_all("Rust RUST rust", "rust", o).len(), 3);
         assert_eq!(find_all("Rust RUST rust", "rust", CS).len(), 1);
     }

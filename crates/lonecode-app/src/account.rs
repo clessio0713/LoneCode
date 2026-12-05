@@ -33,27 +33,46 @@ pub struct Account {
 
 /// Ultimo componente del percorso, come testo (funziona anche con spazi e caratteri speciali).
 pub fn folder_name(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// Toglie caratteri di controllo e spazi ai bordi (un nome non deve mai poter rompere il JSON o l'interfaccia).
 pub fn clean_name(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string()
+    s.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 /// Costruisce l'account dai dati grezzi (usata da tutte le piattaforme e dai test).
 pub fn from_parts(login: &str, display: &str, home: PathBuf, source: &'static str) -> Account {
     let login = clean_name(login);
     let display = clean_name(display);
-    let display = if display.is_empty() { login.clone() } else { display };
+    let display = if display.is_empty() {
+        login.clone()
+    } else {
+        display
+    };
     let home_folder = folder_name(&home);
-    Account { login, display, home, home_folder, source }
+    Account {
+        login,
+        display,
+        home,
+        home_folder,
+        source,
+    }
 }
 
 /// Dalle variabili d'ambiente date (`get`), senza toccare quelle reali: così si prova con account finti.
 pub fn from_env(get: &dyn Fn(&str) -> Option<String>) -> Account {
     let nonempty = |k: &str| get(k).filter(|v| !v.trim().is_empty());
-    let login = nonempty("USERNAME").or_else(|| nonempty("USER")).or_else(|| nonempty("LOGNAME")).unwrap_or_default();
+    let login = nonempty("USERNAME")
+        .or_else(|| nonempty("USER"))
+        .or_else(|| nonempty("LOGNAME"))
+        .unwrap_or_default();
     let home = nonempty("USERPROFILE")
         .or_else(|| nonempty("HOME"))
         .or_else(|| match (nonempty("HOMEDRIVE"), nonempty("HOMEPATH")) {
@@ -62,7 +81,11 @@ pub fn from_env(get: &dyn Fn(&str) -> Option<String>) -> Account {
         })
         .map(PathBuf::from)
         .unwrap_or_default();
-    let source = if login.is_empty() && home.as_os_str().is_empty() { "sconosciuto" } else { "ambiente" };
+    let source = if login.is_empty() && home.as_os_str().is_empty() {
+        "sconosciuto"
+    } else {
+        "ambiente"
+    };
     from_parts(&login, "", home, source)
 }
 
@@ -70,7 +93,9 @@ pub fn from_env(get: &dyn Fn(&str) -> Option<String>) -> Account {
 pub fn passwd_display(passwd: &str, login: &str) -> Option<String> {
     passwd.lines().find_map(|l| {
         let f: Vec<&str> = l.split(':').collect();
-        (f.len() >= 5 && f[0] == login).then(|| f[4].split(',').next().unwrap_or("").to_string()).filter(|s| !s.trim().is_empty())
+        (f.len() >= 5 && f[0] == login)
+            .then(|| f[4].split(',').next().unwrap_or("").to_string())
+            .filter(|s| !s.trim().is_empty())
     })
 }
 
@@ -119,7 +144,12 @@ mod win {
     #[repr(C)]
     struct Guid(u32, u16, u16, [u8; 8]);
     // FOLDERID_Profile {5E6C858F-0E22-4760-9AFE-EA3317B67173}
-    const FOLDERID_PROFILE: Guid = Guid(0x5E6C858F, 0x0E22, 0x4760, [0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73]);
+    const FOLDERID_PROFILE: Guid = Guid(
+        0x5E6C858F,
+        0x0E22,
+        0x4760,
+        [0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73],
+    );
     const NAME_DISPLAY: i32 = 3;
 
     #[link(name = "advapi32")]
@@ -132,7 +162,12 @@ mod win {
     }
     #[link(name = "shell32")]
     extern "system" {
-        fn SHGetKnownFolderPath(id: *const Guid, flags: u32, token: *mut c_void, out: *mut *mut u16) -> i32;
+        fn SHGetKnownFolderPath(
+            id: *const Guid,
+            flags: u32,
+            token: *mut c_void,
+            out: *mut *mut u16,
+        ) -> i32;
     }
     #[link(name = "ole32")]
     extern "system" {
@@ -182,7 +217,12 @@ mod win {
             let e = from_env(&|k| std::env::var(k).ok());
             Some(e.home).filter(|p| p.is_dir())
         })?;
-        Some(from_parts(&login, &display().unwrap_or_default(), home, "api-windows"))
+        Some(from_parts(
+            &login,
+            &display().unwrap_or_default(),
+            home,
+            "api-windows",
+        ))
     }
 }
 
@@ -192,19 +232,37 @@ mod tests {
     use std::collections::HashMap;
 
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
-        let m: HashMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let m: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         move |k| m.get(k).cloned()
     }
 
     #[test]
     fn display_name_and_folder_name_are_kept_apart() {
-        let a = from_parts("mrossi", "Mario Rossi", PathBuf::from("C:/Users/mrossi.DESKTOP-1"), "api-windows");
-        assert_eq!((a.login.as_str(), a.display.as_str(), a.home_folder.as_str()), ("mrossi", "Mario Rossi", "mrossi.DESKTOP-1"));
+        let a = from_parts(
+            "mrossi",
+            "Mario Rossi",
+            PathBuf::from("C:/Users/mrossi.DESKTOP-1"),
+            "api-windows",
+        );
+        assert_eq!(
+            (a.login.as_str(), a.display.as_str(), a.home_folder.as_str()),
+            ("mrossi", "Mario Rossi", "mrossi.DESKTOP-1")
+        );
     }
 
     #[test]
     fn works_with_different_accounts_spaces_and_special_characters() {
-        for (u, folder) in [("Clessio", "Clessio"), ("Anna Maria", "Anna Maria"), ("José Núñez", "José Núñez"), ("o'brien-à", "o'brien-à"), ("通用", "通用"), ("a&b (x)", "a&b (x)")] {
+        for (u, folder) in [
+            ("Clessio", "Clessio"),
+            ("Anna Maria", "Anna Maria"),
+            ("José Núñez", "José Núñez"),
+            ("o'brien-à", "o'brien-à"),
+            ("通用", "通用"),
+            ("a&b (x)", "a&b (x)"),
+        ] {
             let home = format!("/users/{folder}");
             let a = from_env(&env(&[("USERNAME", u), ("USERPROFILE", &home)]));
             assert_eq!(a.login, u);
@@ -217,8 +275,16 @@ mod tests {
     #[test]
     fn env_fallbacks_and_empty_values() {
         let a = from_env(&env(&[("USER", "luca"), ("HOME", "/home/luca")]));
-        assert_eq!((a.login.as_str(), a.home_folder.as_str(), a.source), ("luca", "luca", "ambiente"));
-        let a = from_env(&env(&[("USERNAME", "  "), ("LOGNAME", "gina"), ("HOMEDRIVE", "D:"), ("HOMEPATH", "\\Users\\gina")]));
+        assert_eq!(
+            (a.login.as_str(), a.home_folder.as_str(), a.source),
+            ("luca", "luca", "ambiente")
+        );
+        let a = from_env(&env(&[
+            ("USERNAME", "  "),
+            ("LOGNAME", "gina"),
+            ("HOMEDRIVE", "D:"),
+            ("HOMEPATH", "\\Users\\gina"),
+        ]));
         assert_eq!(a.login, "gina");
         assert!(a.home.to_string_lossy().starts_with("D:"));
         assert_eq!(from_env(&env(&[])).source, "sconosciuto");
@@ -229,7 +295,12 @@ mod tests {
         let pw = "root:x:0:0:root:/root:/bin/bash\nmario:x:1000:1000:Mario Rossi,,,:/home/mario:/bin/sh\n";
         assert_eq!(passwd_display(pw, "mario").as_deref(), Some("Mario Rossi"));
         assert_eq!(passwd_display(pw, "nessuno"), None);
-        let a = from_parts("ev\"il\n", "Nome \"strano\"\t", PathBuf::from("C:\\Users\\x y"), "ambiente");
+        let a = from_parts(
+            "ev\"il\n",
+            "Nome \"strano\"\t",
+            PathBuf::from("C:\\Users\\x y"),
+            "ambiente",
+        );
         let j = to_json(&a);
         assert!(!j.contains('\n') && j.contains("x y"));
         assert_eq!(a.login, "ev\"il");

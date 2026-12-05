@@ -31,7 +31,10 @@ impl TextBuffer {
     }
 
     pub fn from_text(text: &str) -> Self {
-        Self { text: text.to_string(), ..Self::default() }
+        Self {
+            text: text.to_string(),
+            ..Self::default()
+        }
     }
 
     pub fn as_str(&self) -> &str {
@@ -50,9 +53,17 @@ impl TextBuffer {
     fn byte_index(&self, char_idx: usize) -> Result<usize, TextError> {
         let len = self.len_chars();
         if char_idx > len {
-            return Err(TextError::OutOfRange { index: char_idx, len });
+            return Err(TextError::OutOfRange {
+                index: char_idx,
+                len,
+            });
         }
-        Ok(self.text.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(self.text.len()))
+        Ok(self
+            .text
+            .char_indices()
+            .nth(char_idx)
+            .map(|(b, _)| b)
+            .unwrap_or(self.text.len()))
     }
 
     fn apply(&mut self, e: &Edit) -> Result<(), TextError> {
@@ -72,8 +83,14 @@ impl TextBuffer {
 
     fn inverse(e: &Edit) -> Edit {
         match e {
-            Edit::Insert { at, text } => Edit::Delete { at: *at, text: text.clone() },
-            Edit::Delete { at, text } => Edit::Insert { at: *at, text: text.clone() },
+            Edit::Insert { at, text } => Edit::Delete {
+                at: *at,
+                text: text.clone(),
+            },
+            Edit::Delete { at, text } => Edit::Insert {
+                at: *at,
+                text: text.clone(),
+            },
         }
     }
 
@@ -81,7 +98,10 @@ impl TextBuffer {
         if text.is_empty() {
             return Ok(());
         }
-        let e = Edit::Insert { at, text: text.to_string() };
+        let e = Edit::Insert {
+            at,
+            text: text.to_string(),
+        };
         self.apply(&e)?;
         self.undo.push(vec![e]);
         self.redo.clear();
@@ -119,7 +139,10 @@ impl TextBuffer {
         let shift = text.chars().count();
         let mut group = Group::new();
         for (i, &c) in sorted.iter().enumerate() {
-            let e = Edit::Insert { at: c + i * shift, text: text.to_string() };
+            let e = Edit::Insert {
+                at: c + i * shift,
+                text: text.to_string(),
+            };
             self.apply(&e)?;
             group.push(e);
         }
@@ -129,11 +152,14 @@ impl TextBuffer {
     }
 
     pub fn undo(&mut self) -> bool {
-        let Some(group) = self.undo.pop() else { return false };
+        let Some(group) = self.undo.pop() else {
+            return false;
+        };
         let mut inv: Group = Vec::with_capacity(group.len());
         for e in group.iter().rev() {
             let i = Self::inverse(e);
-            self.apply(&i).expect("l'inverso di una modifica applicata è valido");
+            self.apply(&i)
+                .expect("l'inverso di una modifica applicata è valido");
             inv.push(i);
         }
         // Per il redo servono le modifiche originali nell'ordine originale.
@@ -142,7 +168,9 @@ impl TextBuffer {
     }
 
     pub fn redo(&mut self) -> bool {
-        let Some(group) = self.redo.pop() else { return false };
+        let Some(group) = self.redo.pop() else {
+            return false;
+        };
         for e in &group {
             self.apply(e).expect("la modifica da rifare è valida");
         }

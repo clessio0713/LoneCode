@@ -42,7 +42,10 @@ pub const CATALOG: [Entry; 22] = [
 
 /// Linguaggi del catalogo non presenti tra quelli rilevati.
 pub fn missing(installed: &[&str]) -> Vec<&'static Entry> {
-    CATALOG.iter().filter(|e| !installed.contains(&e.language)).collect()
+    CATALOG
+        .iter()
+        .filter(|e| !installed.contains(&e.language))
+        .collect()
 }
 
 /// Tabella di stato dei linguaggi e numero di quelli mancanti.
@@ -59,21 +62,35 @@ pub fn status_text(found: &[(&str, PathBuf)]) -> (String, usize) {
                         "[--] {:<7} manca: winget install -e --id {id}   (oppure {})\n",
                         e.language, e.manual
                     )),
-                    None => out.push_str(&format!("[--] {:<7} manca: scaricalo da {}\n", e.language, e.manual)),
+                    None => out.push_str(&format!(
+                        "[--] {:<7} manca: scaricalo da {}\n",
+                        e.language, e.manual
+                    )),
                 }
             }
         }
     }
-    out.push_str(&format!("{} su {} linguaggi presenti\n", CATALOG.len() - missing, CATALOG.len()));
+    out.push_str(&format!(
+        "{} su {} linguaggi presenti\n",
+        CATALOG.len() - missing,
+        CATALOG.len()
+    ));
     (out, missing)
 }
 
 /// Argomenti fissi per winget: l'unico valore variabile è un ID del catalogo.
 pub fn winget_args(id: &str) -> Vec<String> {
-    ["install", "-e", "--id", id, "--accept-package-agreements", "--accept-source-agreements"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
+    [
+        "install",
+        "-e",
+        "--id",
+        id,
+        "--accept-package-agreements",
+        "--accept-source-agreements",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
 }
 
 /// Piano mostrato all'utente: ogni installazione è un'operazione importante
@@ -112,7 +129,9 @@ mod tests {
     fn missing_excludes_installed() {
         let m = missing(&["Rust", "Python"]);
         assert_eq!(m.len(), CATALOG.len() - 2);
-        assert!(m.iter().all(|e| e.language != "Rust" && e.language != "Python"));
+        assert!(m
+            .iter()
+            .all(|e| e.language != "Rust" && e.language != "Python"));
         assert_eq!(missing(&[]).len(), CATALOG.len());
     }
 
@@ -120,7 +139,11 @@ mod tests {
     fn catalog_ids_are_plain_package_ids() {
         for e in &CATALOG {
             if let Some(id) = e.winget {
-                assert!(id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'), "{id}");
+                assert!(
+                    id.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'),
+                    "{id}"
+                );
                 assert!(id.contains('.'));
             }
             assert!(e.manual.starts_with("https://"));
@@ -139,9 +162,15 @@ mod tests {
     fn plan_is_important_and_skips_manual_only_entries() {
         let all = missing(&[]);
         let plan = build_plan(&all);
-        assert_eq!(plan.steps.len(), CATALOG.iter().filter(|e| e.winget.is_some()).count());
+        assert_eq!(
+            plan.steps.len(),
+            CATALOG.iter().filter(|e| e.winget.is_some()).count()
+        );
         assert!(plan.needs_confirmation());
-        assert!(plan.steps.iter().all(|s| s.requires.contains(&Permission::Network)));
+        assert!(plan
+            .steps
+            .iter()
+            .all(|s| s.requires.contains(&Permission::Network)));
         assert!(plan.render().contains("Python.Python.3.12"));
     }
 }

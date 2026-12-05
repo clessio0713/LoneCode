@@ -180,11 +180,11 @@ function buildTabs() {
   TOOLS.forEach((t) => bar.appendChild(el("div", {className: "tt" + (t === tool ? " on" : ""), textContent: t.label, onclick: () => { tool = t; buildTabs(); buildForm(); }})));
 }
 function buildForm() {
-  const f = $("tform"); f.textContent = "";
+  const f = $("tform"); f.textContent = ""; $("out").classList.remove("secout");
   ({scan: formScan, search: formSearch, diff: formDiff, git: formGit, snap: formSnap, cat: formCat}[tool.id])(f);
 }
 function showOut(text, isErr) {
-  const o = $("out"); o.textContent = "";
+  const o = $("out"); o.textContent = ""; o.classList.remove("secout");
   text.split("\n").forEach((line, n, all) => {
     const s = document.createElement("span"), m = /^(.*):(\d+):(\d+)$/.exec(line);
     if (isErr) s.className = "err"; else if (m) { s.className = "hit"; s.onclick = () => openFile(m[1], parseInt(m[2], 10)); }
@@ -197,14 +197,6 @@ const txt = (ph, v) => el("input", {type: "text", spellcheck: false, placeholder
 const fileDefault = () => (curTab() ? curTab().path : "");
 function needCwd() { if (!cwd) { showOut("Imposta prima una cartella di lavoro (campo in alto a sinistra, poi «Vai»).", true); return false; } return true; }
 
-function formScan(f) {
-  f.appendChild(labelOf("Cartella da controllare", txt("(cartella aperta)", cwd)));
-  const dir = f.querySelector("input");
-  f.appendChild(el("button", {className: "btn primary", textContent: "Cerca credenziali esposte", onclick: async () => {
-    showOut("...", false); const r = await api("scan", {dir: dir.value.trim() || cwd}); doneMsg(r); showOut(r.ok ? r.text : r.error, !r.ok);
-  }}));
-  f.appendChild(el("div", {className: "note", textContent: "Controlla se nei file ci sono chiavi, password o token scritti in chiaro. Non invia nulla in rete e non modifica i file."}));
-}
 function formSearch(f) {
   const q = txt("Testo da cercare"), d = txt("(cartella aperta)", cwd);
   const [ci, ciL] = chk("Ignora maiuscole"), [ww, wwL] = chk("Solo parola intera");

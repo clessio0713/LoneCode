@@ -120,7 +120,12 @@ fn push(shared: &Mutex<Shared>, err: bool, text: String) {
     }
 }
 
-fn reader<R: Read + Send + 'static>(mut r: R, err: bool, shared: Arc<Mutex<Shared>>, left: Arc<AtomicUsize>) {
+fn reader<R: Read + Send + 'static>(
+    mut r: R,
+    err: bool,
+    shared: Arc<Mutex<Shared>>,
+    left: Arc<AtomicUsize>,
+) {
     thread::spawn(move || {
         let mut pending: Vec<u8> = Vec::new();
         let mut buf = [0u8; 4096];
@@ -143,7 +148,10 @@ fn reader<R: Read + Send + 'static>(mut r: R, err: bool, shared: Arc<Mutex<Share
 impl Session {
     pub fn spawn(program: &str, args: &[&str], cfg: &SessionConfig) -> Result<Session, RunError> {
         let mut cmd = Command::new(program);
-        cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         if cfg.clear_env {
             cmd.env_clear();
             if let Some(p) = std::env::var_os("PATH") {
@@ -171,7 +179,12 @@ impl Session {
         let stdin = child.stdin.take();
         let out = child.stdout.take().expect("stdout piped");
         let err = child.stderr.take().expect("stderr piped");
-        let shared = Arc::new(Mutex::new(Shared { chunks: VecDeque::new(), base: 0, kept: 0, truncated: false }));
+        let shared = Arc::new(Mutex::new(Shared {
+            chunks: VecDeque::new(),
+            base: 0,
+            kept: 0,
+            truncated: false,
+        }));
         let left = Arc::new(AtomicUsize::new(2));
         reader(out, false, Arc::clone(&shared), Arc::clone(&left));
         reader(err, true, Arc::clone(&shared), Arc::clone(&left));
@@ -182,7 +195,11 @@ impl Session {
         let timed_out = Arc::new(AtomicBool::new(false));
         let started = Instant::now();
         {
-            let (child, exit, timed_out) = (Arc::clone(&child), Arc::clone(&exit), Arc::clone(&timed_out));
+            let (child, exit, timed_out) = (
+                Arc::clone(&child),
+                Arc::clone(&exit),
+                Arc::clone(&timed_out),
+            );
             let timeout = cfg.timeout;
             thread::spawn(move || loop {
                 let st = child.lock().unwrap().try_wait();
@@ -192,7 +209,9 @@ impl Session {
                         break;
                     }
                     Ok(None) => {
-                        if timeout.is_some_and(|t| started.elapsed() >= t) && !timed_out.swap(true, Ordering::SeqCst) {
+                        if timeout.is_some_and(|t| started.elapsed() >= t)
+                            && !timed_out.swap(true, Ordering::SeqCst)
+                        {
                             kill_tree(pid);
                             let _ = child.lock().unwrap().kill();
                         }
@@ -205,7 +224,17 @@ impl Session {
                 thread::sleep(Duration::from_millis(20));
             });
         }
-        Ok(Session { pid, started, shared, stdin: Mutex::new(stdin), exit, readers_left: left, stopped, timed_out, child })
+        Ok(Session {
+            pid,
+            started,
+            shared,
+            stdin: Mutex::new(stdin),
+            exit,
+            readers_left: left,
+            stopped,
+            timed_out,
+            child,
+        })
     }
 
     pub fn pid(&self) -> u32 {
@@ -223,7 +252,10 @@ impl Session {
         let ex = *self.exit.lock().unwrap();
         // Finito = il processo è uscito e le pipe sono chiuse (oppure sono passati 300 ms:
         // un discendente rimasto vivo potrebbe tenerle aperte).
-        let finished = ex.is_some_and(|(_, at)| self.readers_left.load(Ordering::SeqCst) == 0 || at.elapsed() > Duration::from_millis(300));
+        let finished = ex.is_some_and(|(_, at)| {
+            self.readers_left.load(Ordering::SeqCst) == 0
+                || at.elapsed() > Duration::from_millis(300)
+        });
         Poll {
             chunks,
             next,
@@ -232,7 +264,10 @@ impl Session {
             exit_code: ex.and_then(|(c, _)| c),
             timed_out: self.timed_out.load(Ordering::SeqCst),
             stopped: self.stopped.load(Ordering::SeqCst),
-            elapsed: ex.map_or_else(|| self.started.elapsed(), |(_, at)| at.duration_since(self.started)),
+            elapsed: ex.map_or_else(
+                || self.started.elapsed(),
+                |(_, at)| at.duration_since(self.started),
+            ),
         }
     }
 
@@ -246,11 +281,15 @@ impl Session {
             return Err("testo troppo lungo per un solo invio".into());
         }
         let mut g = self.stdin.lock().unwrap();
-        let Some(w) = g.as_mut() else { return Err("l'input è già stato chiuso".into()) };
+        let Some(w) = g.as_mut() else {
+            return Err("l'input è già stato chiuso".into());
+        };
         if self.exit.lock().unwrap().is_some() {
             return Err("il programma è terminato".into());
         }
-        w.write_all(data).and_then(|_| w.flush()).map_err(|e| format!("il programma non accetta più input ({e})"))
+        w.write_all(data)
+            .and_then(|_| w.flush())
+            .map_err(|e| format!("il programma non accetta più input ({e})"))
     }
 
     /// Chiude lo stdin (come Ctrl+D / Ctrl+Z): il programma vede la fine dell'input.
@@ -301,7 +340,15 @@ mod tests {
     fn input_reaches_the_running_process_and_output_streams_back() {
         // Il programma chiede un nome, risponde, poi chiede un secondo valore: l'input
         // arriva DOPO l'avvio, mentre il processo è vivo.
-        let s = Session::spawn("sh", &["-c", "printf 'Nome? '; read n; echo \"Ciao $n\"; read m; echo \"Hai scritto $m\""], &SessionConfig::default()).unwrap();
+        let s = Session::spawn(
+            "sh",
+            &[
+                "-c",
+                "printf 'Nome? '; read n; echo \"Ciao $n\"; read m; echo \"Hai scritto $m\"",
+            ],
+            &SessionConfig::default(),
+        )
+        .unwrap();
         let t = Instant::now();
         while !text(&s.poll(0)).contains("Nome?") && t.elapsed() < Duration::from_secs(5) {
             thread::sleep(Duration::from_millis(10));
@@ -318,12 +365,20 @@ mod tests {
         assert!(!p.running);
         assert_eq!(p.exit_code, Some(0));
         let out = text(&p);
-        assert!(out.contains("Ciao Clessio") && out.contains("Hai scritto 42"), "{out}");
+        assert!(
+            out.contains("Ciao Clessio") && out.contains("Hai scritto 42"),
+            "{out}"
+        );
     }
 
     #[test]
     fn poll_is_incremental_and_marks_stderr() {
-        let s = Session::spawn("sh", &["-c", "echo uno; echo due >&2"], &SessionConfig::default()).unwrap();
+        let s = Session::spawn(
+            "sh",
+            &["-c", "echo uno; echo due >&2"],
+            &SessionConfig::default(),
+        )
+        .unwrap();
         let p = wait_done(&s);
         assert!(p.chunks.iter().any(|c| !c.err && c.text.contains("uno")));
         assert!(p.chunks.iter().any(|c| c.err && c.text.contains("due")));
@@ -344,13 +399,19 @@ mod tests {
         let p = wait_done(&s);
         assert!(!p.running && p.stopped);
         thread::sleep(Duration::from_millis(1500));
-        assert!(!marker.exists(), "il processo figlio doveva essere ucciso insieme al padre");
+        assert!(
+            !marker.exists(),
+            "il processo figlio doveva essere ucciso insieme al padre"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn timeout_stops_the_session() {
-        let cfg = SessionConfig { timeout: Some(Duration::from_millis(300)), ..Default::default() };
+        let cfg = SessionConfig {
+            timeout: Some(Duration::from_millis(300)),
+            ..Default::default()
+        };
         let s = Session::spawn("sh", &["-c", "sleep 20"], &cfg).unwrap();
         let p = wait_done(&s);
         assert!(!p.running && p.timed_out);
@@ -379,7 +440,12 @@ mod tests {
 
     #[test]
     fn old_output_is_dropped_beyond_the_limit_and_reported() {
-        let s = Session::spawn("sh", &["-c", "yes abcdefghij | head -c 6000000"], &SessionConfig::default()).unwrap();
+        let s = Session::spawn(
+            "sh",
+            &["-c", "yes abcdefghij | head -c 6000000"],
+            &SessionConfig::default(),
+        )
+        .unwrap();
         let p = wait_done(&s);
         let from_start = s.poll(0);
         assert!(from_start.truncated, "i primi pezzi sono stati scartati");
@@ -391,7 +457,10 @@ mod tests {
     #[test]
     fn environment_can_be_cleared() {
         std::env::set_var("LC_SESS_SECRET", "x");
-        let cfg = SessionConfig { clear_env: true, ..Default::default() };
+        let cfg = SessionConfig {
+            clear_env: true,
+            ..Default::default()
+        };
         let s = Session::spawn("sh", &["-c", "echo ${LC_SESS_SECRET:-vuoto}"], &cfg).unwrap();
         assert_eq!(text(&wait_done(&s)).trim(), "vuoto");
     }

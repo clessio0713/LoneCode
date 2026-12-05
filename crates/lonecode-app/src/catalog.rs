@@ -65,7 +65,13 @@ pub const LANGS: &[Lang] = &[
     l!("Visual Basic", "vb", [], "general", "dotnet"),
     l!("Pascal", "pas", ["pp"], "general", "fpc"),
     l!("Ada", "adb", ["ads"], "general", "gnatmake"),
-    l!("Fortran", "f90", ["f95", "f03", "for"], "general", "gfortran"),
+    l!(
+        "Fortran",
+        "f90",
+        ["f95", "f03", "for"],
+        "general",
+        "gfortran"
+    ),
     l!("COBOL", "cob", ["cbl"], "general", "cobc"),
     // web
     l!("HTML", "html", ["htm"], "web", ""),
@@ -84,7 +90,13 @@ pub const LANGS: &[Lang] = &[
     l!("GraphQL", "graphql", ["gql"], "web", ""),
     // sistema
     l!("C", "c", ["h"], "system", "gcc"),
-    l!("C++", "cpp", ["cc", "cxx", "hpp", "hh", "hxx"], "system", "g++"),
+    l!(
+        "C++",
+        "cpp",
+        ["cc", "cxx", "hpp", "hh", "hxx"],
+        "system",
+        "g++"
+    ),
     l!("Rust", "rs", [], "system", "rustc"),
     l!("Zig", "zig", [], "system", "zig"),
     l!("Assembly", "asm", ["s"], "system", "nasm"),
@@ -146,7 +158,10 @@ pub const LANGS: &[Lang] = &[
 /// Linguaggio di un file in base all'estensione (senza punto, qualsiasi maiuscola).
 pub fn by_ext(ext: &str) -> Option<&'static Lang> {
     let e = ext.to_ascii_lowercase();
-    LANGS.iter().find(|l| l.ext == e).or_else(|| LANGS.iter().find(|l| l.more.contains(&e.as_str())))
+    LANGS
+        .iter()
+        .find(|l| l.ext == e)
+        .or_else(|| LANGS.iter().find(|l| l.more.contains(&e.as_str())))
 }
 
 pub fn by_name(name: &str) -> Option<&'static Lang> {
@@ -159,7 +174,9 @@ pub fn file_name_for(lang: &Lang, base: &str) -> String {
     let has = std::path::Path::new(b)
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case(lang.ext) || lang.more.iter().any(|m| e.eq_ignore_ascii_case(m)));
+        .is_some_and(|e| {
+            e.eq_ignore_ascii_case(lang.ext) || lang.more.iter().any(|m| e.eq_ignore_ascii_case(m))
+        });
     if has {
         b.to_string()
     } else {
@@ -192,8 +209,12 @@ impl Prefs {
         for l in text.lines() {
             let f: Vec<String> = l.split('\t').map(unesc).collect();
             match (f.first().map(String::as_str), f.len()) {
-                (Some("cat"), 3) if valid_label(&f[2]) && p.custom.len() < MAX_CUSTOM_CATS => p.custom.push((f[1].clone(), f[2].clone())),
-                (Some("rename"), 3) if valid_label(&f[2]) => p.renamed.push((f[1].clone(), f[2].clone())),
+                (Some("cat"), 3) if valid_label(&f[2]) && p.custom.len() < MAX_CUSTOM_CATS => {
+                    p.custom.push((f[1].clone(), f[2].clone()))
+                }
+                (Some("rename"), 3) if valid_label(&f[2]) => {
+                    p.renamed.push((f[1].clone(), f[2].clone()))
+                }
                 (Some("move"), 3) => p.moved.push((f[1].clone(), f[2].clone())),
                 _ => {}
             }
@@ -201,7 +222,8 @@ impl Prefs {
         // si tengono solo riferimenti validi
         let ids: Vec<String> = p.cat_ids();
         p.renamed.retain(|(id, _)| ids.contains(id));
-        p.moved.retain(|(l, c)| by_name(l).is_some() && ids.contains(c));
+        p.moved
+            .retain(|(l, c)| by_name(l).is_some() && ids.contains(c));
         p
     }
 
@@ -220,20 +242,41 @@ impl Prefs {
     }
 
     fn cat_ids(&self) -> Vec<String> {
-        DEFAULT_CATS.iter().map(|(i, _)| i.to_string()).chain(self.custom.iter().map(|(i, _)| i.clone())).collect()
+        DEFAULT_CATS
+            .iter()
+            .map(|(i, _)| i.to_string())
+            .chain(self.custom.iter().map(|(i, _)| i.clone()))
+            .collect()
     }
 
     /// Elenco (id, nome, personalizzata) con i nomi aggiornati.
     pub fn categories(&self) -> Vec<(String, String, bool)> {
-        let name_of = |id: &str, def: &str| self.renamed.iter().rev().find(|(i, _)| i == id).map_or(def.to_string(), |(_, n)| n.clone());
-        let mut v: Vec<(String, String, bool)> = DEFAULT_CATS.iter().map(|(i, n)| (i.to_string(), name_of(i, n), false)).collect();
-        v.extend(self.custom.iter().map(|(i, n)| (i.clone(), name_of(i, n), true)));
+        let name_of = |id: &str, def: &str| {
+            self.renamed
+                .iter()
+                .rev()
+                .find(|(i, _)| i == id)
+                .map_or(def.to_string(), |(_, n)| n.clone())
+        };
+        let mut v: Vec<(String, String, bool)> = DEFAULT_CATS
+            .iter()
+            .map(|(i, n)| (i.to_string(), name_of(i, n), false))
+            .collect();
+        v.extend(
+            self.custom
+                .iter()
+                .map(|(i, n)| (i.clone(), name_of(i, n), true)),
+        );
         v
     }
 
     /// Categoria attuale di un linguaggio (spostamento dell'utente oppure predefinita).
     pub fn cat_of(&self, l: &Lang) -> String {
-        self.moved.iter().rev().find(|(n, _)| n == l.name).map_or_else(|| l.cat.to_string(), |(_, c)| c.clone())
+        self.moved
+            .iter()
+            .rev()
+            .find(|(n, _)| n == l.name)
+            .map_or_else(|| l.cat.to_string(), |(_, c)| c.clone())
     }
 
     pub fn add_category(&mut self, label: &str) -> Result<String, String> {
@@ -242,9 +285,15 @@ impl Prefs {
             return Err("nome della categoria non valido (1-40 caratteri)".into());
         }
         if self.custom.len() >= MAX_CUSTOM_CATS {
-            return Err(format!("massimo {MAX_CUSTOM_CATS} categorie personalizzate"));
+            return Err(format!(
+                "massimo {MAX_CUSTOM_CATS} categorie personalizzate"
+            ));
         }
-        if self.categories().iter().any(|(_, n, _)| n.eq_ignore_ascii_case(label)) {
+        if self
+            .categories()
+            .iter()
+            .any(|(_, n, _)| n.eq_ignore_ascii_case(label))
+        {
             return Err(format!("esiste già una categoria «{label}»"));
         }
         let mut n = 1;
@@ -267,7 +316,11 @@ impl Prefs {
         if !self.cat_ids().iter().any(|i| i == id) {
             return Err("categoria sconosciuta".into());
         }
-        if self.categories().iter().any(|(i, n, _)| i != id && n.eq_ignore_ascii_case(label)) {
+        if self
+            .categories()
+            .iter()
+            .any(|(i, n, _)| i != id && n.eq_ignore_ascii_case(label))
+        {
             return Err(format!("esiste già una categoria «{label}»"));
         }
         self.renamed.retain(|(i, _)| i != id);
@@ -310,7 +363,9 @@ impl Prefs {
 }
 
 pub fn load(path: &Path) -> Prefs {
-    fs::read_to_string(path).map(|t| Prefs::parse(&t)).unwrap_or_default()
+    fs::read_to_string(path)
+        .map(|t| Prefs::parse(&t))
+        .unwrap_or_default()
 }
 
 pub fn save(path: &Path, p: &Prefs) -> Result<(), String> {
@@ -333,26 +388,52 @@ mod tests {
         assert_eq!(names.len(), LANGS.len(), "nomi duplicati");
         let mut exts = HashSet::new();
         for l in LANGS {
-            assert!(!l.ext.is_empty() && !l.ext.contains('.') && l.ext == l.ext.to_ascii_lowercase(), "{}", l.name);
-            assert!(exts.insert(l.ext), "estensione principale duplicata: {}", l.ext);
+            assert!(
+                !l.ext.is_empty() && !l.ext.contains('.') && l.ext == l.ext.to_ascii_lowercase(),
+                "{}",
+                l.name
+            );
+            assert!(
+                exts.insert(l.ext),
+                "estensione principale duplicata: {}",
+                l.ext
+            );
             assert!(DEFAULT_CATS.iter().any(|(i, _)| *i == l.cat), "{}", l.name);
         }
         for l in LANGS {
             for m in l.more {
-                assert!(!LANGS.iter().any(|o| o.ext == *m), "{m} è già estensione principale");
+                assert!(
+                    !LANGS.iter().any(|o| o.ext == *m),
+                    "{m} è già estensione principale"
+                );
             }
         }
         for (i, _) in DEFAULT_CATS {
-            assert!(LANGS.iter().filter(|l| l.cat == i).count() >= 4, "categoria quasi vuota: {i}");
+            assert!(
+                LANGS.iter().filter(|l| l.cat == i).count() >= 4,
+                "categoria quasi vuota: {i}"
+            );
         }
     }
 
     #[test]
     fn standard_extensions_are_the_right_ones() {
         let want = [
-            ("Python", "py"), ("Rust", "rs"), ("C", "c"), ("C++", "cpp"), ("Java", "java"), ("JavaScript", "js"),
-            ("TypeScript", "ts"), ("HTML", "html"), ("CSS", "css"), ("C#", "cs"), ("Go", "go"), ("PHP", "php"),
-            ("Ruby", "rb"), ("Kotlin", "kt"), ("Swift", "swift"),
+            ("Python", "py"),
+            ("Rust", "rs"),
+            ("C", "c"),
+            ("C++", "cpp"),
+            ("Java", "java"),
+            ("JavaScript", "js"),
+            ("TypeScript", "ts"),
+            ("HTML", "html"),
+            ("CSS", "css"),
+            ("C#", "cs"),
+            ("Go", "go"),
+            ("PHP", "php"),
+            ("Ruby", "rb"),
+            ("Kotlin", "kt"),
+            ("Swift", "swift"),
         ];
         for (n, e) in want {
             assert_eq!(by_name(n).unwrap().ext, e, "{n}");
@@ -387,7 +468,10 @@ mod tests {
         let mut p = load(&f);
         assert_eq!(p, Prefs::default());
         let id = p.add_category("I miei linguaggi").unwrap();
-        assert!(p.add_category("i miei linguaggi").is_err(), "nome duplicato");
+        assert!(
+            p.add_category("i miei linguaggi").is_err(),
+            "nome duplicato"
+        );
         assert!(p.add_category("").is_err());
         p.move_lang("Python", &id).unwrap();
         p.move_lang("Rust", &id).unwrap();
@@ -398,8 +482,12 @@ mod tests {
         let q = load(&f);
         assert_eq!(q, p);
         let cats = q.categories();
-        assert!(cats.iter().any(|(i, n, c)| i == &id && n == "Preferiti" && *c));
-        assert!(cats.iter().any(|(i, n, c)| i == "web" && n == "Sviluppo web" && !*c));
+        assert!(cats
+            .iter()
+            .any(|(i, n, c)| i == &id && n == "Preferiti" && *c));
+        assert!(cats
+            .iter()
+            .any(|(i, n, c)| i == "web" && n == "Sviluppo web" && !*c));
         assert_eq!(q.cat_of(by_name("Python").unwrap()), id);
         assert_eq!(q.cat_of(by_name("Go").unwrap()), "general");
 
@@ -438,9 +526,22 @@ mod tests {
         for l in LANGS {
             for e in std::iter::once(&l.ext).chain(l.more.iter()) {
                 let w = format!(" {e} ");
-                let listed = |t: &str| t.contains(&w) || t.contains(&format!("EXTS={e} ")) || t.contains(&format!("({e} ")) || t.contains(&format!(" {e})"));
-                assert!(listed(reg), "apri-con-lonecode.bat non elenca .{e} ({})", l.name);
-                assert!(listed(unreg), "uninstalla-lonecode.bat non elenca .{e} ({})", l.name);
+                let listed = |t: &str| {
+                    t.contains(&w)
+                        || t.contains(&format!("EXTS={e} "))
+                        || t.contains(&format!("({e} "))
+                        || t.contains(&format!(" {e})"))
+                };
+                assert!(
+                    listed(reg),
+                    "apri-con-lonecode.bat non elenca .{e} ({})",
+                    l.name
+                );
+                assert!(
+                    listed(unreg),
+                    "uninstalla-lonecode.bat non elenca .{e} ({})",
+                    l.name
+                );
             }
         }
     }

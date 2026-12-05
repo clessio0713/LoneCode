@@ -28,11 +28,36 @@ struct Spec {
 }
 
 const SPECS: &[Spec] = &[
-    Spec { exts: &["py", "pyi"], name: "pyright", program: "pyright-langserver", args: &["--stdio"] },
-    Spec { exts: &["rs"], name: "rust-analyzer", program: "rust-analyzer", args: &[] },
-    Spec { exts: &["go"], name: "gopls", program: "gopls", args: &[] },
-    Spec { exts: &["ts", "tsx", "js", "jsx", "mjs", "cjs"], name: "typescript-language-server", program: "typescript-language-server", args: &["--stdio"] },
-    Spec { exts: &["c", "h", "cpp", "cc", "cxx", "hpp"], name: "clangd", program: "clangd", args: &[] },
+    Spec {
+        exts: &["py", "pyi"],
+        name: "pyright",
+        program: "pyright-langserver",
+        args: &["--stdio"],
+    },
+    Spec {
+        exts: &["rs"],
+        name: "rust-analyzer",
+        program: "rust-analyzer",
+        args: &[],
+    },
+    Spec {
+        exts: &["go"],
+        name: "gopls",
+        program: "gopls",
+        args: &[],
+    },
+    Spec {
+        exts: &["ts", "tsx", "js", "jsx", "mjs", "cjs"],
+        name: "typescript-language-server",
+        program: "typescript-language-server",
+        args: &["--stdio"],
+    },
+    Spec {
+        exts: &["c", "h", "cpp", "cc", "cxx", "hpp"],
+        name: "clangd",
+        program: "clangd",
+        args: &[],
+    },
 ];
 
 fn spec_for(ext: &str) -> Option<&'static Spec> {
@@ -74,22 +99,36 @@ struct Server {
 impl Server {
     fn send(&self, body: &str) -> Result<(), String> {
         let mut w = self.stdin.lock().unwrap();
-        w.write_all(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).and_then(|_| w.flush()).map_err(|e| format!("{} non risponde più: {e}", self.name))
+        w.write_all(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes())
+            .and_then(|_| w.flush())
+            .map_err(|e| format!("{} non risponde più: {e}", self.name))
     }
 
     fn notify(&self, method: &str, params: &str) -> Result<(), String> {
-        self.send(&format!(r#"{{"jsonrpc":"2.0","method":{},"params":{params}}}"#, json_str(method)))
+        self.send(&format!(
+            r#"{{"jsonrpc":"2.0","method":{},"params":{params}}}"#,
+            json_str(method)
+        ))
     }
 
     fn request(&self, method: &str, params: &str, wait: Duration) -> Result<Json, String> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
-        self.send(&format!(r#"{{"jsonrpc":"2.0","id":{id},"method":{},"params":{params}}}"#, json_str(method)))?;
+        self.send(&format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"method":{},"params":{params}}}"#,
+            json_str(method)
+        ))?;
         let deadline = Instant::now() + wait;
         let mut map = self.shared.responses.lock().unwrap();
         loop {
             if let Some(r) = map.remove(&id) {
                 return match r.get("error") {
-                    Some(e) => Err(format!("{}: {}", self.name, e.get("message").and_then(Json::as_str).unwrap_or("errore del server"))),
+                    Some(e) => Err(format!(
+                        "{}: {}",
+                        self.name,
+                        e.get("message")
+                            .and_then(Json::as_str)
+                            .unwrap_or("errore del server")
+                    )),
                     None => Ok(r.get("result").cloned().unwrap_or(Json::Null)),
                 };
             }
@@ -100,7 +139,12 @@ impl Server {
             if let Ok(Some(_)) = self.child.lock().unwrap().try_wait() {
                 return Err(format!("{} si è fermato", self.name));
             }
-            map = self.shared.cv.wait_timeout(map, (deadline - now).min(Duration::from_millis(500))).unwrap().0;
+            map = self
+                .shared
+                .cv
+                .wait_timeout(map, (deadline - now).min(Duration::from_millis(500)))
+                .unwrap()
+                .0;
         }
     }
 
@@ -116,7 +160,11 @@ impl Server {
     }
 }
 
-fn reader(mut out: impl Read + Send + 'static, shared: Arc<Shared>, stdin_reply: impl Fn(String) + Send + 'static) {
+fn reader(
+    mut out: impl Read + Send + 'static,
+    shared: Arc<Shared>,
+    stdin_reply: impl Fn(String) + Send + 'static,
+) {
     std::thread::spawn(move || {
         let mut r = BufReader::new(&mut out);
         loop {
@@ -146,7 +194,9 @@ fn reader(mut out: impl Read + Send + 'static, shared: Arc<Shared>, stdin_reply:
                 shared.cv.notify_all();
                 return;
             }
-            let Ok(msg) = json::parse(&String::from_utf8_lossy(&buf)) else { continue };
+            let Ok(msg) = json::parse(&String::from_utf8_lossy(&buf)) else {
+                continue;
+            };
             let method = msg.get("method").and_then(Json::as_str).map(str::to_string);
             let id = msg.get("id").cloned();
             match (method, id) {
@@ -158,18 +208,32 @@ fn reader(mut out: impl Read + Send + 'static, shared: Arc<Shared>, stdin_reply:
                         _ => "null".into(),
                     };
                     let result = if m == "workspace/configuration" {
-                        let n = msg.get("params").and_then(|p| p.get("items")).and_then(Json::as_array).map_or(0, <[Json]>::len);
+                        let n = msg
+                            .get("params")
+                            .and_then(|p| p.get("items"))
+                            .and_then(Json::as_array)
+                            .map_or(0, <[Json]>::len);
                         format!("[{}]", vec!["null"; n].join(","))
                     } else {
                         "null".to_string()
                     };
-                    stdin_reply(format!(r#"{{"jsonrpc":"2.0","id":{idj},"result":{result}}}"#));
+                    stdin_reply(format!(
+                        r#"{{"jsonrpc":"2.0","id":{idj},"result":{result}}}"#
+                    ));
                 }
                 (Some(m), None) => {
                     if m == "textDocument/publishDiagnostics" {
                         if let Some(p) = msg.get("params") {
-                            let uri = p.get("uri").and_then(Json::as_str).unwrap_or("").to_string();
-                            let list = p.get("diagnostics").and_then(Json::as_array).map(<[Json]>::to_vec).unwrap_or_default();
+                            let uri = p
+                                .get("uri")
+                                .and_then(Json::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            let list = p
+                                .get("diagnostics")
+                                .and_then(Json::as_array)
+                                .map(<[Json]>::to_vec)
+                                .unwrap_or_default();
                             let mut d = shared.diags.lock().unwrap();
                             let e = d.entry(uri).or_insert((0, vec![]));
                             e.0 += 1;
@@ -255,7 +319,12 @@ fn get_server(spec: &'static Spec, root: &str, confirm: bool) -> Result<Arc<Serv
             m.remove(&key);
         }
     }
-    let exe = lonecode_run::find_working(spec.program).ok_or_else(|| format!("{} non è installato: senza, per questo linguaggio resta la ricerca testuale", spec.name))?;
+    let exe = lonecode_run::find_working(spec.program).ok_or_else(|| {
+        format!(
+            "{} non è installato: senza, per questo linguaggio resta la ricerca testuale",
+            spec.name
+        )
+    })?;
     if !confirm {
         return Err(format!("serve la tua conferma per avviare «{}» in background (gira con i tuoi permessi sulla cartella del progetto)", spec.name));
     }
@@ -270,7 +339,14 @@ fn get_server(spec: &'static Spec, root: &str, confirm: bool) -> Result<Arc<Serv
     let stdin = child.stdin.take().ok_or("stdin non disponibile")?;
     let stdout = child.stdout.take().ok_or("stdout non disponibile")?;
     let shared = Arc::new(Shared::default());
-    let srv = Arc::new(Server { name: spec.name, child: Mutex::new(child), stdin: Mutex::new(stdin), shared: shared.clone(), next_id: AtomicI64::new(1), versions: Mutex::new(HashMap::new()) });
+    let srv = Arc::new(Server {
+        name: spec.name,
+        child: Mutex::new(child),
+        stdin: Mutex::new(stdin),
+        shared: shared.clone(),
+        next_id: AtomicI64::new(1),
+        versions: Mutex::new(HashMap::new()),
+    });
     let weak = Arc::downgrade(&srv);
     reader(stdout, shared, move |body| {
         if let Some(s) = weak.upgrade() {
@@ -278,7 +354,12 @@ fn get_server(spec: &'static Spec, root: &str, confirm: bool) -> Result<Arc<Serv
         }
     });
     let caps = r#"{"textDocument":{"synchronization":{"didSave":false},"hover":{"contentFormat":["plaintext","markdown"]},"definition":{"linkSupport":false},"references":{},"completion":{"completionItem":{"snippetSupport":false}},"rename":{"prepareSupport":false},"publishDiagnostics":{}},"workspace":{"configuration":true}}"#;
-    let init = format!(r#"{{"processId":{},"rootUri":{},"capabilities":{caps},"workspaceFolders":[{{"uri":{},"name":"progetto"}}],"clientInfo":{{"name":"LoneCode"}}}}"#, std::process::id(), json_str(&path_to_uri(root)), json_str(&path_to_uri(root)));
+    let init = format!(
+        r#"{{"processId":{},"rootUri":{},"capabilities":{caps},"workspaceFolders":[{{"uri":{},"name":"progetto"}}],"clientInfo":{{"name":"LoneCode"}}}}"#,
+        std::process::id(),
+        json_str(&path_to_uri(root)),
+        json_str(&path_to_uri(root))
+    );
     if let Err(e) = srv.request("initialize", &init, Duration::from_secs(60)) {
         srv.stop();
         return Err(e);
@@ -289,25 +370,47 @@ fn get_server(spec: &'static Spec, root: &str, confirm: bool) -> Result<Arc<Serv
 }
 
 fn arg<'a>(p: &'a Params, k: &str) -> Result<&'a str, String> {
-    p.get(k).map(String::as_str).filter(|v| !v.is_empty()).ok_or_else(|| format!("manca il parametro '{k}'"))
+    p.get(k)
+        .map(String::as_str)
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| format!("manca il parametro '{k}'"))
 }
 
 fn ext_of(path: &str) -> String {
-    Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_string()
+    Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_string()
 }
 
 /// `lsp_info`: il linguaggio ha un server installato? È già acceso?
 pub fn info(p: &Params) -> Res {
     let ext = ext_of(arg(p, "path")?);
-    let Some(spec) = spec_for(&ext) else { return Ok(Reply { text: r#"{"supported":false}"#.into() }) };
+    let Some(spec) = spec_for(&ext) else {
+        return Ok(Reply {
+            text: r#"{"supported":false}"#.into(),
+        });
+    };
     let installed = lonecode_run::find_working(spec.program).is_some();
-    let running = registry().lock().unwrap().iter().any(|(k, s)| k.starts_with(spec.name) && s.alive());
-    Ok(Reply { text: format!(r#"{{"supported":true,"name":{},"installed":{installed},"running":{running}}}"#, json_str(spec.name)) })
+    let running = registry()
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(k, s)| k.starts_with(spec.name) && s.alive());
+    Ok(Reply {
+        text: format!(
+            r#"{{"supported":true,"name":{},"installed":{installed},"running":{running}}}"#,
+            json_str(spec.name)
+        ),
+    })
 }
 
 pub fn stop(_p: &Params) -> Res {
     stop_all();
-    Ok(Reply { text: String::new() })
+    Ok(Reply {
+        text: String::new(),
+    })
 }
 
 fn sync_doc(srv: &Server, path: &str, ext: &str, text: &str) -> Result<String, String> {
@@ -316,7 +419,15 @@ fn sync_doc(srv: &Server, path: &str, ext: &str, text: &str) -> Result<String, S
     match v.get_mut(&uri) {
         None => {
             v.insert(uri.clone(), 1);
-            srv.notify("textDocument/didOpen", &format!(r#"{{"textDocument":{{"uri":{},"languageId":{},"version":1,"text":{}}}}}"#, json_str(&uri), json_str(language_id(ext)), json_str(text)))?;
+            srv.notify(
+                "textDocument/didOpen",
+                &format!(
+                    r#"{{"textDocument":{{"uri":{},"languageId":{},"version":1,"text":{}}}}}"#,
+                    json_str(&uri),
+                    json_str(language_id(ext)),
+                    json_str(text)
+                ),
+            )?;
         }
         Some(n) => {
             *n += 1;
@@ -335,7 +446,14 @@ fn num(j: Option<&Json>) -> u64 {
 }
 
 fn preview_of(path: &str, line: u64) -> String {
-    std::fs::read_to_string(path).ok().and_then(|t| t.lines().nth(line as usize).map(|l| l.trim().chars().take(120).collect())).unwrap_or_default()
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| {
+            t.lines()
+                .nth(line as usize)
+                .map(|l| l.trim().chars().take(120).collect())
+        })
+        .unwrap_or_default()
 }
 
 /// Location | Location[] | LocationLink[] → [{path,line,col,preview}] (righe da 1).
@@ -353,7 +471,13 @@ fn locations(r: &Json) -> String {
             let start = range.get("start")?;
             let (line, col) = (num(start.get("line")), num(start.get("character")));
             let path = uri_to_path(uri);
-            Some(format!(r#"{{"path":{},"line":{},"col":{},"preview":{}}}"#, json_str(&path), line + 1, col + 1, json_str(&preview_of(&path, line))))
+            Some(format!(
+                r#"{{"path":{},"line":{},"col":{},"preview":{}}}"#,
+                json_str(&path),
+                line + 1,
+                col + 1,
+                json_str(&preview_of(&path, line))
+            ))
         })
         .collect();
     format!("[{}]", out.join(","))
@@ -362,8 +486,17 @@ fn locations(r: &Json) -> String {
 fn hover_text(c: &Json) -> String {
     match c {
         Json::Str(s) => s.clone(),
-        Json::Arr(a) => a.iter().map(hover_text).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n"),
-        o => o.get("value").and_then(Json::as_str).unwrap_or("").to_string(),
+        Json::Arr(a) => a
+            .iter()
+            .map(hover_text)
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        o => o
+            .get("value")
+            .and_then(Json::as_str)
+            .unwrap_or("")
+            .to_string(),
     }
 }
 
@@ -372,26 +505,60 @@ fn hover_text(c: &Json) -> String {
 pub fn query(p: &Params) -> Res {
     let path = arg(p, "path")?;
     let ext = ext_of(path);
-    let spec = spec_for(&ext).ok_or_else(|| format!("per i file «.{ext}» non c'è un server dei linguaggi supportato"))?;
-    let root = p.get("root").filter(|s| !s.is_empty()).map(String::as_str).or_else(|| Path::new(path).parent().and_then(|d| d.to_str())).unwrap_or(".");
-    let text = p.get("text").map(String::as_str).ok_or("manca il testo del file")?;
+    let spec = spec_for(&ext)
+        .ok_or_else(|| format!("per i file «.{ext}» non c'è un server dei linguaggi supportato"))?;
+    let root = p
+        .get("root")
+        .filter(|s| !s.is_empty())
+        .map(String::as_str)
+        .or_else(|| Path::new(path).parent().and_then(|d| d.to_str()))
+        .unwrap_or(".");
+    let text = p
+        .get("text")
+        .map(String::as_str)
+        .ok_or("manca il testo del file")?;
     let srv = get_server(spec, root, p.get("confirm").is_some_and(|v| v == "1"))?;
-    let before = srv.shared.diags.lock().unwrap().get(&path_to_uri(path)).map_or(0, |d| d.0);
+    let before = srv
+        .shared
+        .diags
+        .lock()
+        .unwrap()
+        .get(&path_to_uri(path))
+        .map_or(0, |d| d.0);
     let uri = sync_doc(&srv, path, &ext, text)?;
     let kind = arg(p, "kind")?;
-    let at = pos_json(p.get("line").and_then(|v| v.parse().ok()).unwrap_or(0), p.get("col").and_then(|v| v.parse().ok()).unwrap_or(0));
+    let at = pos_json(
+        p.get("line").and_then(|v| v.parse().ok()).unwrap_or(0),
+        p.get("col").and_then(|v| v.parse().ok()).unwrap_or(0),
+    );
     let td = format!(r#""textDocument":{{"uri":{}}}"#, json_str(&uri));
     let wait = Duration::from_secs(45);
     let text = match kind {
-        "definition" => locations(&srv.request("textDocument/definition", &format!("{{{td},\"position\":{at}}}"), wait)?),
-        "references" => locations(&srv.request("textDocument/references", &format!("{{{td},\"position\":{at},\"context\":{{\"includeDeclaration\":true}}}}"), wait)?),
+        "definition" => locations(&srv.request(
+            "textDocument/definition",
+            &format!("{{{td},\"position\":{at}}}"),
+            wait,
+        )?),
+        "references" => locations(&srv.request(
+            "textDocument/references",
+            &format!("{{{td},\"position\":{at},\"context\":{{\"includeDeclaration\":true}}}}"),
+            wait,
+        )?),
         "hover" => {
-            let r = srv.request("textDocument/hover", &format!("{{{td},\"position\":{at}}}"), wait)?;
+            let r = srv.request(
+                "textDocument/hover",
+                &format!("{{{td},\"position\":{at}}}"),
+                wait,
+            )?;
             let t = r.get("contents").map(hover_text).unwrap_or_default();
             format!(r#"{{"text":{}}}"#, json_str(t.trim()))
         }
         "completion" => {
-            let r = srv.request("textDocument/completion", &format!("{{{td},\"position\":{at}}}"), wait)?;
+            let r = srv.request(
+                "textDocument/completion",
+                &format!("{{{td},\"position\":{at}}}"),
+                wait,
+            )?;
             let items: &[Json] = match &r {
                 Json::Arr(a) => a,
                 o => o.get("items").and_then(Json::as_array).unwrap_or(&[]),
@@ -403,14 +570,24 @@ pub fn query(p: &Params) -> Res {
                     let label = i.get("label")?.as_str()?;
                     let ins = i.get("insertText").and_then(Json::as_str).unwrap_or(label);
                     let detail = i.get("detail").and_then(Json::as_str).unwrap_or("");
-                    Some(format!(r#"{{"label":{},"insert":{},"detail":{},"kind":{}}}"#, json_str(label), json_str(ins), json_str(detail), num(i.get("kind"))))
+                    Some(format!(
+                        r#"{{"label":{},"insert":{},"detail":{},"kind":{}}}"#,
+                        json_str(label),
+                        json_str(ins),
+                        json_str(detail),
+                        num(i.get("kind"))
+                    ))
                 })
                 .collect();
             format!("[{}]", out.join(","))
         }
         "rename" => {
             let new = arg(p, "new_name")?;
-            let r = srv.request("textDocument/rename", &format!("{{{td},\"position\":{at},\"newName\":{}}}", json_str(new)), wait)?;
+            let r = srv.request(
+                "textDocument/rename",
+                &format!("{{{td},\"position\":{at},\"newName\":{}}}", json_str(new)),
+                wait,
+            )?;
             // WorkspaceEdit: changes{uri:[TextEdit]} oppure documentChanges[{textDocument,edits}]
             let mut files: Vec<String> = Vec::new();
             let mut add = |uri: &str, edits: &[Json]| {
@@ -419,10 +596,21 @@ pub fn query(p: &Params) -> Res {
                     .filter_map(|e| {
                         let r = e.get("range")?;
                         let (s, en) = (r.get("start")?, r.get("end")?);
-                        Some(format!(r#"{{"sl":{},"sc":{},"el":{},"ec":{},"text":{}}}"#, num(s.get("line")), num(s.get("character")), num(en.get("line")), num(en.get("character")), json_str(e.get("newText")?.as_str()?)))
+                        Some(format!(
+                            r#"{{"sl":{},"sc":{},"el":{},"ec":{},"text":{}}}"#,
+                            num(s.get("line")),
+                            num(s.get("character")),
+                            num(en.get("line")),
+                            num(en.get("character")),
+                            json_str(e.get("newText")?.as_str()?)
+                        ))
                     })
                     .collect();
-                files.push(format!(r#"{{"path":{},"edits":[{}]}}"#, json_str(&uri_to_path(uri)), e.join(",")));
+                files.push(format!(
+                    r#"{{"path":{},"edits":[{}]}}"#,
+                    json_str(&uri_to_path(uri)),
+                    e.join(",")
+                ));
             };
             if let Some(Json::Obj(ch)) = r.get("changes") {
                 for (u, e) in ch {
@@ -431,7 +619,12 @@ pub fn query(p: &Params) -> Res {
             }
             if let Some(dc) = r.get("documentChanges").and_then(Json::as_array) {
                 for d in dc {
-                    if let (Some(u), Some(e)) = (d.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str), d.get("edits").and_then(Json::as_array)) {
+                    if let (Some(u), Some(e)) = (
+                        d.get("textDocument")
+                            .and_then(|t| t.get("uri"))
+                            .and_then(Json::as_str),
+                        d.get("edits").and_then(Json::as_array),
+                    ) {
                         add(u, e);
                     }
                 }
@@ -440,7 +633,13 @@ pub fn query(p: &Params) -> Res {
         }
         "diagnostics" => {
             // il server pubblica le diagnostiche da solo dopo ogni modifica: si aspetta la nuova pubblicazione
-            let deadline = Instant::now() + Duration::from_secs(p.get("secs").and_then(|v| v.parse().ok()).unwrap_or(20).clamp(2, 120));
+            let deadline = Instant::now()
+                + Duration::from_secs(
+                    p.get("secs")
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(20)
+                        .clamp(2, 120),
+                );
             let mut d = srv.shared.diags.lock().unwrap();
             loop {
                 if d.get(&uri).is_some_and(|e| e.0 > before) {
@@ -450,7 +649,12 @@ pub fn query(p: &Params) -> Res {
                 if now >= deadline || !srv.alive() {
                     break;
                 }
-                d = srv.shared.cv.wait_timeout(d, (deadline - now).min(Duration::from_millis(500))).unwrap().0;
+                d = srv
+                    .shared
+                    .cv
+                    .wait_timeout(d, (deadline - now).min(Duration::from_millis(500)))
+                    .unwrap()
+                    .0;
             }
             let published = d.get(&uri).is_some_and(|e| e.0 > before);
             let list = d.get(&uri).map(|e| e.1.clone()).unwrap_or_default();
@@ -468,10 +672,21 @@ pub fn query(p: &Params) -> Res {
                         Json::Num(n) => format!("{}", *n as i64),
                         _ => String::new(),
                     });
-                    Some(format!(r#"{{"level":"{sev}","line":{},"col":{},"msg":{},"code":{},"source":{}}}"#, num(s.get("line")) + 1, num(s.get("character")) + 1, json_str(x.get("message")?.as_str()?), json_str(&code), json_str(x.get("source").and_then(Json::as_str).unwrap_or(srv.name))))
+                    Some(format!(
+                        r#"{{"level":"{sev}","line":{},"col":{},"msg":{},"code":{},"source":{}}}"#,
+                        num(s.get("line")) + 1,
+                        num(s.get("character")) + 1,
+                        json_str(x.get("message")?.as_str()?),
+                        json_str(&code),
+                        json_str(x.get("source").and_then(Json::as_str).unwrap_or(srv.name))
+                    ))
                 })
                 .collect();
-            format!(r#"{{"server":{},"published":{published},"items":[{}]}}"#, json_str(srv.name), out.join(","))
+            format!(
+                r#"{{"server":{},"published":{published},"items":[{}]}}"#,
+                json_str(srv.name),
+                out.join(",")
+            )
         }
         other => return Err(format!("richiesta sconosciuta: {other}")),
     };
@@ -484,13 +699,18 @@ mod tests {
     use std::fs;
 
     fn params(kv: &[(&str, &str)]) -> Params {
-        kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        kv.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
     }
 
     #[test]
     fn uri_roundtrip_handles_spaces_accents_and_windows_drives() {
         assert_eq!(uri_to_path(&path_to_uri("/tmp/a b/è.py")), "/tmp/a b/è.py");
-        assert_eq!(uri_to_path("file:///C:/Users/x/a%20b.py"), "C:/Users/x/a b.py");
+        assert_eq!(
+            uri_to_path("file:///C:/Users/x/a%20b.py"),
+            "C:/Users/x/a b.py"
+        );
         assert_eq!(path_to_uri(r"C:\dir\f.py"), "file:///C:/dir/f.py");
     }
 
@@ -502,10 +722,21 @@ mod tests {
         fs::write(&f, "x = 1\n").unwrap();
         let fs_ = f.to_str().unwrap();
         if lonecode_run::find_working("pyright-langserver").is_some() {
-            let e = query(&params(&[("path", fs_), ("text", "x = 1\n"), ("kind", "hover")])).unwrap_err();
+            let e = query(&params(&[
+                ("path", fs_),
+                ("text", "x = 1\n"),
+                ("kind", "hover"),
+            ]))
+            .unwrap_err();
             assert!(e.contains("conferma"), "{e}");
         }
-        assert!(query(&params(&[("path", d.join("a.txt").to_str().unwrap()), ("text", ""), ("kind", "hover")])).unwrap_err().contains("non c'è un server"));
+        assert!(query(&params(&[
+            ("path", d.join("a.txt").to_str().unwrap()),
+            ("text", ""),
+            ("kind", "hover")
+        ]))
+        .unwrap_err()
+        .contains("non c'è un server"));
         let i = json::parse(&info(&params(&[("path", fs_)])).unwrap().text).unwrap();
         assert_eq!(i.get("supported").unwrap().as_bool(), Some(true));
         let _ = fs::remove_dir_all(&d);
@@ -522,19 +753,67 @@ mod tests {
         let src = "def saluta(nome: str) -> str:\n    return 'ciao ' + nome\n\nrisultato = saluta('a')\nprint(saluta('b'), undefined_name)\n";
         fs::write(&f, src).unwrap();
         let (fp, root) = (f.to_str().unwrap(), d.to_str().unwrap());
-        let q = |kind: &str, line: &str, col: &str| query(&params(&[("path", fp), ("text", src), ("root", root), ("kind", kind), ("line", line), ("col", col), ("confirm", "1")])).unwrap().text;
+        let q = |kind: &str, line: &str, col: &str| {
+            query(&params(&[
+                ("path", fp),
+                ("text", src),
+                ("root", root),
+                ("kind", kind),
+                ("line", line),
+                ("col", col),
+                ("confirm", "1"),
+            ]))
+            .unwrap()
+            .text
+        };
         // «saluta» alla riga 4 (indice 3), colonna 12
         let def = json::parse(&q("definition", "3", "13")).unwrap();
-        assert_eq!(def.idx(0).unwrap().get("line").unwrap().as_f64(), Some(1.0), "definita alla riga 1");
+        assert_eq!(
+            def.idx(0).unwrap().get("line").unwrap().as_f64(),
+            Some(1.0),
+            "definita alla riga 1"
+        );
         let refs = json::parse(&q("references", "3", "13")).unwrap();
         assert_eq!(refs.as_array().unwrap().len(), 3, "dichiarazione + 2 usi");
         let hv = json::parse(&q("hover", "3", "13")).unwrap();
         assert!(hv.get("text").unwrap().as_str().unwrap().contains("saluta"));
         let dg = json::parse(&q("diagnostics", "0", "0")).unwrap();
         let items = dg.get("items").unwrap().as_array().unwrap();
-        assert!(items.iter().any(|i| i.get("msg").unwrap().as_str().unwrap().contains("undefined_name") && i.get("line").unwrap().as_f64() == Some(5.0)), "{dg:?}");
-        let rn = json::parse(&query(&params(&[("path", fp), ("text", src), ("root", root), ("kind", "rename"), ("line", "3"), ("col", "13"), ("new_name", "saluto"), ("confirm", "1")])).unwrap().text).unwrap();
-        let n: usize = rn.get("files").unwrap().idx(0).unwrap().get("edits").unwrap().as_array().unwrap().len();
+        assert!(
+            items.iter().any(|i| i
+                .get("msg")
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .contains("undefined_name")
+                && i.get("line").unwrap().as_f64() == Some(5.0)),
+            "{dg:?}"
+        );
+        let rn = json::parse(
+            &query(&params(&[
+                ("path", fp),
+                ("text", src),
+                ("root", root),
+                ("kind", "rename"),
+                ("line", "3"),
+                ("col", "13"),
+                ("new_name", "saluto"),
+                ("confirm", "1"),
+            ]))
+            .unwrap()
+            .text,
+        )
+        .unwrap();
+        let n: usize = rn
+            .get("files")
+            .unwrap()
+            .idx(0)
+            .unwrap()
+            .get("edits")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len();
         assert_eq!(n, 3, "rinomina semantica: 3 occorrenze reali");
         stop_all();
         let _ = fs::remove_dir_all(&d);

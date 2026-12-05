@@ -43,7 +43,11 @@ pub fn is_newer(remote: &str, local: &str) -> bool {
 /// Regola di numerazione: dopo 0.M.50 si passa a 0.(M+1).1.
 pub fn next(v: &str) -> Option<String> {
     let (a, m, p) = parse(v)?;
-    Some(if p >= 50 { format!("{a}.{}.1", m + 1) } else { format!("{a}.{m}.{}", p + 1) })
+    Some(if p >= 50 {
+        format!("{a}.{}.1", m + 1)
+    } else {
+        format!("{a}.{m}.{}", p + 1)
+    })
 }
 
 #[cfg(test)]
@@ -52,7 +56,15 @@ mod tests {
 
     #[test]
     fn numbering_rules_from_the_prompt() {
-        for (a, b) in [("0.1.15", "0.1.16"), ("0.1.16", "0.1.17"), ("0.1.49", "0.1.50"), ("0.1.50", "0.2.1"), ("0.2.49", "0.2.50"), ("0.2.50", "0.3.1"), ("0.3.50", "0.4.1")] {
+        for (a, b) in [
+            ("0.1.15", "0.1.16"),
+            ("0.1.16", "0.1.17"),
+            ("0.1.49", "0.1.50"),
+            ("0.1.50", "0.2.1"),
+            ("0.2.49", "0.2.50"),
+            ("0.2.50", "0.3.1"),
+            ("0.3.50", "0.4.1"),
+        ] {
             assert_eq!(next(a).as_deref(), Some(b));
         }
     }

@@ -57,7 +57,11 @@ fn myers<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<Op<'a>> {
         let v = &trace[d as usize];
         let k = x - y;
         let idx = |k: isize| (k + off) as usize;
-        let prev_k = if k == -d || (k != d && v[idx(k - 1)] < v[idx(k + 1)]) { k + 1 } else { k - 1 };
+        let prev_k = if k == -d || (k != d && v[idx(k - 1)] < v[idx(k + 1)]) {
+            k + 1
+        } else {
+            k - 1
+        };
         let prev_x = v[idx(prev_k)];
         let prev_y = prev_x - prev_k;
         while x > prev_x && y > prev_y {
@@ -128,8 +132,14 @@ mod tests {
 
     #[test]
     fn pure_insert_and_delete() {
-        assert_eq!(diff_lines("", "a\nb"), vec![Op::Insert("a"), Op::Insert("b")]);
-        assert_eq!(diff_lines("a\nb", ""), vec![Op::Delete("a"), Op::Delete("b")]);
+        assert_eq!(
+            diff_lines("", "a\nb"),
+            vec![Op::Insert("a"), Op::Insert("b")]
+        );
+        assert_eq!(
+            diff_lines("a\nb", ""),
+            vec![Op::Delete("a"), Op::Delete("b")]
+        );
     }
 
     #[test]

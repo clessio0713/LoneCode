@@ -19,8 +19,19 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const PAGE: &str = concat!(include_str!("ui/head.html"), include_str!("ui/js1.js"), include_str!("ui/js2.js"), include_str!("ui/js4.js"), include_str!("ui/js5.js"), include_str!("ui/js_logo.js"), include_str!("ui/js_git.js"), include_str!("ui/js_update.js"),
-    include_str!("ui/js_lsp.js"), include_str!("ui/js3.js"));
+const PAGE: &str = concat!(
+    include_str!("ui/head.html"),
+    include_str!("ui/js1.js"),
+    include_str!("ui/js2.js"),
+    include_str!("ui/js4.js"),
+    include_str!("ui/js5.js"),
+    include_str!("ui/js_logo.js"),
+    include_str!("ui/js_git.js"),
+    include_str!("ui/js_update.js"),
+    include_str!("ui/js_sec.js"),
+    include_str!("ui/js_lsp.js"),
+    include_str!("ui/js3.js")
+);
 const LOGO: &[u8] = include_bytes!("../assets/logo.png");
 const LOGO_MASK: &[u8] = include_bytes!("../assets/logo-mask.png");
 const MAX_HEADERS: usize = 32 * 1024;
@@ -46,7 +57,10 @@ impl App {
 }
 
 fn nanos() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0)
 }
 
 /// Token casuale di 256 bit. `RandomState` è inizializzato dal sistema operativo.
@@ -88,7 +102,9 @@ pub fn serve(listener: TcpListener, app: Arc<App>, idle: Duration, first_contact
                 let app = Arc::clone(&app);
                 thread::spawn(move || handle(stream, &app));
             }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(30)),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(30))
+            }
             Err(_) => thread::sleep(Duration::from_millis(100)),
         }
         let last = *app.last_ping.lock().unwrap();
@@ -117,7 +133,11 @@ struct Resp {
 }
 
 fn text_resp(status: u16, msg: &str) -> Resp {
-    Resp { status, ctype: "text/plain; charset=utf-8", body: msg.as_bytes().to_vec() }
+    Resp {
+        status,
+        ctype: "text/plain; charset=utf-8",
+        body: msg.as_bytes().to_vec(),
+    }
 }
 
 fn status_text(code: u16) -> &'static str {
@@ -179,7 +199,10 @@ fn read_request(s: &mut TcpStream) -> Result<Req, String> {
             headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
         }
     }
-    let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let len: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     if len > MAX_BODY {
         return Err("corpo troppo grande".into());
     }
@@ -192,7 +215,13 @@ fn read_request(s: &mut TcpStream) -> Result<Req, String> {
         }
     }
     body.truncate(len);
-    Ok(Req { method, path: path.to_string(), query: query.to_string(), headers, body })
+    Ok(Req {
+        method,
+        path: path.to_string(),
+        query: query.to_string(),
+        headers,
+        body,
+    })
 }
 
 fn handle(mut s: TcpStream, app: &App) {
@@ -217,7 +246,9 @@ pub fn parse_form(input: &str) -> Params {
             match b[i] {
                 b'+' => out.push(b' '),
                 b'%' if i + 2 < b.len() => {
-                    let h = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|x| u8::from_str_radix(x, 16).ok());
+                    let h = std::str::from_utf8(&b[i + 1..i + 3])
+                        .ok()
+                        .and_then(|x| u8::from_str_radix(x, 16).ok());
                     match h {
                         Some(v) => {
                             out.push(v);
@@ -262,21 +293,34 @@ pub fn json_str(s: &str) -> String {
 }
 
 fn eq_const_time(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
 fn json_resp(body: String) -> Resp {
-    Resp { status: 200, ctype: "application/json; charset=utf-8", body: body.into_bytes() }
+    Resp {
+        status: 200,
+        ctype: "application/json; charset=utf-8",
+        body: body.into_bytes(),
+    }
 }
 
 fn route(r: &Req, app: &App) -> Resp {
-    let own = [format!("127.0.0.1:{}", app.port), format!("localhost:{}", app.port)];
+    let own = [
+        format!("127.0.0.1:{}", app.port),
+        format!("localhost:{}", app.port),
+    ];
     if !r.headers.get("host").is_some_and(|h| own.contains(h)) {
         return text_resp(403, "host non consentito");
     }
     match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/") => {
-            let ok = parse_form(&r.query).get("t").is_some_and(|t| eq_const_time(t, &app.token));
+            let ok = parse_form(&r.query)
+                .get("t")
+                .is_some_and(|t| eq_const_time(t, &app.token));
             if !ok {
                 return text_resp(403, "token mancante o errato: apri LoneCode dal programma");
             }
@@ -286,8 +330,16 @@ fn route(r: &Req, app: &App) -> Resp {
                 body: PAGE.replace("{{VERSION}}", crate::VERSION).into_bytes(),
             }
         }
-        ("GET", "/logo.png") => Resp { status: 200, ctype: "image/png", body: LOGO.to_vec() },
-        ("GET", "/logo-mask.png") => Resp { status: 200, ctype: "image/png", body: LOGO_MASK.to_vec() },
+        ("GET", "/logo.png") => Resp {
+            status: 200,
+            ctype: "image/png",
+            body: LOGO.to_vec(),
+        },
+        ("GET", "/logo-mask.png") => Resp {
+            status: 200,
+            ctype: "image/png",
+            body: LOGO_MASK.to_vec(),
+        },
         ("POST", p) if p.starts_with("/api/") => api(&p[5..], r, app, &own),
         _ => text_resp(404, "non trovato"),
     }
@@ -300,7 +352,11 @@ fn api(name: &str, r: &Req, app: &App, own: &[String; 2]) -> Resp {
             return text_resp(403, "origine non consentita");
         }
     }
-    if !r.headers.get("x-lc-token").is_some_and(|t| eq_const_time(t, &app.token)) {
+    if !r
+        .headers
+        .get("x-lc-token")
+        .is_some_and(|t| eq_const_time(t, &app.token))
+    {
         return text_resp(403, "token errato");
     }
     match name {
@@ -338,7 +394,8 @@ mod tests {
     fn start() -> (Arc<App>, thread::JoinHandle<()>) {
         let (l, app) = bind().unwrap();
         let a = Arc::clone(&app);
-        let h = thread::spawn(move || serve(l, a, Duration::from_secs(60), Duration::from_secs(60)));
+        let h =
+            thread::spawn(move || serve(l, a, Duration::from_secs(60), Duration::from_secs(60)));
         (app, h)
     }
 
@@ -352,11 +409,24 @@ mod tests {
     }
 
     fn get(app: &App, path: &str, host: &str) -> String {
-        http(app.port, &format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n"))
+        http(
+            app.port,
+            &format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n"),
+        )
     }
 
-    fn post(app: &App, name: &str, body: &str, token: Option<&str>, origin: Option<&str>) -> String {
-        let mut h = format!("POST /api/{name} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: {}\r\n", app.port, body.len());
+    fn post(
+        app: &App,
+        name: &str,
+        body: &str,
+        token: Option<&str>,
+        origin: Option<&str>,
+    ) -> String {
+        let mut h = format!(
+            "POST /api/{name} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: {}\r\n",
+            app.port,
+            body.len()
+        );
         if let Some(t) = token {
             h.push_str(&format!("X-LC-Token: {t}\r\n"));
         }
@@ -402,9 +472,14 @@ mod tests {
         assert!(get(&app, "/", &host).starts_with("HTTP/1.1 403"));
         assert!(get(&app, "/?t=sbagliato", &host).starts_with("HTTP/1.1 403"));
         // DNS rebinding: stessa porta ma host diverso.
-        assert!(get(&app, &format!("/?t={}", app.token), "evil.example").starts_with("HTTP/1.1 403"));
+        assert!(
+            get(&app, &format!("/?t={}", app.token), "evil.example").starts_with("HTTP/1.1 403")
+        );
         assert!(get(&app, "/logo.png", &host).starts_with("HTTP/1.1 200"));
-        assert!(get(&app, "/logo-mask.png", &host).starts_with("HTTP/1.1 200"), "sagoma del logo");
+        assert!(
+            get(&app, "/logo-mask.png", &host).starts_with("HTTP/1.1 200"),
+            "sagoma del logo"
+        );
         assert!(get(&app, "/altro", &host).starts_with("HTTP/1.1 404"));
         stop(&app, h);
     }
@@ -424,9 +499,22 @@ mod tests {
         let t = app.token.clone();
         assert!(post(&app, "version", "", None, None).starts_with("HTTP/1.1 403"));
         assert!(post(&app, "version", "", Some("no"), None).starts_with("HTTP/1.1 403"));
-        assert!(post(&app, "version", "", Some(&t), Some("http://evil.example")).starts_with("HTTP/1.1 403"));
-        let ok = post(&app, "version", "", Some(&t), Some(&format!("http://127.0.0.1:{}", app.port)));
-        assert!(ok.starts_with("HTTP/1.1 200") && ok.contains(r#""ok":true"#) && ok.contains("LoneCode"));
+        assert!(
+            post(&app, "version", "", Some(&t), Some("http://evil.example"))
+                .starts_with("HTTP/1.1 403")
+        );
+        let ok = post(
+            &app,
+            "version",
+            "",
+            Some(&t),
+            Some(&format!("http://127.0.0.1:{}", app.port)),
+        );
+        assert!(
+            ok.starts_with("HTTP/1.1 200")
+                && ok.contains(r#""ok":true"#)
+                && ok.contains("LoneCode")
+        );
         // GET sull'API non è permesso.
         let g = get(&app, "/api/version", &format!("127.0.0.1:{}", app.port));
         assert!(g.starts_with("HTTP/1.1 404"));
@@ -454,7 +542,11 @@ mod tests {
         let f = d.join("n.txt");
         let content = "riga è\n".repeat(50_000); // ~400 KB: oltre un singolo pacchetto
         let enc: String = content.bytes().map(|b| format!("%{b:02X}")).collect();
-        let body = format!("path={}&content={}", f.to_str().unwrap().replace('/', "%2F"), enc);
+        let body = format!(
+            "path={}&content={}",
+            f.to_str().unwrap().replace('/', "%2F"),
+            enc
+        );
         let r = post(&app, "write", &body, Some(&t), None);
         assert!(r.contains(r#""ok":true"#), "{}", &r[..r.len().min(300)]);
         assert_eq!(fs::read_to_string(&f).unwrap(), content);
@@ -482,7 +574,8 @@ mod tests {
     fn exits_when_pings_stop() {
         let (l, app) = bind().unwrap();
         let a = Arc::clone(&app);
-        let h = thread::spawn(move || serve(l, a, Duration::from_millis(200), Duration::from_secs(60)));
+        let h =
+            thread::spawn(move || serve(l, a, Duration::from_millis(200), Duration::from_secs(60)));
         let t = app.token.clone();
         assert!(post(&app, "ping", "", Some(&t), None).contains(r#""ok":true"#));
         h.join().unwrap(); // senza altri ping, si chiude da solo
@@ -493,10 +586,15 @@ mod tests {
         let (app, h) = start();
         let _ = http(app.port, "\r\n\r\n");
         let _ = http(app.port, "GET\r\n\r\n");
-        let big = format!("POST /api/x HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 99999999\r\n\r\n", app.port);
+        let big = format!(
+            "POST /api/x HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 99999999\r\n\r\n",
+            app.port
+        );
         assert!(http(app.port, &big).starts_with("HTTP/1.1 400"));
         // il server continua a rispondere
-        assert!(get(&app, "/logo.png", &format!("127.0.0.1:{}", app.port)).starts_with("HTTP/1.1 200"));
+        assert!(
+            get(&app, "/logo.png", &format!("127.0.0.1:{}", app.port)).starts_with("HTTP/1.1 200")
+        );
         stop(&app, h);
     }
 }
@@ -526,18 +624,45 @@ mod page_tests {
 
     #[test]
     fn page_has_no_leftover_removed_tools_and_has_required_ones() {
-        let tabs = PAGE.split("const TOOLS = [").nth(1).and_then(|s| s.split("];").next()).unwrap_or("");
-        for want in ["Sicurezza", "Cerca", "Confronta", "Utili", "Snapshot", "Catalogo"] {
+        let tabs = PAGE
+            .split("const TOOLS = [")
+            .nth(1)
+            .and_then(|s| s.split("];").next())
+            .unwrap_or("");
+        for want in [
+            "Sicurezza",
+            "Cerca",
+            "Confronta",
+            "Utili",
+            "Snapshot",
+            "Catalogo",
+        ] {
             assert!(tabs.contains(want), "scheda mancante: {want}");
         }
         for gone in ["Linguaggi", "Scarica linguaggi", "Esegui", "label: \"Git\""] {
-            assert!(!tabs.contains(gone), "scheda da rimuovere ancora presente: {gone}");
+            assert!(
+                !tabs.contains(gone),
+                "scheda da rimuovere ancora presente: {gone}"
+            );
         }
-        assert_eq!(PAGE.matches("const UPD_LABEL").count(), 1, "ogni file JS incluso una volta sola");
+        assert_eq!(
+            PAGE.matches("const UPD_LABEL").count(),
+            1,
+            "ogni file JS incluso una volta sola"
+        );
         assert_eq!(PAGE.matches("function cloneDialog").count(), 1);
-        assert!(PAGE.contains("Repository recenti…") && PAGE.contains("function utiliRepoGroup"), "Clona/Recenti vivono in Utili");
-        assert!(PAGE.contains("<span class=\"ver\" title=\"Versione installata\">v.{{VERSION}}") || PAGE.contains("v.{{VERSION}}"));
+        assert!(
+            PAGE.contains("Repository recenti…") && PAGE.contains("function utiliRepoGroup"),
+            "Clona/Recenti vivono in Utili"
+        );
+        assert!(
+            PAGE.contains("<span class=\"ver\" title=\"Versione installata\">v.{{VERSION}}")
+                || PAGE.contains("v.{{VERSION}}")
+        );
         assert!(PAGE.contains("Pulisci codice") && PAGE.contains("id=\"run\""));
-        assert!(!PAGE.contains("confirm(") && !PAGE.contains("prompt("), "niente confirm/prompt del browser");
+        assert!(
+            !PAGE.contains("confirm(") && !PAGE.contains("prompt("),
+            "niente confirm/prompt del browser"
+        );
     }
 }

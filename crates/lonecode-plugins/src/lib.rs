@@ -37,7 +37,8 @@ pub enum ManifestError {
 fn valid_id(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 64
-        && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         && !s.starts_with('-')
         && !s.ends_with('-')
 }
@@ -45,11 +46,16 @@ fn valid_id(s: &str) -> bool {
 /// `MAGGIORE.MINORE.PATCH`, solo numeri.
 fn valid_version(s: &str) -> bool {
     let parts: Vec<&str> = s.split('.').collect();
-    parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.len() <= 9 && p.chars().all(|c| c.is_ascii_digit()))
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.len() <= 9 && p.chars().all(|c| c.is_ascii_digit()))
 }
 
 fn unquote(v: &str) -> Option<&str> {
-    v.strip_prefix('"')?.strip_suffix('"').filter(|s| !s.contains('"'))
+    v.strip_prefix('"')?
+        .strip_suffix('"')
+        .filter(|s| !s.contains('"'))
 }
 
 fn parse_permission(s: &str) -> Result<Permission, ManifestError> {
@@ -88,26 +94,51 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let (key, value) = line.split_once('=').ok_or(ManifestError::InvalidLine(i + 1))?;
+        let (key, value) = line
+            .split_once('=')
+            .ok_or(ManifestError::InvalidLine(i + 1))?;
         let (key, value) = (key.trim(), value.trim());
-        let dup = |slot_taken: bool| if slot_taken { Err(ManifestError::DuplicateField(key.to_string())) } else { Ok(()) };
+        let dup = |slot_taken: bool| {
+            if slot_taken {
+                Err(ManifestError::DuplicateField(key.to_string()))
+            } else {
+                Ok(())
+            }
+        };
         match key {
             "id" => {
                 dup(id.is_some())?;
-                id = Some(unquote(value).ok_or(ManifestError::InvalidLine(i + 1))?.to_string());
+                id = Some(
+                    unquote(value)
+                        .ok_or(ManifestError::InvalidLine(i + 1))?
+                        .to_string(),
+                );
             }
             "name" => {
                 dup(name.is_some())?;
-                name = Some(unquote(value).ok_or(ManifestError::InvalidLine(i + 1))?.to_string());
+                name = Some(
+                    unquote(value)
+                        .ok_or(ManifestError::InvalidLine(i + 1))?
+                        .to_string(),
+                );
             }
             "version" => {
                 dup(version.is_some())?;
-                version = Some(unquote(value).ok_or(ManifestError::InvalidLine(i + 1))?.to_string());
+                version = Some(
+                    unquote(value)
+                        .ok_or(ManifestError::InvalidLine(i + 1))?
+                        .to_string(),
+                );
             }
             "permissions" => {
                 dup(perms.is_some())?;
                 let items = parse_list(value).ok_or(ManifestError::InvalidLine(i + 1))?;
-                perms = Some(items.into_iter().map(parse_permission).collect::<Result<Vec<_>, _>>()?);
+                perms = Some(
+                    items
+                        .into_iter()
+                        .map(parse_permission)
+                        .collect::<Result<Vec<_>, _>>()?,
+                );
             }
             other => return Err(ManifestError::UnknownField(other.to_string())),
         }
@@ -157,7 +188,13 @@ permissions = ["network", "read:/progetto/src"]
     fn parses_valid_manifest() {
         let m = parse_manifest(OK).unwrap();
         assert_eq!(m.id, "mio-plugin");
-        assert_eq!(m.permissions, vec![Permission::Network, Permission::ReadPath("/progetto/src".into())]);
+        assert_eq!(
+            m.permissions,
+            vec![
+                Permission::Network,
+                Permission::ReadPath("/progetto/src".into())
+            ]
+        );
     }
 
     #[test]
@@ -179,34 +216,79 @@ permissions = ["network", "read:/progetto/src"]
 
     #[test]
     fn missing_fields() {
-        assert_eq!(parse_manifest("name = \"A\"\nversion = \"1.0.0\"").unwrap_err(), ManifestError::MissingField("id"));
-        assert_eq!(parse_manifest("id = \"a\"\nversion = \"1.0.0\"").unwrap_err(), ManifestError::MissingField("name"));
+        assert_eq!(
+            parse_manifest("name = \"A\"\nversion = \"1.0.0\"").unwrap_err(),
+            ManifestError::MissingField("id")
+        );
+        assert_eq!(
+            parse_manifest("id = \"a\"\nversion = \"1.0.0\"").unwrap_err(),
+            ManifestError::MissingField("name")
+        );
     }
 
     #[test]
     fn rejects_bad_id_and_version() {
-        let t = |id: &str, v: &str| parse_manifest(&format!("id = \"{id}\"\nname = \"N\"\nversion = \"{v}\""));
-        assert!(matches!(t("Maiuscolo", "1.0.0"), Err(ManifestError::InvalidId(_))));
-        assert!(matches!(t("../x", "1.0.0"), Err(ManifestError::InvalidId(_))));
+        let t = |id: &str, v: &str| {
+            parse_manifest(&format!("id = \"{id}\"\nname = \"N\"\nversion = \"{v}\""))
+        };
+        assert!(matches!(
+            t("Maiuscolo", "1.0.0"),
+            Err(ManifestError::InvalidId(_))
+        ));
+        assert!(matches!(
+            t("../x", "1.0.0"),
+            Err(ManifestError::InvalidId(_))
+        ));
         assert!(matches!(t("-a", "1.0.0"), Err(ManifestError::InvalidId(_))));
-        assert!(matches!(t("a", "1.0"), Err(ManifestError::InvalidVersion(_))));
-        assert!(matches!(t("a", "1.0.x"), Err(ManifestError::InvalidVersion(_))));
+        assert!(matches!(
+            t("a", "1.0"),
+            Err(ManifestError::InvalidVersion(_))
+        ));
+        assert!(matches!(
+            t("a", "1.0.x"),
+            Err(ManifestError::InvalidVersion(_))
+        ));
     }
 
     #[test]
     fn rejects_bad_permissions() {
-        let t = |p: &str| parse_manifest(&format!("id = \"a\"\nname = \"N\"\nversion = \"1.0.0\"\npermissions = [{p}]"));
-        assert!(matches!(t("\"root\""), Err(ManifestError::InvalidPermission(_))));
-        assert!(matches!(t("\"read:relativo\""), Err(ManifestError::InvalidPermission(_))));
-        assert!(matches!(t("\"read:/a/../etc\""), Err(ManifestError::InvalidPermission(_))));
-        assert!(matches!(t("\"exec:/bin\""), Err(ManifestError::InvalidPermission(_))));
+        let t = |p: &str| {
+            parse_manifest(&format!(
+                "id = \"a\"\nname = \"N\"\nversion = \"1.0.0\"\npermissions = [{p}]"
+            ))
+        };
+        assert!(matches!(
+            t("\"root\""),
+            Err(ManifestError::InvalidPermission(_))
+        ));
+        assert!(matches!(
+            t("\"read:relativo\""),
+            Err(ManifestError::InvalidPermission(_))
+        ));
+        assert!(matches!(
+            t("\"read:/a/../etc\""),
+            Err(ManifestError::InvalidPermission(_))
+        ));
+        assert!(matches!(
+            t("\"exec:/bin\""),
+            Err(ManifestError::InvalidPermission(_))
+        ));
     }
 
     #[test]
     fn rejects_unknown_and_duplicate_fields() {
         let base = "id = \"a\"\nname = \"N\"\nversion = \"1.0.0\"\n";
-        assert!(matches!(parse_manifest(&format!("{base}extra = \"x\"")), Err(ManifestError::UnknownField(_))));
-        assert!(matches!(parse_manifest(&format!("{base}id = \"b\"")), Err(ManifestError::DuplicateField(_))));
-        assert!(matches!(parse_manifest("senza uguale"), Err(ManifestError::InvalidLine(1))));
+        assert!(matches!(
+            parse_manifest(&format!("{base}extra = \"x\"")),
+            Err(ManifestError::UnknownField(_))
+        ));
+        assert!(matches!(
+            parse_manifest(&format!("{base}id = \"b\"")),
+            Err(ManifestError::DuplicateField(_))
+        ));
+        assert!(matches!(
+            parse_manifest("senza uguale"),
+            Err(ManifestError::InvalidLine(1))
+        ));
     }
 }

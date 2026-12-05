@@ -15,7 +15,10 @@ use std::time::Duration;
 pub enum GitError {
     Run(RunError),
     /// git è terminato con errore; contiene stderr.
-    Failed { code: Option<i32>, stderr: String },
+    Failed {
+        code: Option<i32>,
+        stderr: String,
+    },
     /// Argomento rifiutato (es. nome che inizia con `-`).
     InvalidArgument(String),
 }
@@ -24,7 +27,9 @@ impl std::fmt::Display for GitError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             GitError::Run(e) => write!(f, "impossibile eseguire git: {e:?}"),
-            GitError::Failed { code, stderr } => write!(f, "git ha fallito ({code:?}): {}", stderr.trim()),
+            GitError::Failed { code, stderr } => {
+                write!(f, "git ha fallito ({code:?}): {}", stderr.trim())
+            }
             GitError::InvalidArgument(a) => write!(f, "argomento non valido: {a:?}"),
         }
     }
@@ -89,7 +94,10 @@ impl Repo {
         };
         let out = run("git", args, &cfg).map_err(GitError::Run)?;
         if out.timed_out || out.exit_code != Some(0) {
-            return Err(GitError::Failed { code: out.exit_code, stderr: out.stderr });
+            return Err(GitError::Failed {
+                code: out.exit_code,
+                stderr: out.stderr,
+            });
         }
         Ok(out)
     }
@@ -102,7 +110,11 @@ impl Repo {
             .filter(|l| l.len() > 3)
             .map(|l| {
                 let mut c = l.chars();
-                StatusEntry { index: c.next().unwrap(), worktree: c.next().unwrap(), path: l[3..].to_string() }
+                StatusEntry {
+                    index: c.next().unwrap(),
+                    worktree: c.next().unwrap(),
+                    path: l[3..].to_string(),
+                }
             })
             .collect())
     }
@@ -119,11 +131,19 @@ impl Repo {
     }
 
     /// Crea un commit con autore esplicito (mai letto dall'ambiente).
-    pub fn commit(&self, message: &str, author_name: &str, author_email: &str) -> Result<CommitInfo, GitError> {
+    pub fn commit(
+        &self,
+        message: &str,
+        author_name: &str,
+        author_email: &str,
+    ) -> Result<CommitInfo, GitError> {
         let name = format!("user.name={author_name}");
         let email = format!("user.email={author_email}");
         self.git(&["-c", &name, "-c", &email, "commit", "-q", "-m", message])?;
-        self.log(1)?.into_iter().next().ok_or(GitError::Failed { code: None, stderr: "nessun commit".into() })
+        self.log(1)?.into_iter().next().ok_or(GitError::Failed {
+            code: None,
+            stderr: "nessun commit".into(),
+        })
     }
 
     pub fn log(&self, max: usize) -> Result<Vec<CommitInfo>, GitError> {
@@ -133,12 +153,19 @@ impl Repo {
             .stdout
             .lines()
             .filter_map(|l| l.split_once('\t'))
-            .map(|(h, s)| CommitInfo { hash: h.to_string(), subject: s.to_string() })
+            .map(|(h, s)| CommitInfo {
+                hash: h.to_string(),
+                subject: s.to_string(),
+            })
             .collect())
     }
 
     pub fn current_branch(&self) -> Result<String, GitError> {
-        Ok(self.git(&["symbolic-ref", "--short", "HEAD"])?.stdout.trim().to_string())
+        Ok(self
+            .git(&["symbolic-ref", "--short", "HEAD"])?
+            .stdout
+            .trim()
+            .to_string())
     }
 
     pub fn branches(&self) -> Result<Vec<String>, GitError> {
@@ -152,13 +179,29 @@ impl Repo {
 
     pub fn checkout(&self, branch: &str) -> Result<(), GitError> {
         // `checkout <rev> --` evita ambiguità tra rami e percorsi.
-        self.git(&["checkout", "-q", safe_name(branch)?, "--"]).map(|_| ())
+        self.git(&["checkout", "-q", safe_name(branch)?, "--"])
+            .map(|_| ())
     }
 
-    pub fn merge(&self, branch: &str, author_name: &str, author_email: &str) -> Result<(), GitError> {
+    pub fn merge(
+        &self,
+        branch: &str,
+        author_name: &str,
+        author_email: &str,
+    ) -> Result<(), GitError> {
         let name = format!("user.name={author_name}");
         let email = format!("user.email={author_email}");
-        self.git(&["-c", &name, "-c", &email, "merge", "--no-edit", "-q", safe_name(branch)?]).map(|_| ())
+        self.git(&[
+            "-c",
+            &name,
+            "-c",
+            &email,
+            "merge",
+            "--no-edit",
+            "-q",
+            safe_name(branch)?,
+        ])
+        .map(|_| ())
     }
 
     /// Toglie dall'indice (stage) i percorsi indicati, senza toccare i file.
@@ -175,19 +218,33 @@ impl Repo {
 
     /// Cartella principale del repository (errore se `path` non è in un repository).
     pub fn toplevel(&self) -> Result<String, GitError> {
-        Ok(self.git(&["rev-parse", "--show-toplevel"])?.stdout.trim().to_string())
+        Ok(self
+            .git(&["rev-parse", "--show-toplevel"])?
+            .stdout
+            .trim()
+            .to_string())
     }
 
     /// Cronologia di un solo file: (hash, timestamp unix, oggetto).
     pub fn log_path(&self, path: &str, max: usize) -> Result<Vec<(String, i64, String)>, GitError> {
         let n = format!("-{max}");
-        let out = self.git(&["log", &n, "--format=%H%x09%ct%x09%s", "--", safe_name(path)?])?;
+        let out = self.git(&[
+            "log",
+            &n,
+            "--format=%H%x09%ct%x09%s",
+            "--",
+            safe_name(path)?,
+        ])?;
         Ok(out
             .stdout
             .lines()
             .filter_map(|l| {
                 let mut f = l.splitn(3, '\t');
-                Some((f.next()?.to_string(), f.next()?.parse().ok()?, f.next()?.to_string()))
+                Some((
+                    f.next()?.to_string(),
+                    f.next()?.parse().ok()?,
+                    f.next()?.to_string(),
+                ))
             })
             .collect())
     }
@@ -214,7 +271,11 @@ impl Repo {
 
     /// Diff testuale delle modifiche non ancora in indice (o in indice, con `staged`).
     pub fn diff(&self, staged: bool) -> Result<String, GitError> {
-        let args: &[&str] = if staged { &["diff", "--cached"] } else { &["diff"] };
+        let args: &[&str] = if staged {
+            &["diff", "--cached"]
+        } else {
+            &["diff"]
+        };
         Ok(self.git(args)?.stdout)
     }
     /// Nomi dei remoti con indirizzo (senza eventuali credenziali nell'URL).
@@ -222,7 +283,10 @@ impl Repo {
         let names = self.git(&["remote"])?.stdout;
         let mut v = Vec::new();
         for n in names.lines().filter(|l| !l.is_empty()) {
-            let url = self.git(&["remote", "get-url", "--", n]).map(|o| o.stdout.trim().to_string()).unwrap_or_default();
+            let url = self
+                .git(&["remote", "get-url", "--", n])
+                .map(|o| o.stdout.trim().to_string())
+                .unwrap_or_default();
             v.push((n.to_string(), sanitize_url(&url)));
         }
         Ok(v)
@@ -230,7 +294,12 @@ impl Repo {
 
     /// Collega un server remoto. Il nome è controllato; l'indirizzo va validato prima con `validate_clone_url`.
     pub fn remote_add(&self, name: &str, url: &str) -> Result<(), GitError> {
-        let ok = !name.is_empty() && name.len() <= 50 && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c)) && !name.starts_with(['-', '.']);
+        let ok = !name.is_empty()
+            && name.len() <= 50
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
+            && !name.starts_with(['-', '.']);
         if !ok {
             return Err(GitError::InvalidArgument(name.to_string()));
         }
@@ -239,17 +308,23 @@ impl Repo {
 
     /// Toglie un server remoto dalla configurazione (non tocca i commit locali).
     pub fn remote_remove(&self, name: &str) -> Result<(), GitError> {
-        self.git(&["remote", "remove", "--", safe_name(name)?]).map(|_| ())
+        self.git(&["remote", "remove", "--", safe_name(name)?])
+            .map(|_| ())
     }
 
     /// Ramo remoto seguito dal ramo attuale (es. `origin/main`), se c'è.
     pub fn upstream(&self) -> Option<String> {
-        self.git(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).ok().map(|o| o.stdout.trim().to_string()).filter(|s| !s.is_empty())
+        self.git(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])
+            .ok()
+            .map(|o| o.stdout.trim().to_string())
+            .filter(|s| !s.is_empty())
     }
 
     /// (commit avanti, commit indietro) rispetto al ramo remoto seguito.
     pub fn ahead_behind(&self) -> Option<(usize, usize)> {
-        let o = self.git(&["rev-list", "--left-right", "--count", "HEAD...@{u}"]).ok()?;
+        let o = self
+            .git(&["rev-list", "--left-right", "--count", "HEAD...@{u}"])
+            .ok()?;
         let mut it = o.stdout.split_whitespace();
         Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
     }
@@ -263,7 +338,15 @@ impl Repo {
             let not = format!("--remotes={remote}");
             self.git(&["log", "-200", "--format=%H%x09%s", "HEAD", "--not", &not])?
         };
-        Ok(out.stdout.lines().filter_map(|l| l.split_once('\t')).map(|(h, s)| CommitInfo { hash: h.to_string(), subject: s.to_string() }).collect())
+        Ok(out
+            .stdout
+            .lines()
+            .filter_map(|l| l.split_once('\t'))
+            .map(|(h, s)| CommitInfo {
+                hash: h.to_string(),
+                subject: s.to_string(),
+            })
+            .collect())
     }
 
     /// Cronologia del ramo attuale: (hash, timestamp, autore, oggetto).
@@ -275,33 +358,61 @@ impl Repo {
             .lines()
             .filter_map(|l| {
                 let mut f = l.splitn(4, '\t');
-                Some((f.next()?.to_string(), f.next()?.parse().ok()?, f.next()?.to_string(), f.next()?.to_string()))
+                Some((
+                    f.next()?.to_string(),
+                    f.next()?.parse().ok()?,
+                    f.next()?.to_string(),
+                    f.next()?.to_string(),
+                ))
             })
             .collect())
     }
 
     /// Modifiche introdotte da un commit, oppure differenze tra due commit (`against..hash`).
     pub fn commit_diff(&self, hash: &str, against: Option<&str>) -> Result<String, GitError> {
-        let hex = |h: &str| if h.is_empty() || !h.chars().all(|c| c.is_ascii_hexdigit()) { Err(GitError::InvalidArgument(h.to_string())) } else { Ok(()) };
+        let hex = |h: &str| {
+            if h.is_empty() || !h.chars().all(|c| c.is_ascii_hexdigit()) {
+                Err(GitError::InvalidArgument(h.to_string()))
+            } else {
+                Ok(())
+            }
+        };
         hex(hash)?;
         match against {
             Some(a) => {
                 hex(a)?;
-                Ok(self.git(&["diff", "--no-color", "--stat", "--patch", a, hash])?.stdout)
+                Ok(self
+                    .git(&["diff", "--no-color", "--stat", "--patch", a, hash])?
+                    .stdout)
             }
-            None => Ok(self.git(&["show", "--no-color", "--stat", "--patch", "--format=commit %H%nAutore: %an <%ae>%nData:   %ad%n%n%B", hash])?.stdout),
+            None => Ok(self
+                .git(&[
+                    "show",
+                    "--no-color",
+                    "--stat",
+                    "--patch",
+                    "--format=commit %H%nAutore: %an <%ae>%nData:   %ad%n%n%B",
+                    hash,
+                ])?
+                .stdout),
         }
     }
 
     /// Rami dei remoti (es. `origin/dev`), senza i puntatori `HEAD`.
     pub fn remote_branches(&self) -> Result<Vec<String>, GitError> {
         let out = self.git(&["for-each-ref", "--format=%(refname:short)", "refs/remotes"])?;
-        Ok(out.stdout.lines().filter(|l| l.contains('/') && !l.ends_with("/HEAD")).map(str::to_string).collect())
+        Ok(out
+            .stdout
+            .lines()
+            .filter(|l| l.contains('/') && !l.ends_with("/HEAD"))
+            .map(str::to_string)
+            .collect())
     }
 
     /// `true` se c'è un merge iniziato e non ancora concluso.
     pub fn merge_in_progress(&self) -> bool {
-        self.git(&["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_ok()
+        self.git(&["rev-parse", "-q", "--verify", "MERGE_HEAD"])
+            .is_ok()
     }
 
     /// Annulla un merge in corso e riporta i file com'erano prima.
@@ -310,11 +421,18 @@ impl Repo {
     }
 
     /// Conclude un merge (tutti i conflitti devono essere già risolti e in stage).
-    pub fn merge_continue(&self, author_name: &str, author_email: &str) -> Result<CommitInfo, GitError> {
+    pub fn merge_continue(
+        &self,
+        author_name: &str,
+        author_email: &str,
+    ) -> Result<CommitInfo, GitError> {
         let name = format!("user.name={author_name}");
         let email = format!("user.email={author_email}");
         self.git(&["-c", &name, "-c", &email, "commit", "--no-edit", "-q"])?;
-        self.log(1)?.into_iter().next().ok_or(GitError::Failed { code: None, stderr: "nessun commit".into() })
+        self.log(1)?.into_iter().next().ok_or(GitError::Failed {
+            code: None,
+            stderr: "nessun commit".into(),
+        })
     }
 
     /// Risolve un file in conflitto scegliendo la versione locale (`ours`) o quella in arrivo (`theirs`).
@@ -328,7 +446,10 @@ impl Repo {
     pub fn health(&self) -> Option<String> {
         match self.git(&["rev-parse", "--git-dir"]) {
             Err(e) => Some(e.to_string()),
-            Ok(_) => self.git(&["status", "--porcelain=v1", "-uno"]).err().map(|e| e.to_string()),
+            Ok(_) => self
+                .git(&["status", "--porcelain=v1", "-uno"])
+                .err()
+                .map(|e| e.to_string()),
         }
     }
 }
@@ -341,7 +462,11 @@ pub fn sanitize_url(u: &str) -> String {
         if let Some(rest) = u.strip_prefix(scheme) {
             let (auth, tail) = rest.split_once('/').map_or((rest, ""), |(a, t)| (a, t));
             let host = auth.rsplit_once('@').map_or(auth, |(_, h)| h);
-            return if rest.contains('/') { format!("{scheme}{host}/{tail}") } else { format!("{scheme}{host}") };
+            return if rest.contains('/') {
+                format!("{scheme}{host}/{tail}")
+            } else {
+                format!("{scheme}{host}")
+            };
         }
     }
     u.to_string()
@@ -373,15 +498,25 @@ pub fn validate_clone_url(url: &str) -> Result<UrlKind, String> {
         return Err("l'indirizzo non può iniziare con «-»".into());
     }
     let lower = u.to_ascii_lowercase();
-    for (scheme, kind) in [("https://", UrlKind::Https), ("http://", UrlKind::Http), ("ssh://", UrlKind::Ssh), ("git://", UrlKind::GitProto)] {
+    for (scheme, kind) in [
+        ("https://", UrlKind::Https),
+        ("http://", UrlKind::Http),
+        ("ssh://", UrlKind::Ssh),
+        ("git://", UrlKind::GitProto),
+    ] {
         if let Some(rest) = lower.strip_prefix(scheme) {
             let auth = rest.split('/').next().unwrap_or("");
             let host = auth.rsplit_once('@').map_or(auth, |(_, h)| h);
             if host.is_empty() || !rest.contains('/') {
-                return Err("indirizzo incompleto: manca il server o il percorso della repository".into());
+                return Err(
+                    "indirizzo incompleto: manca il server o il percorso della repository".into(),
+                );
             }
             if let Some((userinfo, _)) = auth.rsplit_once('@') {
-                if (kind == UrlKind::Https || kind == UrlKind::Http) && (userinfo.contains(':') || TOKEN_PREFIXES.iter().any(|p| userinfo.starts_with(p))) {
+                if (kind == UrlKind::Https || kind == UrlKind::Http)
+                    && (userinfo.contains(':')
+                        || TOKEN_PREFIXES.iter().any(|p| userinfo.starts_with(p)))
+                {
                     return Err("non scrivere password o token dentro l'indirizzo: resterebbero in chiaro nella configurazione di Git. Usa il campo «Token» della finestra".into());
                 }
             }
@@ -389,10 +524,15 @@ pub fn validate_clone_url(url: &str) -> Result<UrlKind, String> {
         }
     }
     if lower.contains("::") {
-        return Err("questo tipo di indirizzo (trasporto «::») non è permesso per sicurezza".into());
+        return Err(
+            "questo tipo di indirizzo (trasporto «::») non è permesso per sicurezza".into(),
+        );
     }
     if lower.contains("://") {
-        return Err("protocollo non supportato: usa https://, ssh://, git:// oppure utente@server:percorso".into());
+        return Err(
+            "protocollo non supportato: usa https://, ssh://, git:// oppure utente@server:percorso"
+                .into(),
+        );
     }
     // formato scp: [utente@]server:percorso (non una lettera di unità Windows)
     if let Some((left, right)) = u.split_once(':') {
@@ -412,7 +552,9 @@ pub fn default_folder_name(url: &str) -> String {
     let u = url.trim().trim_end_matches(['/', '\\']);
     let last = u.rsplit(['/', ':', '\\']).next().unwrap_or("");
     let last = last.strip_suffix(".git").unwrap_or(last);
-    last.chars().filter(|c| !matches!(c, '<' | '>' | '"' | '|' | '?' | '*')).collect()
+    last.chars()
+        .filter(|c| !matches!(c, '<' | '>' | '"' | '|' | '?' | '*'))
+        .collect()
 }
 
 /// Controlla il nome della cartella locale (un solo livello, valido su Windows e Unix).
@@ -424,12 +566,16 @@ pub fn valid_folder_name(n: &str) -> Result<(), String> {
         || n.starts_with('-')
         || n.ends_with('.')
         || n.ends_with(' ')
-        || n.chars().any(|c| c.is_control() || "/\\:*?\"<>|".contains(c));
+        || n.chars()
+            .any(|c| c.is_control() || "/\\:*?\"<>|".contains(c));
     if bad {
         return Err(format!("«{n}» non è un nome di cartella valido"));
     }
     let stem = n.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit());
+    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit());
     if reserved {
         return Err(format!("«{n}» è un nome riservato di Windows"));
     }
@@ -439,7 +585,18 @@ pub fn valid_folder_name(n: &str) -> Result<(), String> {
 /// Argomenti di `git clone`: l'indirizzo e la destinazione vanno dopo `--`,
 /// il trasporto `ext::` è disattivato.
 pub fn clone_args(url: &str, dest: &str) -> Vec<String> {
-    ["-c", "protocol.ext.allow=never", "clone", "--progress", "--", url, dest].iter().map(|s| s.to_string()).collect()
+    [
+        "-c",
+        "protocol.ext.allow=never",
+        "clone",
+        "--progress",
+        "--",
+        url,
+        dest,
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
 }
 
 #[cfg(all(test, unix))]
@@ -486,10 +643,19 @@ mod tests {
         let r = temp_repo("basic");
         fs::write(r.path().join("a.txt"), "uno").unwrap();
         let st = r.status().unwrap();
-        assert_eq!(st, vec![StatusEntry { index: '?', worktree: '?', path: "a.txt".into() }]);
+        assert_eq!(
+            st,
+            vec![StatusEntry {
+                index: '?',
+                worktree: '?',
+                path: "a.txt".into()
+            }]
+        );
         r.add(&["a.txt"]).unwrap();
         assert_eq!(r.status().unwrap()[0].index, 'A');
-        let c = r.commit("primo commit", "Clessio", "c@example.com").unwrap();
+        let c = r
+            .commit("primo commit", "Clessio", "c@example.com")
+            .unwrap();
         assert_eq!(c.subject, "primo commit");
         assert!(r.status().unwrap().is_empty());
         assert_eq!(r.log(10).unwrap().len(), 1);
@@ -533,9 +699,18 @@ mod tests {
     #[test]
     fn option_injection_rejected() {
         let r = temp_repo("inj");
-        assert!(matches!(r.create_branch("--delete"), Err(GitError::InvalidArgument(_))));
-        assert!(matches!(r.checkout("-f"), Err(GitError::InvalidArgument(_))));
-        assert!(matches!(r.merge("-x", "C", "c@example.com"), Err(GitError::InvalidArgument(_))));
+        assert!(matches!(
+            r.create_branch("--delete"),
+            Err(GitError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            r.checkout("-f"),
+            Err(GitError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            r.merge("-x", "C", "c@example.com"),
+            Err(GitError::InvalidArgument(_))
+        ));
         cleanup(&r);
     }
 
@@ -548,19 +723,50 @@ mod tests {
     }
     #[test]
     fn urls_are_validated_and_secrets_never_pass() {
-        for ok in ["https://github.com/a/b.git", "http://x.org/a", "ssh://git@host/a/b", "git@github.com:a/b.git", "git://h/x", "gitlab.com:grp/p.git"] {
+        for ok in [
+            "https://github.com/a/b.git",
+            "http://x.org/a",
+            "ssh://git@host/a/b",
+            "git@github.com:a/b.git",
+            "git://h/x",
+            "gitlab.com:grp/p.git",
+        ] {
             assert!(validate_clone_url(ok).is_ok(), "{ok}");
         }
-        for bad in ["", "--upload-pack=x", "-x", "ext::sh -c id", "https://u:pw@h/x", "https://ghp_abc@github.com/a/b", "ftp://h/x", "https://h", "a b", "fd::17", "C:\\niente\\qui", "relativo-inesistente"] {
+        for bad in [
+            "",
+            "--upload-pack=x",
+            "-x",
+            "ext::sh -c id",
+            "https://u:pw@h/x",
+            "https://ghp_abc@github.com/a/b",
+            "ftp://h/x",
+            "https://h",
+            "a b",
+            "fd::17",
+            "C:\\niente\\qui",
+            "relativo-inesistente",
+        ] {
             assert!(validate_clone_url(bad).is_err(), "{bad}");
         }
-        assert_eq!(validate_clone_url("https://utente@bitbucket.org/t/r.git"), Ok(UrlKind::Https));
-        assert_eq!(sanitize_url("https://u:pw@host/a/b.git"), "https://host/a/b.git");
+        assert_eq!(
+            validate_clone_url("https://utente@bitbucket.org/t/r.git"),
+            Ok(UrlKind::Https)
+        );
+        assert_eq!(
+            sanitize_url("https://u:pw@host/a/b.git"),
+            "https://host/a/b.git"
+        );
         assert_eq!(sanitize_url("git@host:a/b"), "git@host:a/b");
-        assert_eq!(default_folder_name("https://github.com/a/progetto.git"), "progetto");
+        assert_eq!(
+            default_folder_name("https://github.com/a/progetto.git"),
+            "progetto"
+        );
         assert_eq!(default_folder_name("git@github.com:a/altro.git/"), "altro");
         assert!(valid_folder_name("ok-1").is_ok());
-        for bad in ["", "..", "a/b", "a\\b", "-x", "con", "NUL.txt", "COM1", "x.", "a:b"] {
+        for bad in [
+            "", "..", "a/b", "a\\b", "-x", "con", "NUL.txt", "COM1", "x.", "a:b",
+        ] {
             assert!(valid_folder_name(bad).is_err(), "{bad}");
         }
         let a = clone_args("u", "d");
@@ -568,7 +774,12 @@ mod tests {
     }
 
     fn g(dir: &Path, args: &[&str]) {
-        let st = std::process::Command::new("git").args(args).current_dir(dir).env("GIT_TERMINAL_PROMPT", "0").status().unwrap();
+        let st = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .status()
+            .unwrap();
         assert!(st.success(), "{args:?}");
     }
 
@@ -583,7 +794,10 @@ mod tests {
         fs::write(a.path().join("f.txt"), "1\n").unwrap();
         a.add(&["f.txt"]).unwrap();
         a.commit("uno", "T", "t@e.com").unwrap();
-        g(a.path(), &["remote", "add", "origin", srv.to_str().unwrap()]);
+        g(
+            a.path(),
+            &["remote", "add", "origin", srv.to_str().unwrap()],
+        );
         assert_eq!(a.remotes().unwrap()[0].0, "origin");
         assert_eq!(a.upstream(), None);
         assert_eq!(a.outgoing("origin").unwrap().len(), 1);
@@ -599,7 +813,10 @@ mod tests {
         g(a.path(), &["push", "-q", "origin", "dev"]);
         g(&base, &["clone", "-q", srv.to_str().unwrap(), "b"]);
         let b = Repo::open(base.join("b"));
-        assert!(b.remote_branches().unwrap().contains(&"origin/dev".to_string()));
+        assert!(b
+            .remote_branches()
+            .unwrap()
+            .contains(&"origin/dev".to_string()));
         b.checkout("dev").unwrap();
         assert_eq!(b.current_branch().unwrap(), "dev");
         assert_eq!(b.upstream().as_deref(), Some("origin/dev"));
@@ -630,17 +847,26 @@ mod tests {
         mk("versione main\n", "main");
         assert!(r.merge("altro", "T", "t@e.com").is_err());
         assert!(r.merge_in_progress());
-        assert!(r.status().unwrap().iter().any(|e| e.index == 'U' || e.worktree == 'U' || (e.index == 'A' && e.worktree == 'A')));
+        assert!(r
+            .status()
+            .unwrap()
+            .iter()
+            .any(|e| e.index == 'U' || e.worktree == 'U' || (e.index == 'A' && e.worktree == 'A')));
         r.merge_abort().unwrap();
         assert!(!r.merge_in_progress());
-        assert_eq!(fs::read_to_string(r.path().join("c.txt")).unwrap(), "versione main\n");
+        assert_eq!(
+            fs::read_to_string(r.path().join("c.txt")).unwrap(),
+            "versione main\n"
+        );
         assert!(r.merge("altro", "T", "t@e.com").is_err());
         r.resolve_with("c.txt", false).unwrap();
-        assert_eq!(fs::read_to_string(r.path().join("c.txt")).unwrap(), "versione altro\n");
+        assert_eq!(
+            fs::read_to_string(r.path().join("c.txt")).unwrap(),
+            "versione altro\n"
+        );
         let c = r.merge_continue("T", "t@e.com").unwrap();
         assert!(c.subject.starts_with("Merge"));
         assert!(!r.merge_in_progress());
         cleanup(&r);
     }
-
 }

@@ -30,21 +30,36 @@ fn utf16(bytes: &[u8], le: bool) -> Result<String, String> {
     if bytes.len() % 2 != 0 {
         return Err("file UTF-16 troncato (lunghezza dispari)".into());
     }
-    let units: Vec<u16> = bytes.chunks_exact(2).map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| {
+            if le {
+                u16::from_le_bytes([c[0], c[1]])
+            } else {
+                u16::from_be_bytes([c[0], c[1]])
+            }
+        })
+        .collect();
     String::from_utf16(&units).map_err(|_| "UTF-16 non valido".to_string())
 }
 
 /// Decodifica i byte di un file di testo.
 pub fn decode(bytes: &[u8]) -> Result<Opened, String> {
     let (enc, raw): (&'static str, String) = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        ("UTF-8 BOM", String::from_utf8(bytes[3..].to_vec()).map_err(|_| "UTF-8 non valido dopo il BOM".to_string())?)
+        (
+            "UTF-8 BOM",
+            String::from_utf8(bytes[3..].to_vec())
+                .map_err(|_| "UTF-8 non valido dopo il BOM".to_string())?,
+        )
     } else if bytes.starts_with(&[0xFF, 0xFE]) {
         ("UTF-16 LE", utf16(&bytes[2..], true)?)
     } else if bytes.starts_with(&[0xFE, 0xFF]) {
         ("UTF-16 BE", utf16(&bytes[2..], false)?)
     } else {
         if bytes.iter().take(8000).any(|&b| b == 0) {
-            return Err("sembra un file binario (contiene byte nulli): non lo apro come testo".into());
+            return Err(
+                "sembra un file binario (contiene byte nulli): non lo apro come testo".into(),
+            );
         }
         match String::from_utf8(bytes.to_vec()) {
             Ok(s) => ("UTF-8", s),
@@ -62,8 +77,17 @@ pub fn decode(bytes: &[u8]) -> Result<Opened, String> {
     } else {
         "LF"
     };
-    let text = if crlf + cr > 0 { raw.replace("\r\n", "\n").replace('\r', "\n") } else { raw };
-    Ok(Opened { text, enc, eol, mixed_eol: kinds > 1 })
+    let text = if crlf + cr > 0 {
+        raw.replace("\r\n", "\n").replace('\r', "\n")
+    } else {
+        raw
+    };
+    Ok(Opened {
+        text,
+        enc,
+        eol,
+        mixed_eol: kinds > 1,
+    })
 }
 
 /// Codifica il testo (con LF) con la codifica e la fine riga scelte.
@@ -83,12 +107,14 @@ pub fn encode(text: &str, enc: &str, eol: &str) -> Result<Vec<u8>, String> {
         }
         "UTF-16 LE" => {
             let mut v = vec![0xFF, 0xFE];
-            t.encode_utf16().for_each(|u| v.extend_from_slice(&u.to_le_bytes()));
+            t.encode_utf16()
+                .for_each(|u| v.extend_from_slice(&u.to_le_bytes()));
             v
         }
         "UTF-16 BE" => {
             let mut v = vec![0xFE, 0xFF];
-            t.encode_utf16().for_each(|u| v.extend_from_slice(&u.to_be_bytes()));
+            t.encode_utf16()
+                .for_each(|u| v.extend_from_slice(&u.to_be_bytes()));
             v
         }
         "Latin-1" => {
@@ -96,7 +122,9 @@ pub fn encode(text: &str, enc: &str, eol: &str) -> Result<Vec<u8>, String> {
             for c in t.chars() {
                 let n = c as u32;
                 if n > 0xFF {
-                    return Err(format!("il carattere «{c}» non esiste in Latin-1: scegli UTF-8 come codifica"));
+                    return Err(format!(
+                        "il carattere «{c}» non esiste in Latin-1: scegli UTF-8 come codifica"
+                    ));
                 }
                 v.push(n as u8);
             }
@@ -107,7 +135,10 @@ pub fn encode(text: &str, enc: &str, eol: &str) -> Result<Vec<u8>, String> {
 }
 
 pub fn mtime_ms(meta: &fs::Metadata) -> u128 {
-    meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis())
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis())
 }
 
 pub fn open(path: &str) -> Result<(Opened, u128, u64), String> {
@@ -116,7 +147,11 @@ pub fn open(path: &str) -> Result<(Opened, u128, u64), String> {
         return Err(format!("{path}: non è un file"));
     }
     if meta.len() > MAX_FILE {
-        return Err(format!("{path}: file troppo grande ({} MB; massimo {} MB)", meta.len() / (1024 * 1024), MAX_FILE / (1024 * 1024)));
+        return Err(format!(
+            "{path}: file troppo grande ({} MB; massimo {} MB)",
+            meta.len() / (1024 * 1024),
+            MAX_FILE / (1024 * 1024)
+        ));
     }
     let bytes = fs::read(path).map_err(|e| format!("{path}: {}", io_msg(&e)))?;
     let o = decode(&bytes).map_err(|e| format!("{path}: {e}"))?;
@@ -128,7 +163,9 @@ pub fn io_msg(e: &std::io::Error) -> String {
     use std::io::ErrorKind::*;
     match e.kind() {
         NotFound => "non trovato".into(),
-        PermissionDenied => "accesso negato (permessi insufficienti o file in uso da un altro programma)".into(),
+        PermissionDenied => {
+            "accesso negato (permessi insufficienti o file in uso da un altro programma)".into()
+        }
         _ => e.to_string(),
     }
 }
@@ -166,8 +203,13 @@ pub fn hist_push(cfg: &Path, file: &str, old: &[u8]) -> Result<(), String> {
 
 /// Id (millisecondi) delle versioni salvate, dalla più recente.
 pub fn hist_ids(cfg: &Path, file: &str) -> Vec<u128> {
-    let Ok(rd) = fs::read_dir(hist_dir(cfg, file)) else { return Vec::new() };
-    let mut v: Vec<u128> = rd.flatten().filter_map(|e| e.file_name().to_str()?.strip_suffix(".bak")?.parse().ok()).collect();
+    let Ok(rd) = fs::read_dir(hist_dir(cfg, file)) else {
+        return Vec::new();
+    };
+    let mut v: Vec<u128> = rd
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.strip_suffix(".bak")?.parse().ok())
+        .collect();
     v.sort_unstable_by(|a, b| b.cmp(a));
     v
 }
@@ -209,7 +251,10 @@ pub fn save(cfg: Option<&Path>, r: &SaveReq) -> Result<u128, SaveError> {
     let other = |s: String| SaveError::Other(s);
     let bytes = encode(r.content, r.enc, r.eol).map_err(other)?;
     if bytes.len() as u64 > MAX_FILE {
-        return Err(other(format!("contenuto troppo grande (massimo {} MB)", MAX_FILE / (1024 * 1024))));
+        return Err(other(format!(
+            "contenuto troppo grande (massimo {} MB)",
+            MAX_FILE / (1024 * 1024)
+        )));
     }
     let path = Path::new(r.path);
     if let Ok(meta) = fs::metadata(path) {
@@ -248,14 +293,18 @@ pub fn save(cfg: Option<&Path>, r: &SaveReq) -> Result<u128, SaveError> {
 // ------------------------------------------------------------------ bozze
 
 fn draft_file(cfg: &Path, file: &str) -> PathBuf {
-    cfg.join("recovery").join(format!("{}.draft", short_hash(file)))
+    cfg.join("recovery")
+        .join(format!("{}.draft", short_hash(file)))
 }
 
 pub fn draft_save(cfg: &Path, file: &str, content: &str) -> Result<(), String> {
     if content.len() > MAX_DRAFT {
         return Err("file troppo grande per la bozza di recupero".into());
     }
-    write_atomic(&draft_file(cfg, file), format!("{file}\n{content}").as_bytes())
+    write_atomic(
+        &draft_file(cfg, file),
+        format!("{file}\n{content}").as_bytes(),
+    )
 }
 
 pub fn draft_clear(cfg: &Path, file: &str) {
@@ -264,15 +313,21 @@ pub fn draft_clear(cfg: &Path, file: &str) {
 
 /// (percorso, contenuto, data) delle bozze presenti.
 pub fn draft_list(cfg: &Path) -> Vec<(String, String, u128)> {
-    let Ok(rd) = fs::read_dir(cfg.join("recovery")) else { return Vec::new() };
+    let Ok(rd) = fs::read_dir(cfg.join("recovery")) else {
+        return Vec::new();
+    };
     let mut v = Vec::new();
     for e in rd.flatten() {
         let p = e.path();
         if p.extension().and_then(|x| x.to_str()) != Some("draft") {
             continue;
         }
-        let Ok(t) = fs::read_to_string(&p) else { continue };
-        let Some((path, content)) = t.split_once('\n') else { continue };
+        let Ok(t) = fs::read_to_string(&p) else {
+            continue;
+        };
+        let Some((path, content)) = t.split_once('\n') else {
+            continue;
+        };
         let ms = e.metadata().map(|m| mtime_ms(&m)).unwrap_or(0);
         v.push((path.to_string(), content.to_string(), ms));
     }
@@ -292,15 +347,28 @@ mod tests {
     }
 
     fn req<'a>(path: &'a str, content: &'a str) -> SaveReq<'a> {
-        SaveReq { path, content, enc: "UTF-8", eol: "LF", expect_mtime: None, force: false }
+        SaveReq {
+            path,
+            content,
+            enc: "UTF-8",
+            eol: "LF",
+            expect_mtime: None,
+            force: false,
+        }
     }
 
     #[test]
     fn detects_encodings_and_line_endings() {
         let o = decode("ciao\nè\n".as_bytes()).unwrap();
-        assert_eq!((o.enc, o.eol, o.text.as_str()), ("UTF-8", "LF", "ciao\nè\n"));
+        assert_eq!(
+            (o.enc, o.eol, o.text.as_str()),
+            ("UTF-8", "LF", "ciao\nè\n")
+        );
         let o = decode(b"a\r\nb\r\n").unwrap();
-        assert_eq!((o.eol, o.text.as_str(), o.mixed_eol), ("CRLF", "a\nb\n", false));
+        assert_eq!(
+            (o.eol, o.text.as_str(), o.mixed_eol),
+            ("CRLF", "a\nb\n", false)
+        );
         let o = decode(b"a\rb\r").unwrap();
         assert_eq!((o.eol, o.text.as_str()), ("CR", "a\nb\n"));
         let o = decode(b"a\r\nb\nc\r\n").unwrap();
@@ -324,7 +392,11 @@ mod tests {
             for eol in EOLS {
                 let b = encode(text, enc, eol).unwrap();
                 let o = decode(&b).unwrap();
-                assert_eq!((o.enc, o.eol, o.text.as_str()), (enc, eol, text), "{enc} {eol}");
+                assert_eq!(
+                    (o.enc, o.eol, o.text.as_str()),
+                    (enc, eol, text),
+                    "{enc} {eol}"
+                );
             }
         }
         let b = encode("café\n", "Latin-1", "CRLF").unwrap();
@@ -341,7 +413,15 @@ mod tests {
         fs::write(&f, b"\xEF\xBB\xBFuno\r\ndue\r\n").unwrap();
         let (o, _, _) = open(f.to_str().unwrap()).unwrap();
         let edited = o.text.replace("due", "tre");
-        save(None, &SaveReq { enc: o.enc, eol: o.eol, ..req(f.to_str().unwrap(), &edited) }).unwrap();
+        save(
+            None,
+            &SaveReq {
+                enc: o.enc,
+                eol: o.eol,
+                ..req(f.to_str().unwrap(), &edited)
+            },
+        )
+        .unwrap();
         assert_eq!(fs::read(&f).unwrap(), b"\xEF\xBB\xBFuno\r\ntre\r\n");
         assert!(!d.join("w.txt.lonecode-tmp").exists());
         let _ = fs::remove_dir_all(&d);
@@ -387,11 +467,34 @@ mod tests {
         // un altro programma modifica il file (e la data cambia)
         fs::write(&f, "ALTRO PROGRAMMA").unwrap();
         let t = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
-        fs::File::options().write(true).open(&f).unwrap().set_modified(t).unwrap();
-        let r = save(None, &SaveReq { expect_mtime: Some(m), ..req(p, "mio") });
+        fs::File::options()
+            .write(true)
+            .open(&f)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
+        let r = save(
+            None,
+            &SaveReq {
+                expect_mtime: Some(m),
+                ..req(p, "mio")
+            },
+        );
         assert_eq!(r, Err(SaveError::ChangedOnDisk));
-        assert_eq!(fs::read_to_string(&f).unwrap(), "ALTRO PROGRAMMA", "non sovrascritto");
-        save(None, &SaveReq { expect_mtime: Some(m), force: true, ..req(p, "mio") }).unwrap();
+        assert_eq!(
+            fs::read_to_string(&f).unwrap(),
+            "ALTRO PROGRAMMA",
+            "non sovrascritto"
+        );
+        save(
+            None,
+            &SaveReq {
+                expect_mtime: Some(m),
+                force: true,
+                ..req(p, "mio")
+            },
+        )
+        .unwrap();
         assert_eq!(fs::read_to_string(&f).unwrap(), "mio");
         let _ = fs::remove_dir_all(&d);
     }
@@ -399,12 +502,19 @@ mod tests {
     #[test]
     fn access_errors_are_readable_and_nothing_is_left_behind() {
         let d = temp("err");
-        let r = save(None, &req(d.join("no/such/dir/f.txt").to_str().unwrap(), "x"));
+        let r = save(
+            None,
+            &req(d.join("no/such/dir/f.txt").to_str().unwrap(), "x"),
+        );
         assert!(matches!(r, Err(SaveError::Other(m)) if m.contains("la cartella non esiste")));
         let r = save(None, &req(d.to_str().unwrap(), "x"));
         assert!(matches!(r, Err(SaveError::Other(m)) if m.contains("è una cartella")));
-        assert!(open(d.join("manca.txt").to_str().unwrap()).unwrap_err().contains("non trovato"));
-        assert!(open(d.to_str().unwrap()).unwrap_err().contains("non è un file"));
+        assert!(open(d.join("manca.txt").to_str().unwrap())
+            .unwrap_err()
+            .contains("non trovato"));
+        assert!(open(d.to_str().unwrap())
+            .unwrap_err()
+            .contains("non è un file"));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -414,7 +524,10 @@ mod tests {
             // l'utente root del contenitore ignora i permessi: il test vale solo per gli altri
             if fs::write(ro.join("t"), "x").is_err() {
                 let r = save(None, &req(ro.join("f.txt").to_str().unwrap(), "x"));
-                assert!(matches!(r, Err(SaveError::Other(ref m)) if m.contains("accesso negato")), "{r:?}");
+                assert!(
+                    matches!(r, Err(SaveError::Other(ref m)) if m.contains("accesso negato")),
+                    "{r:?}"
+                );
             }
             fs::set_permissions(&ro, fs::Permissions::from_mode(0o755)).unwrap();
         }
@@ -428,7 +541,10 @@ mod tests {
         draft_save(&d, "/p/b.py", "x").unwrap();
         let l = draft_list(&d);
         assert_eq!(l.len(), 2);
-        assert_eq!((l[0].0.as_str(), l[0].1.as_str()), ("/p/a.py", "print(1)\nriga2\n"));
+        assert_eq!(
+            (l[0].0.as_str(), l[0].1.as_str()),
+            ("/p/a.py", "print(1)\nriga2\n")
+        );
         draft_clear(&d, "/p/a.py");
         assert_eq!(draft_list(&d).len(), 1);
         assert!(draft_save(&d, "/p/c", &"x".repeat(MAX_DRAFT + 1)).is_err());

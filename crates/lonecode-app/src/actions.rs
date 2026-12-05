@@ -23,7 +23,10 @@ const MAX_ENTRIES: usize = 5000;
 const SKIP_DIRS: [&str; 4] = ["target", "node_modules", ".git", ".lonecode-snapshots"];
 
 fn arg<'a>(p: &'a Params, k: &str) -> Result<&'a str, String> {
-    p.get(k).map(String::as_str).filter(|v| !v.is_empty()).ok_or_else(|| format!("manca il parametro '{k}'"))
+    p.get(k)
+        .map(String::as_str)
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| format!("manca il parametro '{k}'"))
 }
 
 fn flag(p: &Params, k: &str) -> bool {
@@ -88,47 +91,95 @@ fn read_text(path: &str) -> Result<String, String> {
 }
 
 fn installed() -> Vec<(&'static str, PathBuf)> {
-    lonecode_run::detect_toolchains().into_iter().map(|t| (t.language, t.path)).collect()
+    lonecode_run::detect_toolchains()
+        .into_iter()
+        .map(|t| (t.language, t.path))
+        .collect()
 }
 
 /// Installa un linguaggio del catalogo con winget. Solo Windows, solo ID del
 /// catalogo, solo dopo conferma esplicita (`confirm=1`).
 fn lang_install(p: &Params) -> Res {
     let name = arg(p, "lang")?;
-    let custom = userlangs::file().map(|f| userlangs::load(&f)).unwrap_or_default();
-    let (language, winget, manual): (String, Option<String>, String) = match setup::CATALOG.iter().find(|e| e.language == name) {
-        Some(e) => (e.language.into(), e.winget.map(String::from), e.manual.into()),
-        None => {
-            let c = custom.iter().find(|c| c.name == name).ok_or("linguaggio non presente nell'elenco")?;
-            (c.name.clone(), Some(c.winget.clone()).filter(|w| !w.is_empty()), if c.url.is_empty() { "il sito ufficiale del linguaggio".into() } else { c.url.clone() })
-        }
-    };
+    let custom = userlangs::file()
+        .map(|f| userlangs::load(&f))
+        .unwrap_or_default();
+    let (language, winget, manual): (String, Option<String>, String) =
+        match setup::CATALOG.iter().find(|e| e.language == name) {
+            Some(e) => (
+                e.language.into(),
+                e.winget.map(String::from),
+                e.manual.into(),
+            ),
+            None => {
+                let c = custom
+                    .iter()
+                    .find(|c| c.name == name)
+                    .ok_or("linguaggio non presente nell'elenco")?;
+                (
+                    c.name.clone(),
+                    Some(c.winget.clone()).filter(|w| !w.is_empty()),
+                    if c.url.is_empty() {
+                        "il sito ufficiale del linguaggio".into()
+                    } else {
+                        c.url.clone()
+                    },
+                )
+            }
+        };
     let Some(id) = winget.as_deref() else {
-        return Err(format!("{language} non si installa con winget: scaricalo da {manual}"));
+        return Err(format!(
+            "{language} non si installa con winget: scaricalo da {manual}"
+        ));
     };
     if !flag(p, "confirm") {
         return Err(format!("serve la tua conferma: verrà eseguito «winget install -e --id {id}», che scarica e installa software"));
     }
     if !cfg!(windows) {
-        return Err(format!("winget esiste solo su Windows: su questo sistema scarica {language} da {manual}"));
+        return Err(format!(
+            "winget esiste solo su Windows: su questo sistema scarica {language} da {manual}"
+        ));
     }
     // L'ambiente viene svuotato dal runner: winget ha bisogno di queste variabili.
     let env = crate::runner::host_env();
     let args = setup::winget_args(id);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let cfg = lonecode_run::RunConfig { timeout: std::time::Duration::from_secs(30 * 60), env, ..Default::default() };
+    let cfg = lonecode_run::RunConfig {
+        timeout: std::time::Duration::from_secs(30 * 60),
+        env,
+        ..Default::default()
+    };
     let out = lonecode_run::run("winget", &args, &cfg).map_err(|e| match e {
-        lonecode_run::RunError::Spawn(_) => "winget non trovato: è incluso in Windows 10/11 aggiornato (App Installer)".to_string(),
+        lonecode_run::RunError::Spawn(_) => {
+            "winget non trovato: è incluso in Windows 10/11 aggiornato (App Installer)".to_string()
+        }
         lonecode_run::RunError::Wait(e) => e.to_string(),
     })?;
-    let tail = |t: &str| t.lines().rev().take(15).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+    let tail = |t: &str| {
+        t.lines()
+            .rev()
+            .take(15)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
     if out.timed_out {
         return Err("winget ha impiegato più di 30 minuti ed è stato fermato".into());
     }
     if out.exit_code == Some(0) {
-        reply(format!("{language} installato. Riapri LoneCode per fargli vedere il nuovo PATH.\n{}", tail(&out.stdout)))
+        reply(format!(
+            "{language} installato. Riapri LoneCode per fargli vedere il nuovo PATH.\n{}",
+            tail(&out.stdout)
+        ))
     } else {
-        Err(format!("winget non è riuscito (codice {:?}):\n{}{}", out.exit_code, tail(&out.stdout), tail(&out.stderr)))
+        Err(format!(
+            "winget non è riuscito (codice {:?}):\n{}{}",
+            out.exit_code,
+            tail(&out.stdout),
+            tail(&out.stderr)
+        ))
     }
 }
 
@@ -136,7 +187,13 @@ fn lang_add(p: &Params, file: Option<&Path>) -> Res {
     let file = file.ok_or("nessuna cartella delle impostazioni disponibile")?;
     let get = |k: &str| p.get(k).map(String::as_str).unwrap_or("");
     let builtin: Vec<&str> = setup::CATALOG.iter().map(|e| e.language).collect();
-    let mut c = userlangs::validate(get("name"), get("program"), get("url"), get("winget"), &builtin)?;
+    let mut c = userlangs::validate(
+        get("name"),
+        get("program"),
+        get("url"),
+        get("winget"),
+        &builtin,
+    )?;
     c.exts = crate::logo::clean_exts(get("exts"))?;
     c.cats = crate::logo::clean_cats(get("cats"))?;
     let name = c.name.clone();
@@ -151,7 +208,9 @@ fn valid_name(name: &str) -> bool {
         || name == ".."
         || name.ends_with('.')
         || name.ends_with(' ')
-        || name.chars().any(|c| c.is_control() || "/\\<>:\"|?*".contains(c)))
+        || name
+            .chars()
+            .any(|c| c.is_control() || "/\\<>:\"|?*".contains(c)))
 }
 
 /// Rinomina un file o una cartella restando nella stessa cartella. Non sovrascrive mai.
@@ -159,7 +218,9 @@ fn rename(p: &Params) -> Res {
     let from = Path::new(arg(p, "path")?);
     let name = arg(p, "name")?.trim();
     if !valid_name(name) {
-        return Err("nome non valido: niente / \\ : * ? \" < > | e non può finire con un punto".into());
+        return Err(
+            "nome non valido: niente / \\ : * ? \" < > | e non può finire con un punto".into(),
+        );
     }
     if !from.exists() {
         return Err(format!("{}: non trovato", from.display()));
@@ -178,7 +239,9 @@ fn create(p: &Params) -> Res {
     let name = arg(p, "name")?.trim();
     let bad = !valid_name(name);
     if bad {
-        return Err("nome non valido: niente / \\ : * ? \" < > | e non può finire con un punto".into());
+        return Err(
+            "nome non valido: niente / \\ : * ? \" < > | e non può finire con un punto".into(),
+        );
     }
     if !dir.is_dir() {
         return Err(format!("{}: cartella non trovata", dir.display()));
@@ -189,7 +252,11 @@ fn create(p: &Params) -> Res {
     }
     match arg(p, "kind")? {
         "file" => {
-            fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
         }
         "dir" => fs::create_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?,
         _ => return Err("'kind' deve essere file o dir".into()),
@@ -207,7 +274,10 @@ pub fn dispatch(name: &str, p: &Params) -> Res {
             if t.is_empty() {
                 return reply("Nessuna toolchain nota trovata nel PATH.");
             }
-            let lines: Vec<String> = t.iter().map(|(l, p)| format!("{l:<8} {}", p.display())).collect();
+            let lines: Vec<String> = t
+                .iter()
+                .map(|(l, p)| format!("{l:<8} {}", p.display()))
+                .collect();
             reply(lines.join("\n"))
         }
         "setup" => {
@@ -219,20 +289,43 @@ pub fn dispatch(name: &str, p: &Params) -> Res {
             let lines: Vec<String> = setup::CATALOG
                 .iter()
                 .map(|e| {
-                    let path = found.iter().find(|(l, _)| *l == e.language).map(|(_, p)| p.display().to_string());
-                    format!("{}\t{}\t{}\t{}\t{}", e.language, u8::from(path.is_some()), path.unwrap_or_default(), e.winget.unwrap_or(""), e.manual)
+                    let path = found
+                        .iter()
+                        .find(|(l, _)| *l == e.language)
+                        .map(|(_, p)| p.display().to_string());
+                    format!(
+                        "{}\t{}\t{}\t{}\t{}",
+                        e.language,
+                        u8::from(path.is_some()),
+                        path.unwrap_or_default(),
+                        e.winget.unwrap_or(""),
+                        e.manual
+                    )
                 })
                 .collect();
             let mut lines = lines;
-            let custom = userlangs::file().map(|f| userlangs::load(&f)).unwrap_or_default();
+            let custom = userlangs::file()
+                .map(|f| userlangs::load(&f))
+                .unwrap_or_default();
             for c in custom {
                 let path = lonecode_run::find_in_path(&c.program).map(|p| p.display().to_string());
-                lines.push(format!("{}\t{}\t{}\t{}\t{}\t1", c.name, u8::from(path.is_some()), path.unwrap_or_default(), c.winget, c.url));
+                lines.push(format!(
+                    "{}\t{}\t{}\t{}\t{}\t1",
+                    c.name,
+                    u8::from(path.is_some()),
+                    path.unwrap_or_default(),
+                    c.winget,
+                    c.url
+                ));
             }
             reply(lines.join("\n"))
         }
         "lang_add" => lang_add(p, userlangs::file().as_deref()),
-        "logo_map" => reply(crate::logo::map_json(&userlangs::file().map(|f| userlangs::load(&f)).unwrap_or_default())),
+        "logo_map" => reply(crate::logo::map_json(
+            &userlangs::file()
+                .map(|f| userlangs::load(&f))
+                .unwrap_or_default(),
+        )),
         "lang_logo" => {
             let f = userlangs::file().ok_or("nessuna cartella delle impostazioni disponibile")?;
             let exts = crate::logo::clean_exts(p.get("exts").map(String::as_str).unwrap_or(""))?;
@@ -261,20 +354,35 @@ pub fn dispatch(name: &str, p: &Params) -> Res {
         "search" => search(p),
         "diff" => diff(p),
         "gitstatus" => {
-            let st = Repo::open(arg(p, "dir")?).status().map_err(|e| e.to_string())?;
+            let st = Repo::open(arg(p, "dir")?)
+                .status()
+                .map_err(|e| e.to_string())?;
             if st.is_empty() {
                 return reply("Albero di lavoro pulito.");
             }
-            reply(st.iter().map(|e| format!("{}{} {}", e.index, e.worktree, e.path)).collect::<Vec<_>>().join("\n"))
+            reply(
+                st.iter()
+                    .map(|e| format!("{}{} {}", e.index, e.worktree, e.path))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
         }
         "gitlog" => {
-            let log = Repo::open(arg(p, "dir")?).log(30).map_err(|e| e.to_string())?;
-            reply(log.iter().map(|c| format!("{} {}", &c.hash[..c.hash.len().min(8)], c.subject)).collect::<Vec<_>>().join("\n"))
+            let log = Repo::open(arg(p, "dir")?)
+                .log(30)
+                .map_err(|e| e.to_string())?;
+            reply(
+                log.iter()
+                    .map(|c| format!("{} {}", &c.hash[..c.hash.len().min(8)], c.subject))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
         }
         "snap_create" => {
             let dir = arg(p, "dir")?;
             let id = arg(p, "id")?;
-            lonecode_snapshot::create(Path::new(dir), &store(dir), id).map_err(|e| format!("{e:?}"))?;
+            lonecode_snapshot::create(Path::new(dir), &store(dir), id)
+                .map_err(|e| format!("{e:?}"))?;
             reply(format!("Snapshot '{id}' creato."))
         }
         "snap_list" => {
@@ -320,9 +428,19 @@ fn scan(p: &Params) -> Res {
         if meta.len() > MAX_FILE {
             continue;
         }
-        let Ok(text) = fs::read_to_string(&f) else { continue };
+        let Ok(text) = fs::read_to_string(&f) else {
+            continue;
+        };
         for x in lonecode_security::scan(&text) {
-            lines.push(format!("{:?} {}:{} [{}] {} -> {}", x.severity, f.display(), x.line, x.rule, x.preview, x.suggestion));
+            lines.push(format!(
+                "{:?} {}:{} [{}] {} -> {}",
+                x.severity,
+                f.display(),
+                x.line,
+                x.rule,
+                x.preview,
+                x.suggestion
+            ));
         }
     }
     let n = lines.len();
@@ -336,7 +454,10 @@ fn search(p: &Params) -> Res {
     if !Path::new(dir).is_dir() {
         return Err(format!("{dir}: cartella non trovata"));
     }
-    let opts = Options { case_sensitive: !flag(p, "ci"), whole_word: flag(p, "ww") };
+    let opts = Options {
+        case_sensitive: !flag(p, "ci"),
+        whole_word: flag(p, "ww"),
+    };
     let hits = lonecode_search::search_dir(Path::new(dir), q, opts).map_err(|e| e.to_string())?;
     let mut lines = Vec::new();
     let mut n = 0;
@@ -379,10 +500,22 @@ fn ls(p: &Params) -> Res {
     }
     dirs.sort_by_key(|s| s.to_lowercase());
     files.sort_by_key(|s| s.to_lowercase());
-    let parent = dir.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    let parent = dir
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
     let mut out = vec![dir.display().to_string(), parent];
-    out.extend(dirs.into_iter().take(MAX_ENTRIES).map(|n| format!("d\t{n}")));
-    out.extend(files.into_iter().take(MAX_ENTRIES).map(|n| format!("f\t{n}")));
+    out.extend(
+        dirs.into_iter()
+            .take(MAX_ENTRIES)
+            .map(|n| format!("d\t{n}")),
+    );
+    out.extend(
+        files
+            .into_iter()
+            .take(MAX_ENTRIES)
+            .map(|n| format!("f\t{n}")),
+    );
     reply(out.join("\n"))
 }
 
@@ -409,7 +542,9 @@ mod tests {
     use super::*;
 
     fn params(kv: &[(&str, &str)]) -> Params {
-        kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        kv.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
     }
 
     fn temp(tag: &str) -> PathBuf {
@@ -420,13 +555,17 @@ mod tests {
     }
 
     fn text(name: &str, kv: &[(&str, &str)]) -> String {
-        dispatch(name, &params(kv)).unwrap_or_else(|e| panic!("{name}: {e}")).text
+        dispatch(name, &params(kv))
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .text
     }
 
     #[test]
     fn unknown_and_missing_params() {
         assert!(dispatch("boh", &params(&[])).is_err());
-        assert!(dispatch("scan", &params(&[])).unwrap_err().contains("manca il parametro"));
+        assert!(dispatch("scan", &params(&[]))
+            .unwrap_err()
+            .contains("manca il parametro"));
     }
 
     #[test]
@@ -446,9 +585,19 @@ mod tests {
     fn read_rejects_binary_large_and_missing() {
         let d = temp("rd");
         fs::write(d.join("b.bin"), [0xff, 0xfe, 0x00]).unwrap();
-        assert!(dispatch("read", &params(&[("path", d.join("b.bin").to_str().unwrap())])).unwrap_err().contains("UTF-8"));
+        assert!(dispatch(
+            "read",
+            &params(&[("path", d.join("b.bin").to_str().unwrap())])
+        )
+        .unwrap_err()
+        .contains("UTF-8"));
         fs::write(d.join("big.txt"), vec![b'a'; (MAX_FILE + 1) as usize]).unwrap();
-        assert!(dispatch("read", &params(&[("path", d.join("big.txt").to_str().unwrap())])).unwrap_err().contains("troppo grande"));
+        assert!(dispatch(
+            "read",
+            &params(&[("path", d.join("big.txt").to_str().unwrap())])
+        )
+        .unwrap_err()
+        .contains("troppo grande"));
         assert!(dispatch("read", &params(&[("path", d.to_str().unwrap())])).is_err());
         assert!(dispatch("read", &params(&[("path", "/non/esiste")])).is_err());
         fs::remove_dir_all(&d).unwrap();
@@ -479,16 +628,28 @@ mod tests {
         assert!(r.text.contains("hardcoded-secret") && !r.text.contains("s3cretPassw0rd"));
         assert!(dispatch("scan", &params(&[("dir", "/non/esiste")])).is_err());
 
-        let r = dispatch("search", &params(&[("dir", dir), ("q", "needle"), ("ci", "1")])).unwrap();
+        let r = dispatch(
+            "search",
+            &params(&[("dir", dir), ("q", "needle"), ("ci", "1")]),
+        )
+        .unwrap();
         assert!(r.text.contains("1 corrispondenze in 1 file"));
         let r = dispatch("search", &params(&[("dir", dir), ("q", "needle")])).unwrap();
         assert!(r.text.contains("Nessun risultato trovato"), "{}", r.text);
 
         let b = d.join("b.txt");
         let c = d.join("c.txt");
-        let r = dispatch("diff", &params(&[("a", b.to_str().unwrap()), ("b", c.to_str().unwrap())])).unwrap();
+        let r = dispatch(
+            "diff",
+            &params(&[("a", b.to_str().unwrap()), ("b", c.to_str().unwrap())]),
+        )
+        .unwrap();
         assert!(r.text.contains("- Needle qui") && r.text.contains("+ altro"));
-        let r = dispatch("diff", &params(&[("a", b.to_str().unwrap()), ("b", b.to_str().unwrap())])).unwrap();
+        let r = dispatch(
+            "diff",
+            &params(&[("a", b.to_str().unwrap()), ("b", b.to_str().unwrap())]),
+        )
+        .unwrap();
         assert_eq!(r.text, "I file sono identici.");
         fs::remove_dir_all(&d).unwrap();
     }
@@ -525,7 +686,14 @@ mod tests {
         assert_eq!(f.len(), 5);
         assert_eq!(f[3], "Python.Python.3.12");
         assert!(f[4].starts_with("https://"));
-        assert!(t.lines().find(|l| l.starts_with("Kotlin\t")).unwrap().split('\t').nth(3) == Some(""));
+        assert!(
+            t.lines()
+                .find(|l| l.starts_with("Kotlin\t"))
+                .unwrap()
+                .split('\t')
+                .nth(3)
+                == Some("")
+        );
     }
 
     #[test]
@@ -544,19 +712,41 @@ mod tests {
     fn create_makes_files_and_folders_and_never_overwrites() {
         let d = temp("cr");
         let ds = d.to_str().unwrap();
-        let r = text("create", &[("dir", ds), ("name", "main.py"), ("kind", "file")]);
+        let r = text(
+            "create",
+            &[("dir", ds), ("name", "main.py"), ("kind", "file")],
+        );
         assert!(r.ends_with("main.py") && d.join("main.py").is_file());
         fs::write(d.join("main.py"), "tieni").unwrap();
-        let again = dispatch("create", &params(&[("dir", ds), ("name", "main.py"), ("kind", "file")])).unwrap_err();
+        let again = dispatch(
+            "create",
+            &params(&[("dir", ds), ("name", "main.py"), ("kind", "file")]),
+        )
+        .unwrap_err();
         assert!(again.contains("esiste già"));
         assert_eq!(fs::read_to_string(d.join("main.py")).unwrap(), "tieni");
         text("create", &[("dir", ds), ("name", "src"), ("kind", "dir")]);
         assert!(d.join("src").is_dir());
         for bad in ["", "..", "a/b", "a\\b", "x:y", "con*", "fine.", " ", "a\nb"] {
-            assert!(dispatch("create", &params(&[("dir", ds), ("name", bad), ("kind", "file")])).is_err(), "{bad:?}");
+            assert!(
+                dispatch(
+                    "create",
+                    &params(&[("dir", ds), ("name", bad), ("kind", "file")])
+                )
+                .is_err(),
+                "{bad:?}"
+            );
         }
-        assert!(dispatch("create", &params(&[("dir", ds), ("name", "z"), ("kind", "boh")])).is_err());
-        assert!(dispatch("create", &params(&[("dir", "/non/esiste"), ("name", "z"), ("kind", "file")])).is_err());
+        assert!(dispatch(
+            "create",
+            &params(&[("dir", ds), ("name", "z"), ("kind", "boh")])
+        )
+        .is_err());
+        assert!(dispatch(
+            "create",
+            &params(&[("dir", "/non/esiste"), ("name", "z"), ("kind", "file")])
+        )
+        .is_err());
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -567,9 +757,17 @@ mod tests {
         fs::write(d.join("occupato.py"), "y").unwrap();
         let from = d.join("cv");
         let f = from.to_str().unwrap();
-        assert!(dispatch("rename", &params(&[("path", f), ("name", "occupato.py")])).unwrap_err().contains("esiste già"));
+        assert!(
+            dispatch("rename", &params(&[("path", f), ("name", "occupato.py")]))
+                .unwrap_err()
+                .contains("esiste già")
+        );
         assert!(dispatch("rename", &params(&[("path", f), ("name", "../fuori.py")])).is_err());
-        assert!(dispatch("rename", &params(&[("path", "/non/esiste"), ("name", "a.py")])).is_err());
+        assert!(dispatch(
+            "rename",
+            &params(&[("path", "/non/esiste"), ("name", "a.py")])
+        )
+        .is_err());
         let r = text("rename", &[("path", f), ("name", "cv.py")]);
         assert!(r.ends_with("cv.py") && d.join("cv.py").is_file() && !d.join("cv").exists());
         assert_eq!(fs::read_to_string(d.join("occupato.py")).unwrap(), "y");
@@ -580,9 +778,21 @@ mod tests {
     fn lang_add_validates_and_saves_to_given_file() {
         let d = temp("la");
         let f = d.join("cfg").join("linguaggi.cfg");
-        assert!(lang_add(&params(&[("name", "Nim"), ("program", "nim"), ("url", "https://nim-lang.org")]), Some(&f)).is_ok());
+        assert!(lang_add(
+            &params(&[
+                ("name", "Nim"),
+                ("program", "nim"),
+                ("url", "https://nim-lang.org")
+            ]),
+            Some(&f)
+        )
+        .is_ok());
         assert_eq!(userlangs::load(&f).len(), 1);
-        assert!(lang_add(&params(&[("name", "Python"), ("program", "py")]), Some(&f)).unwrap_err().contains("già nell'elenco"));
+        assert!(
+            lang_add(&params(&[("name", "Python"), ("program", "py")]), Some(&f))
+                .unwrap_err()
+                .contains("già nell'elenco")
+        );
         assert!(lang_add(&params(&[("name", "X"), ("program", "rm -rf /")]), Some(&f)).is_err());
         assert!(lang_add(&params(&[("name", "X"), ("program", "x")]), None).is_err());
         fs::remove_dir_all(&d).unwrap();

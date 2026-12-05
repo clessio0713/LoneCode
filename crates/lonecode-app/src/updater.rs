@@ -60,12 +60,23 @@ fn cfg_path() -> Option<PathBuf> {
 
 pub fn valid_repo(r: &str) -> bool {
     let mut it = r.split('/');
-    let ok = |s: &str| !s.is_empty() && s.len() <= 100 && s != "." && s != ".." && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.');
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 100
+            && s != "."
+            && s != ".."
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+    };
     matches!((it.next(), it.next(), it.next()), (Some(a), Some(b), None) if ok(a) && ok(b))
 }
 
 pub fn load_config() -> Config {
-    parse_config(&cfg_path().and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default())
+    parse_config(
+        &cfg_path()
+            .and_then(|p| fs::read_to_string(p).ok())
+            .unwrap_or_default(),
+    )
 }
 
 fn parse_config(t: &str) -> Config {
@@ -89,7 +100,12 @@ fn save_config(c: &Config) -> Result<(), String> {
 }
 
 fn render_config(c: &Config) -> String {
-    format!("repo={}\nauto={}\nlast={}\n", c.repo, if c.auto { 1 } else { 0 }, c.last_check_ms)
+    format!(
+        "repo={}\nauto={}\nlast={}\n",
+        c.repo,
+        if c.auto { 1 } else { 0 },
+        c.last_check_ms
+    )
 }
 
 // ------------------------------------------------------------------ release
@@ -107,9 +123,16 @@ pub struct Release {
 /// Un indirizzo di download è valido solo se è HTTPS su github.com, dentro la
 /// repository configurata e dentro `releases/download/`.
 pub fn download_url_ok(url: &str, repo: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://github.com/") else { return false };
+    let Some(rest) = url.strip_prefix("https://github.com/") else {
+        return false;
+    };
     let prefix = format!("{repo}/releases/download/");
-    rest.starts_with(&prefix) && !rest.contains("..") && !rest.contains('?') && !rest.contains('#') && !rest.contains('\\') && rest.len() < 400
+    rest.starts_with(&prefix)
+        && !rest.contains("..")
+        && !rest.contains('?')
+        && !rest.contains('#')
+        && !rest.contains('\\')
+        && rest.len() < 400
 }
 
 pub fn parse_release(body: &str, repo: &str) -> Result<Release, String> {
@@ -119,13 +142,23 @@ pub fn parse_release(body: &str, repo: &str) -> Result<Release, String> {
             return Err(format!("GitHub risponde: {m}"));
         }
     }
-    let tag = j.get("tag_name").and_then(|t| t.as_str()).ok_or("la release non ha un numero di versione")?.to_string();
-    let v = version::parse(&tag).ok_or_else(|| format!("il nome della release «{tag}» non è nel formato v.X.Y.Z"))?;
+    let tag = j
+        .get("tag_name")
+        .and_then(|t| t.as_str())
+        .ok_or("la release non ha un numero di versione")?
+        .to_string();
+    let v = version::parse(&tag)
+        .ok_or_else(|| format!("il nome della release «{tag}» non è nel formato v.X.Y.Z"))?;
     let version = format!("{}.{}.{}", v.0, v.1, v.2);
     let mut zip_url = String::new();
     let mut hash_url = String::new();
     for a in j.get("assets").and_then(|a| a.as_array()).unwrap_or(&[]) {
-        let (Some(name), Some(url)) = (a.get("name").and_then(|n| n.as_str()), a.get("browser_download_url").and_then(|n| n.as_str())) else { continue };
+        let (Some(name), Some(url)) = (
+            a.get("name").and_then(|n| n.as_str()),
+            a.get("browser_download_url").and_then(|n| n.as_str()),
+        ) else {
+            continue;
+        };
         if !download_url_ok(url, repo) {
             continue;
         }
@@ -138,8 +171,18 @@ pub fn parse_release(body: &str, repo: &str) -> Result<Release, String> {
     Ok(Release {
         version,
         tag,
-        notes: j.get("body").and_then(|b| b.as_str()).unwrap_or("").chars().take(6000).collect(),
-        date: j.get("published_at").and_then(|d| d.as_str()).unwrap_or("").to_string(),
+        notes: j
+            .get("body")
+            .and_then(|b| b.as_str())
+            .unwrap_or("")
+            .chars()
+            .take(6000)
+            .collect(),
+        date: j
+            .get("published_at")
+            .and_then(|d| d.as_str())
+            .unwrap_or("")
+            .to_string(),
         zip_url,
         hash_url,
     })
@@ -167,22 +210,52 @@ impl Curl {
             return Err("solo indirizzi HTTPS sono ammessi".into());
         }
         let mut c = Command::new("curl");
-        c.args(["--silent", "--show-error", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "--max-redirs", "5", "--connect-timeout", "15"])
-            .args(["--max-time", if out.is_some() { "900" } else { "30" }, "--max-filesize", &MAX_PACKAGE.to_string(), "--user-agent", "LoneCode-updater"]);
+        c.args([
+            "--silent",
+            "--show-error",
+            "--fail",
+            "--location",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--tlsv1.2",
+            "--max-redirs",
+            "5",
+            "--connect-timeout",
+            "15",
+        ])
+        .args([
+            "--max-time",
+            if out.is_some() { "900" } else { "30" },
+            "--max-filesize",
+            &MAX_PACKAGE.to_string(),
+            "--user-agent",
+            "LoneCode-updater",
+        ]);
         if let Some(o) = out {
             c.arg("--output").arg(o);
         }
-        c.arg("--url").arg(url).stdin(Stdio::null()).stderr(Stdio::piped()).stdout(Stdio::piped());
+        c.arg("--url")
+            .arg(url)
+            .stdin(Stdio::null())
+            .stderr(Stdio::piped())
+            .stdout(Stdio::piped());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             c.creation_flags(0x0800_0000);
         }
-        let o = c.output().map_err(|e| format!("curl non disponibile ({e}): serve Windows 10 versione 1803 o successiva"))?;
+        let o = c.output().map_err(|e| {
+            format!("curl non disponibile ({e}): serve Windows 10 versione 1803 o successiva")
+        })?;
         if o.status.success() {
             Ok(o.stdout)
         } else {
-            Err(curl_error(o.status.code(), &String::from_utf8_lossy(&o.stderr)))
+            Err(curl_error(
+                o.status.code(),
+                &String::from_utf8_lossy(&o.stderr),
+            ))
         }
     }
 }
@@ -198,7 +271,14 @@ fn curl_error(code: Option<i32>, err: &str) -> String {
         _ => "download non riuscito",
     };
     let e = err.trim().lines().last().unwrap_or("");
-    format!("{human}{}", if e.is_empty() { String::new() } else { format!(" — {e}") })
+    format!(
+        "{human}{}",
+        if e.is_empty() {
+            String::new()
+        } else {
+            format!(" — {e}")
+        }
+    )
 }
 
 impl Fetch for Curl {
@@ -221,18 +301,32 @@ pub struct Check {
 
 pub fn check(f: &dyn Fetch, repo: &str, current: &str) -> Result<Check, String> {
     if !valid_repo(repo) {
-        return Err("repository non impostata: scrivi «proprietario/nome» (vedi GUIDA-AGGIORNAMENTI.md)".into());
+        return Err(
+            "repository non impostata: scrivi «proprietario/nome» (vedi GUIDA-AGGIORNAMENTI.md)"
+                .into(),
+        );
     }
-    let body = f.get_text(&format!("https://api.github.com/repos/{repo}/releases/latest"))?;
+    let body = f.get_text(&format!(
+        "https://api.github.com/repos/{repo}/releases/latest"
+    ))?;
     let release = parse_release(&body, repo)?;
     let newer = version::is_newer(&release.version, current);
-    Ok(Check { current: current.to_string(), release, newer })
+    Ok(Check {
+        current: current.to_string(),
+        release,
+        newer,
+    })
 }
 
 // ---------------------------------------------------------- download + verifica
 
 /// Scarica e verifica; ritorna la cartella con il pacchetto estratto e controllato.
-pub fn download_verify(f: &dyn Fetch, rel: &Release, current: &str, work: &Path) -> Result<PathBuf, String> {
+pub fn download_verify(
+    f: &dyn Fetch,
+    rel: &Release,
+    current: &str,
+    work: &Path,
+) -> Result<PathBuf, String> {
     if !version::is_newer(&rel.version, current) {
         return Err("la versione disponibile non è più recente di quella installata".into());
     }
@@ -244,7 +338,8 @@ pub fn download_verify(f: &dyn Fetch, rel: &Release, current: &str, work: &Path)
     let r = (|| {
         let zip = work.join(ASSET);
         f.download(&rel.zip_url, &zip)?;
-        let want = parse_hash_file(&f.get_text(&rel.hash_url)?).ok_or("il file dell'hash pubblicato non è valido")?;
+        let want = parse_hash_file(&f.get_text(&rel.hash_url)?)
+            .ok_or("il file dell'hash pubblicato non è valido")?;
         let len = fs::metadata(&zip).map_err(|e| e.to_string())?.len();
         if len == 0 || len > MAX_PACKAGE {
             return Err("pacchetto vuoto o troppo grande".to_string());
@@ -269,13 +364,28 @@ fn extract_zip(zip: &Path, dest: &Path) -> Result<(), String> {
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     // Windows 10/11: tar.exe (bsdtar) legge gli zip; altrove si prova unzip.
     let tries: [(&str, Vec<std::ffi::OsString>); 2] = [
-        ("tar", vec!["-xf".into(), zip.into(), "-C".into(), dest.into()]),
-        ("unzip", vec!["-q".into(), "-o".into(), zip.into(), "-d".into(), dest.into()]),
+        (
+            "tar",
+            vec!["-xf".into(), zip.into(), "-C".into(), dest.into()],
+        ),
+        (
+            "unzip",
+            vec![
+                "-q".into(),
+                "-o".into(),
+                zip.into(),
+                "-d".into(),
+                dest.into(),
+            ],
+        ),
     ];
     let mut last = String::from("nessun programma per estrarre gli zip (tar o unzip)");
     for (prog, args) in tries {
         let mut c = Command::new(prog);
-        c.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+        c.args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -300,14 +410,19 @@ pub fn validate_package(pkg: &Path, expect_version: &str) -> Result<(), String> 
         let name = e.file_name().to_string_lossy().into_owned();
         let ft = e.file_type().map_err(|e| e.to_string())?;
         if !ft.is_file() {
-            return Err(format!("il pacchetto contiene «{name}», che non è un file normale: rifiutato"));
+            return Err(format!(
+                "il pacchetto contiene «{name}», che non è un file normale: rifiutato"
+            ));
         }
         if !ALLOWED.contains(&name.as_str()) {
-            return Err(format!("il pacchetto contiene «{name}», non previsto: rifiutato"));
+            return Err(format!(
+                "il pacchetto contiene «{name}», non previsto: rifiutato"
+            ));
         }
         names.push(name);
     }
-    let vt = fs::read_to_string(pkg.join("VERSION")).map_err(|_| "pacchetto senza file VERSION: non compatibile".to_string())?;
+    let vt = fs::read_to_string(pkg.join("VERSION"))
+        .map_err(|_| "pacchetto senza file VERSION: non compatibile".to_string())?;
     let (mut v, mut p) = (String::new(), String::new());
     for l in vt.lines() {
         match l.split_once('=') {
@@ -317,12 +432,19 @@ pub fn validate_package(pkg: &Path, expect_version: &str) -> Result<(), String> 
         }
     }
     if v != expect_version {
-        return Err(format!("il pacchetto è la versione «{v}», attesa «{expect_version}»"));
+        return Err(format!(
+            "il pacchetto è la versione «{v}», attesa «{expect_version}»"
+        ));
     }
     if p != PLATFORM {
-        return Err(format!("piattaforma non compatibile: il pacchetto è per «{p}», questa è «{PLATFORM}»"));
+        return Err(format!(
+            "piattaforma non compatibile: il pacchetto è per «{p}», questa è «{PLATFORM}»"
+        ));
     }
-    if !names.iter().any(|n| n.starts_with("LoneCode-") || n.starts_with("lonecode")) {
+    if !names
+        .iter()
+        .any(|n| n.starts_with("LoneCode-") || n.starts_with("lonecode"))
+    {
         return Err("il pacchetto non contiene nessun programma di LoneCode".into());
     }
     Ok(())
@@ -341,7 +463,14 @@ fn journal_path(data: &Path) -> PathBuf {
     data.join("journal.txt")
 }
 
-fn write_journal(data: &Path, state: &str, from: &str, to: &str, files: &[String], added: &[String]) -> Result<(), String> {
+fn write_journal(
+    data: &Path,
+    state: &str,
+    from: &str,
+    to: &str,
+    files: &[String],
+    added: &[String],
+) -> Result<(), String> {
     let mut t = format!("state={state}\nfrom={from}\nto={to}\n");
     for f in files {
         t.push_str(&format!("file={f}\n"));
@@ -353,16 +482,31 @@ fn write_journal(data: &Path, state: &str, from: &str, to: &str, files: &[String
 }
 
 /// `fail_at`: solo per i test, simula un errore al file numero N.
-pub fn install(pkg: &Path, install_dir: &Path, data: &Path, from: &str, to: &str, fail_at: Option<usize>) -> Result<(), String> {
+pub fn install(
+    pkg: &Path,
+    install_dir: &Path,
+    data: &Path,
+    from: &str,
+    to: &str,
+    fail_at: Option<usize>,
+) -> Result<(), String> {
     writable(install_dir)?;
     let backup = data.join("backup").join(from);
     let _ = fs::remove_dir_all(&backup);
     fs::create_dir_all(&backup).map_err(|e| format!("{}: {e}", backup.display()))?;
-    let mut names: Vec<String> = fs::read_dir(pkg).map_err(|e| e.to_string())?.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut names: Vec<String> = fs::read_dir(pkg)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
     names.sort();
     // VERSION per ultimo: la versione cambia solo quando tutto il resto è a posto.
     names.sort_by_key(|n| n == "VERSION");
-    let added: Vec<String> = names.iter().filter(|n| !install_dir.join(n).exists()).cloned().collect();
+    let added: Vec<String> = names
+        .iter()
+        .filter(|n| !install_dir.join(n).exists())
+        .cloned()
+        .collect();
     write_journal(data, "installing", from, to, &names, &added)?;
     let mut done: Vec<String> = Vec::new();
     for (i, n) in names.iter().enumerate() {
@@ -372,7 +516,8 @@ pub fn install(pkg: &Path, install_dir: &Path, data: &Path, from: &str, to: &str
             }
             let dest = install_dir.join(n);
             if dest.exists() {
-                fs::copy(&dest, backup.join(n)).map_err(|e| format!("copia di sicurezza di «{n}»: {e}"))?;
+                fs::copy(&dest, backup.join(n))
+                    .map_err(|e| format!("copia di sicurezza di «{n}»: {e}"))?;
                 let old = install_dir.join(format!("{n}{OLD_SUFFIX}"));
                 let _ = fs::remove_file(&old);
                 fs::rename(&dest, &old).map_err(|e| format!("«{n}» è in uso o protetto: {e}"))?;
@@ -386,7 +531,9 @@ pub fn install(pkg: &Path, install_dir: &Path, data: &Path, from: &str, to: &str
         if let Err(e) = r {
             rollback_files(install_dir, &done, &added);
             let _ = write_journal(data, "rolled-back", from, to, &[], &[]);
-            return Err(format!("{e}. Ho ripristinato la versione precedente; i tuoi dati sono intatti."));
+            return Err(format!(
+                "{e}. Ho ripristinato la versione precedente; i tuoi dati sono intatti."
+            ));
         }
     }
     write_journal(data, "installed", from, to, &names, &added)
@@ -409,8 +556,10 @@ fn rollback_files(install_dir: &Path, names: &[String], added: &[String]) {
 
 /// Annulla un'installazione già scritta (es. la nuova versione non parte).
 pub fn rollback(install_dir: &Path, data: &Path) -> Result<String, String> {
-    let t = fs::read_to_string(journal_path(data)).map_err(|_| "nessun aggiornamento da annullare")?;
-    let (mut from, mut to, mut files, mut added) = (String::new(), String::new(), Vec::new(), Vec::new());
+    let t =
+        fs::read_to_string(journal_path(data)).map_err(|_| "nessun aggiornamento da annullare")?;
+    let (mut from, mut to, mut files, mut added) =
+        (String::new(), String::new(), Vec::new(), Vec::new());
     for l in t.lines() {
         match l.split_once('=') {
             Some(("from", v)) => from = v.into(),
@@ -442,20 +591,35 @@ pub fn rollback(install_dir: &Path, data: &Path) -> Result<String, String> {
 /// se è andata a buon fine toglie i file `.old-update`. Ritorna un messaggio per l'utente.
 pub fn recover(install_dir: &Path, data: &Path, running: &str) -> Option<String> {
     let t = fs::read_to_string(journal_path(data)).ok()?;
-    let state = t.lines().find_map(|l| l.strip_prefix("state="))?.to_string();
-    let to = t.lines().find_map(|l| l.strip_prefix("to=")).unwrap_or("").to_string();
+    let state = t
+        .lines()
+        .find_map(|l| l.strip_prefix("state="))?
+        .to_string();
+    let to = t
+        .lines()
+        .find_map(|l| l.strip_prefix("to="))
+        .unwrap_or("")
+        .to_string();
     match state.as_str() {
         "installing" => match rollback(install_dir, data) {
             Ok(v) => {
-                log(data, &format!("aggiornamento interrotto: ripristinata la versione {v}"));
+                log(
+                    data,
+                    &format!("aggiornamento interrotto: ripristinata la versione {v}"),
+                );
                 Some(format!("Un aggiornamento precedente era stato interrotto: ho ripristinato la versione {v}."))
             }
-            Err(e) => Some(format!("Un aggiornamento era stato interrotto e il ripristino non è riuscito: {e}")),
+            Err(e) => Some(format!(
+                "Un aggiornamento era stato interrotto e il ripristino non è riuscito: {e}"
+            )),
         },
         "installed" if running == to => {
             clean_old(install_dir);
             let _ = write_journal(data, "completed", "", &to, &[], &[]);
-            log(data, &format!("aggiornamento alla versione {to} completato"));
+            log(
+                data,
+                &format!("aggiornamento alla versione {to} completato"),
+            );
             Some(format!("Aggiornamento alla versione {to} completato."))
         }
         "completed" => {
@@ -481,7 +645,11 @@ fn clean_old(install_dir: &Path) {
 pub fn log(data: &Path, msg: &str) {
     use std::io::Write;
     let _ = fs::create_dir_all(data);
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(data.join("update.log")) {
+    if let Ok(mut f) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(data.join("update.log"))
+    {
         let _ = writeln!(f, "{} {}", store::now_ms(), msg.replace('\n', " "));
     }
 }
@@ -497,7 +665,13 @@ struct Status {
     bytes: u64,
 }
 
-static STATUS: Mutex<Status> = Mutex::new(Status { phase: "idle", message: String::new(), release: None, pkg: None, bytes: 0 });
+static STATUS: Mutex<Status> = Mutex::new(Status {
+    phase: "idle",
+    message: String::new(),
+    release: None,
+    pkg: None,
+    bytes: 0,
+});
 
 fn set(phase: &'static str, message: impl Into<String>) {
     let mut s = STATUS.lock().unwrap();
@@ -506,15 +680,28 @@ fn set(phase: &'static str, message: impl Into<String>) {
 }
 
 fn data_dir() -> Result<PathBuf, String> {
-    store::dir().map(|d| d.join("update")).ok_or_else(|| "cartella delle impostazioni non disponibile".to_string())
+    store::dir()
+        .map(|d| d.join("update"))
+        .ok_or_else(|| "cartella delle impostazioni non disponibile".to_string())
 }
 
 pub fn install_dir() -> Result<PathBuf, String> {
-    std::env::current_exe().map_err(|e| e.to_string())?.parent().map(Path::to_path_buf).ok_or_else(|| "cartella di installazione sconosciuta".into())
+    std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "cartella di installazione sconosciuta".into())
 }
 
 fn release_json(r: &Release) -> String {
-    format!(r#"{{"version":{},"tag":{},"notes":{},"date":{},"complete":{}}}"#, json_str(&r.version), json_str(&r.tag), json_str(&r.notes), json_str(&r.date), !r.zip_url.is_empty() && !r.hash_url.is_empty())
+    format!(
+        r#"{{"version":{},"tag":{},"notes":{},"date":{},"complete":{}}}"#,
+        json_str(&r.version),
+        json_str(&r.tag),
+        json_str(&r.notes),
+        json_str(&r.date),
+        !r.zip_url.is_empty() && !r.hash_url.is_empty()
+    )
 }
 
 fn status_json() -> String {
@@ -533,28 +720,37 @@ fn status_json() -> String {
 }
 
 fn confirmed(p: &crate::actions::Params) -> Result<(), String> {
-    if p.get("confirm").is_some_and(|v| v == "1") { Ok(()) } else { Err("serve la conferma esplicita dell'utente".into()) }
+    if p.get("confirm").is_some_and(|v| v == "1") {
+        Ok(())
+    } else {
+        Err("serve la conferma esplicita dell'utente".into())
+    }
 }
 
 /// Azioni `update_*` dell'interfaccia.
 pub fn api(name: &str, p: &crate::actions::Params) -> Option<Result<String, String>> {
     Some(match name {
         "update_info" => Ok(status_json()),
-        "update_config" => (|| {
-            let mut c = load_config();
-            if let Some(r) = p.get("repo") {
-                let r = r.trim().trim_start_matches("https://github.com/").trim_end_matches('/');
-                if !r.is_empty() && !valid_repo(r) {
-                    return Err("scrivi la repository come «proprietario/nome», per esempio mario/lonecode".to_string());
+        "update_config" => {
+            (|| {
+                let mut c = load_config();
+                if let Some(r) = p.get("repo") {
+                    let r = r
+                        .trim()
+                        .trim_start_matches("https://github.com/")
+                        .trim_end_matches('/');
+                    if !r.is_empty() && !valid_repo(r) {
+                        return Err("scrivi la repository come «proprietario/nome», per esempio mario/lonecode".to_string());
+                    }
+                    c.repo = r.to_string();
                 }
-                c.repo = r.to_string();
-            }
-            if let Some(a) = p.get("auto") {
-                c.auto = a == "1";
-            }
-            save_config(&c)?;
-            Ok(status_json())
-        })(),
+                if let Some(a) = p.get("auto") {
+                    c.auto = a == "1";
+                }
+                save_config(&c)?;
+                Ok(status_json())
+            })()
+        }
         "update_check" => (|| {
             confirmed(p)?;
             let mut c = load_config();
@@ -564,7 +760,11 @@ pub fn api(name: &str, p: &crate::actions::Params) -> Option<Result<String, Stri
             let _ = save_config(&c);
             match r {
                 Ok(ch) => {
-                    let msg = if ch.newer { format!("Aggiornamento disponibile: v.{}", ch.release.version) } else { "LoneCode è aggiornato.".to_string() };
+                    let msg = if ch.newer {
+                        format!("Aggiornamento disponibile: v.{}", ch.release.version)
+                    } else {
+                        "LoneCode è aggiornato.".to_string()
+                    };
                     let mut s = STATUS.lock().unwrap();
                     s.phase = if ch.newer { "available" } else { "uptodate" };
                     s.message = msg;
@@ -584,7 +784,10 @@ pub fn api(name: &str, p: &crate::actions::Params) -> Option<Result<String, Stri
             confirmed(p)?;
             let (rel, busy) = {
                 let s = STATUS.lock().unwrap();
-                (s.release.clone(), matches!(s.phase, "downloading" | "verifying" | "installing"))
+                (
+                    s.release.clone(),
+                    matches!(s.phase, "downloading" | "verifying" | "installing"),
+                )
             };
             if busy {
                 return Err("un'operazione è già in corso".into());
@@ -630,17 +833,35 @@ pub fn api(name: &str, p: &crate::actions::Params) -> Option<Result<String, Stri
                 let s = STATUS.lock().unwrap();
                 (s.release.clone(), s.pkg.clone())
             };
-            let (rel, pkg) = (rel.ok_or("nessun aggiornamento pronto")?, pkg.ok_or("scarica e verifica prima l'aggiornamento")?);
+            let (rel, pkg) = (
+                rel.ok_or("nessun aggiornamento pronto")?,
+                pkg.ok_or("scarica e verifica prima l'aggiornamento")?,
+            );
             set("installing", "Installazione in corso…");
             let data = data_dir()?;
-            match install(&pkg, &install_dir()?, &data, crate::VERSION, &rel.version, None) {
+            match install(
+                &pkg,
+                &install_dir()?,
+                &data,
+                crate::VERSION,
+                &rel.version,
+                None,
+            ) {
                 Ok(()) => {
-                    set("installed", format!("v.{} installata. Riavvia per usarla.", rel.version));
+                    set(
+                        "installed",
+                        format!("v.{} installata. Riavvia per usarla.", rel.version),
+                    );
                     Ok(status_json())
                 }
                 Err(e) => {
                     log(&data, &format!("installazione: {e}"));
-                    set("rolledback", format!("Installazione non riuscita, versione precedente ripristinata. {e}"));
+                    set(
+                        "rolledback",
+                        format!(
+                            "Installazione non riuscita, versione precedente ripristinata. {e}"
+                        ),
+                    );
                     Ok(status_json())
                 }
             }
@@ -659,7 +880,10 @@ fn restart() -> Result<(), String> {
     let dir = install_dir()?;
     let data = data_dir()?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let name = exe.file_name().ok_or("nome dell'eseguibile sconosciuto")?.to_owned();
+    let name = exe
+        .file_name()
+        .ok_or("nome dell'eseguibile sconosciuto")?
+        .to_owned();
     let new_exe = dir.join(&name);
     let confirm = data.join("boot-confirm.txt");
     set("installing", "Riavvio con la nuova versione…");
@@ -668,8 +892,14 @@ fn restart() -> Result<(), String> {
         std::process::exit(0);
     }
     let r = rollback(&dir, &data);
-    log(&data, &format!("la nuova versione non è partita; ripristino: {r:?}"));
-    set("rolledback", "La nuova versione non è partita: ho ripristinato la precedente. Riavvia LoneCode.");
+    log(
+        &data,
+        &format!("la nuova versione non è partita; ripristino: {r:?}"),
+    );
+    set(
+        "rolledback",
+        "La nuova versione non è partita: ho ripristinato la precedente. Riavvia LoneCode.",
+    );
     Err("la nuova versione non si è avviata: versione precedente ripristinata".into())
 }
 
@@ -677,7 +907,15 @@ fn restart() -> Result<(), String> {
 /// Se esce prima o non conferma, viene fermato e si ritorna `false`.
 pub fn launch_and_confirm(exe: &Path, confirm: &Path, half_seconds: u32) -> bool {
     let _ = fs::remove_file(confirm);
-    let Ok(mut child) = Command::new(exe).env("LONECODE_UPDATE_CONFIRM", confirm).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return false };
+    let Ok(mut child) = Command::new(exe)
+        .env("LONECODE_UPDATE_CONFIRM", confirm)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
     for _ in 0..half_seconds {
         std::thread::sleep(std::time::Duration::from_millis(500));
         if confirm.exists() {
@@ -708,7 +946,9 @@ pub fn boot() {
 /// Vero se l'utente ha attivato il controllo all'avvio e ne è passato almeno un giorno.
 pub fn auto_due() -> bool {
     let c = load_config();
-    c.auto && valid_repo(&c.repo) && store::now_ms().saturating_sub(c.last_check_ms) > 24 * 3600 * 1000
+    c.auto
+        && valid_repo(&c.repo)
+        && store::now_ms().saturating_sub(c.last_check_ms) > 24 * 3600 * 1000
 }
 
 pub fn auto_due_json() -> String {
@@ -726,7 +966,10 @@ mod tests {
     }
     impl Fetch for Fake {
         fn get_text(&self, url: &str) -> Result<String, String> {
-            self.text.get(url).cloned().ok_or_else(|| format!("404 {url}"))
+            self.text
+                .get(url)
+                .cloned()
+                .ok_or_else(|| format!("404 {url}"))
         }
         fn download(&self, url: &str, dest: &Path) -> Result<(), String> {
             let d = self.files.get(url).ok_or_else(|| format!("404 {url}"))?;
@@ -759,23 +1002,50 @@ mod tests {
         let z = dir.join("p.zip");
         let _ = fs::remove_file(&z);
         let code = "import zipfile,sys,os\nz=zipfile.ZipFile(sys.argv[1],'w')\nfor n in sorted(os.listdir(sys.argv[2])): z.write(os.path.join(sys.argv[2],n),n)\nz.close()";
-        let o = Command::new("python3").args(["-c", code]).arg(&z).arg(&src).output().unwrap();
+        let o = Command::new("python3")
+            .args(["-c", code])
+            .arg(&z)
+            .arg(&src)
+            .output()
+            .unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         fs::read(z).unwrap()
     }
     fn fake_for(tag: &str, zip: Vec<u8>, hash: String) -> Fake {
-        let mut f = Fake { text: HashMap::new(), files: HashMap::new() };
-        f.text.insert(format!("https://api.github.com/repos/{REPO}/releases/latest"), release_body(tag));
-        f.text.insert(format!("https://github.com/{REPO}/releases/download/{tag}/{ASSET_HASH}"), format!("{hash}  {ASSET}\n"));
-        f.files.insert(format!("https://github.com/{REPO}/releases/download/{tag}/{ASSET}"), zip);
+        let mut f = Fake {
+            text: HashMap::new(),
+            files: HashMap::new(),
+        };
+        f.text.insert(
+            format!("https://api.github.com/repos/{REPO}/releases/latest"),
+            release_body(tag),
+        );
+        f.text.insert(
+            format!("https://github.com/{REPO}/releases/download/{tag}/{ASSET_HASH}"),
+            format!("{hash}  {ASSET}\n"),
+        );
+        f.files.insert(
+            format!("https://github.com/{REPO}/releases/download/{tag}/{ASSET}"),
+            zip,
+        );
         f
     }
     fn pkg_files(v: &str) -> Vec<(&'static str, String)> {
-        vec![("LoneCode-App.exe", format!("NUOVO app {v}")), ("lonecode.exe", format!("NUOVO cli {v}")), ("VERSION", format!("version={v}\nplatform={PLATFORM}\n"))]
+        vec![
+            ("LoneCode-App.exe", format!("NUOVO app {v}")),
+            ("lonecode.exe", format!("NUOVO cli {v}")),
+            ("VERSION", format!("version={v}\nplatform={PLATFORM}\n")),
+        ]
     }
     fn zip_of(dir: &Path, v: &str) -> Vec<u8> {
         let files = pkg_files(v);
-        make_zip(dir, &files.iter().map(|(a, b)| (*a, b.as_str())).collect::<Vec<_>>())
+        make_zip(
+            dir,
+            &files
+                .iter()
+                .map(|(a, b)| (*a, b.as_str()))
+                .collect::<Vec<_>>(),
+        )
     }
 
     #[test]
@@ -785,27 +1055,63 @@ mod tests {
         let c = check(&f, REPO, "0.1.16").unwrap();
         assert!(c.newer && c.release.version == "0.1.17" && c.release.notes.contains("corretto"));
         assert!(!c.release.zip_url.is_empty() && !c.release.hash_url.is_empty());
-        assert!(!check(&f, REPO, "0.1.17").unwrap().newer, "stessa versione: nessun aggiornamento");
-        assert!(!check(&f, REPO, "0.1.18").unwrap().newer, "versione remota precedente");
+        assert!(
+            !check(&f, REPO, "0.1.17").unwrap().newer,
+            "stessa versione: nessun aggiornamento"
+        );
+        assert!(
+            !check(&f, REPO, "0.1.18").unwrap().newer,
+            "versione remota precedente"
+        );
         assert!(check(&f, "non valido", "0.1.16").is_err());
-        assert!(check(&f, "altro/repo", "0.1.16").is_err(), "repo diversa: nessuna risposta");
-        assert!(parse_release("{\"message\":\"Not Found\"}", REPO).unwrap_err().contains("Not Found"));
+        assert!(
+            check(&f, "altro/repo", "0.1.16").is_err(),
+            "repo diversa: nessuna risposta"
+        );
+        assert!(parse_release("{\"message\":\"Not Found\"}", REPO)
+            .unwrap_err()
+            .contains("Not Found"));
         assert!(parse_release("non json", REPO).is_err());
         assert!(parse_release(r#"{"tag_name":"nightly"}"#, REPO).is_err());
     }
 
     #[test]
     fn download_urls_are_limited_to_the_configured_repo() {
-        assert!(download_url_ok(&format!("https://github.com/{REPO}/releases/download/v.0.1.17/x.zip"), REPO));
-        for bad in ["http://github.com/mario/lonecode/releases/download/v/x.zip", "https://evil.example/mario/lonecode/releases/download/v/x.zip", "https://github.com/altro/lonecode/releases/download/v/x.zip", "https://github.com/mario/lonecode/releases/download/../../x", "https://github.com/mario/lonecode/archive/x.zip", "https://github.com.evil.com/mario/lonecode/releases/download/v/x"] {
+        assert!(download_url_ok(
+            &format!("https://github.com/{REPO}/releases/download/v.0.1.17/x.zip"),
+            REPO
+        ));
+        for bad in [
+            "http://github.com/mario/lonecode/releases/download/v/x.zip",
+            "https://evil.example/mario/lonecode/releases/download/v/x.zip",
+            "https://github.com/altro/lonecode/releases/download/v/x.zip",
+            "https://github.com/mario/lonecode/releases/download/../../x",
+            "https://github.com/mario/lonecode/archive/x.zip",
+            "https://github.com.evil.com/mario/lonecode/releases/download/v/x",
+        ] {
             assert!(!download_url_ok(bad, REPO), "{bad}");
         }
         let body = release_body("v.0.1.17").replace("github.com/mario", "evil.example/mario");
         let r = parse_release(&body, REPO).unwrap();
-        assert!(r.zip_url.is_empty(), "un indirizzo non autorizzato nella release viene ignorato");
-        assert!(Curl.get_text("http://127.0.0.1:1/x").unwrap_err().contains("HTTPS"));
-        assert!(valid_repo("a-b/c_d.e") && !valid_repo("a/b/c") && !valid_repo("../x") && !valid_repo("a b/c") && !valid_repo(""));
-        assert_eq!(parse_hash_file(&format!("{}  f", "AB".repeat(32))).unwrap(), "ab".repeat(32));
+        assert!(
+            r.zip_url.is_empty(),
+            "un indirizzo non autorizzato nella release viene ignorato"
+        );
+        assert!(Curl
+            .get_text("http://127.0.0.1:1/x")
+            .unwrap_err()
+            .contains("HTTPS"));
+        assert!(
+            valid_repo("a-b/c_d.e")
+                && !valid_repo("a/b/c")
+                && !valid_repo("../x")
+                && !valid_repo("a b/c")
+                && !valid_repo("")
+        );
+        assert_eq!(
+            parse_hash_file(&format!("{}  f", "AB".repeat(32))).unwrap(),
+            "ab".repeat(32)
+        );
         assert!(parse_hash_file("zz").is_none());
     }
 
@@ -821,11 +1127,16 @@ mod tests {
         // hash non corrispondente
         let f = fake_for("v.0.1.17", zip.clone(), "0".repeat(64));
         let e = download_verify(&f, &rel, "0.1.16", &d.join("w2")).unwrap_err();
-        assert!(e.contains("VERIFICA FALLITA") && !d.join("w2").exists(), "{e}");
+        assert!(
+            e.contains("VERIFICA FALLITA") && !d.join("w2").exists(),
+            "{e}"
+        );
         // pacchetto incompleto (troncato) con hash coerente → non apribile
         let cut = zip[..zip.len() / 2].to_vec();
         let f = fake_for("v.0.1.17", cut.clone(), to_hex(&sha256(&cut)));
-        assert!(download_verify(&f, &rel, "0.1.16", &d.join("w3")).unwrap_err().contains("non apribile"));
+        assert!(download_verify(&f, &rel, "0.1.16", &d.join("w3"))
+            .unwrap_err()
+            .contains("non apribile"));
         // download interrotto/assente
         let mut f = fake_for("v.0.1.17", zip.clone(), to_hex(&sha256(&zip)));
         f.files.clear();
@@ -833,15 +1144,34 @@ mod tests {
         // versione dentro il pacchetto diversa da quella della release
         let z2 = zip_of(&d, "0.1.20");
         let f = fake_for("v.0.1.17", z2.clone(), to_hex(&sha256(&z2)));
-        assert!(download_verify(&f, &rel, "0.1.16", &d.join("w5")).unwrap_err().contains("attesa"));
+        assert!(download_verify(&f, &rel, "0.1.16", &d.join("w5"))
+            .unwrap_err()
+            .contains("attesa"));
         // file non previsto nel pacchetto
-        let z3 = make_zip(&d, &[("VERSION", "version=0.1.17\nplatform=windows-x64\n"), ("LoneCode-App.exe", "x"), ("evil.dll", "x")]);
+        let z3 = make_zip(
+            &d,
+            &[
+                ("VERSION", "version=0.1.17\nplatform=windows-x64\n"),
+                ("LoneCode-App.exe", "x"),
+                ("evil.dll", "x"),
+            ],
+        );
         let f = fake_for("v.0.1.17", z3.clone(), to_hex(&sha256(&z3)));
-        assert!(download_verify(&f, &rel, "0.1.16", &d.join("w6")).unwrap_err().contains("non previsto"));
+        assert!(download_verify(&f, &rel, "0.1.16", &d.join("w6"))
+            .unwrap_err()
+            .contains("non previsto"));
         // piattaforma sbagliata
-        let z4 = make_zip(&d, &[("VERSION", "version=0.1.17\nplatform=linux\n"), ("LoneCode-App.exe", "x")]);
+        let z4 = make_zip(
+            &d,
+            &[
+                ("VERSION", "version=0.1.17\nplatform=linux\n"),
+                ("LoneCode-App.exe", "x"),
+            ],
+        );
         let f = fake_for("v.0.1.17", z4.clone(), to_hex(&sha256(&z4)));
-        assert!(download_verify(&f, &rel, "0.1.16", &d.join("w7")).unwrap_err().contains("piattaforma"));
+        assert!(download_verify(&f, &rel, "0.1.16", &d.join("w7"))
+            .unwrap_err()
+            .contains("piattaforma"));
         // versione non più recente
         assert!(download_verify(&f, &rel, "0.1.17", &d.join("w8")).is_err());
         let _ = fs::remove_dir_all(&d);
@@ -856,7 +1186,11 @@ mod tests {
         }
         fs::write(inst.join("LoneCode-App.exe"), "VECCHIO app").unwrap();
         fs::write(inst.join("lonecode.exe"), "VECCHIO cli").unwrap();
-        fs::write(inst.join("VERSION"), "version=0.1.16\nplatform=windows-x64\n").unwrap();
+        fs::write(
+            inst.join("VERSION"),
+            "version=0.1.16\nplatform=windows-x64\n",
+        )
+        .unwrap();
         for (n, c) in pkg_files("0.1.17") {
             fs::write(pkg.join(n), c).unwrap();
         }
@@ -871,15 +1205,27 @@ mod tests {
         let d = tmp("inst");
         let (inst, data, pkg) = setup_install(&d);
         install(&pkg, &inst, &data, "0.1.16", "0.1.17", None).unwrap();
-        assert_eq!(fs::read_to_string(inst.join("LoneCode-App.exe")).unwrap(), "NUOVO app 0.1.17");
-        assert_eq!(fs::read_to_string(data.join("progetti/mio.py")).unwrap(), "print(1)");
+        assert_eq!(
+            fs::read_to_string(inst.join("LoneCode-App.exe")).unwrap(),
+            "NUOVO app 0.1.17"
+        );
+        assert_eq!(
+            fs::read_to_string(data.join("progetti/mio.py")).unwrap(),
+            "print(1)"
+        );
         assert!(data.join("backup/0.1.16/LoneCode-App.exe").exists());
         // al riavvio con la nuova versione: completato e file .old-update puliti
-        assert!(recover(&inst, &data, "0.1.16").is_none(), "è ancora in esecuzione la vecchia versione: non si conclude");
+        assert!(
+            recover(&inst, &data, "0.1.16").is_none(),
+            "è ancora in esecuzione la vecchia versione: non si conclude"
+        );
         let m = recover(&inst, &data, "0.1.17").unwrap();
         assert!(m.contains("completato"), "{m}");
         assert!(!inst.join("LoneCode-App.exe.old-update").exists());
-        assert!(recover(&inst, &data, "0.1.17").is_none(), "già completato: niente da fare");
+        assert!(
+            recover(&inst, &data, "0.1.17").is_none(),
+            "già completato: niente da fare"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -890,11 +1236,26 @@ mod tests {
         // errore SIMULATO al secondo file
         let e = install(&pkg, &inst, &data, "0.1.16", "0.1.17", Some(1)).unwrap_err();
         assert!(e.contains("ripristinato"), "{e}");
-        assert_eq!(fs::read_to_string(inst.join("LoneCode-App.exe")).unwrap(), "VECCHIO app");
-        assert_eq!(fs::read_to_string(inst.join("lonecode.exe")).unwrap(), "VECCHIO cli");
-        assert!(fs::read_to_string(inst.join("VERSION")).unwrap().contains("0.1.16"));
-        assert!(!fs::read_dir(&inst).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().contains("-update")));
-        assert_eq!(fs::read_to_string(data.join("progetti/mio.py")).unwrap(), "print(1)");
+        assert_eq!(
+            fs::read_to_string(inst.join("LoneCode-App.exe")).unwrap(),
+            "VECCHIO app"
+        );
+        assert_eq!(
+            fs::read_to_string(inst.join("lonecode.exe")).unwrap(),
+            "VECCHIO cli"
+        );
+        assert!(fs::read_to_string(inst.join("VERSION"))
+            .unwrap()
+            .contains("0.1.16"));
+        assert!(!fs::read_dir(&inst).unwrap().any(|e| e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains("-update")));
+        assert_eq!(
+            fs::read_to_string(data.join("progetti/mio.py")).unwrap(),
+            "print(1)"
+        );
         // errore REALE: un file di destinazione che è una cartella
         let (inst, data, pkg) = {
             let d2 = d.join("b");
@@ -905,9 +1266,16 @@ mod tests {
         fs::create_dir(inst.join("lonecode.exe")).unwrap();
         let e = install(&pkg, &inst, &data, "0.1.16", "0.1.17", None).unwrap_err();
         assert!(e.contains("ripristinato"), "{e}");
-        assert_eq!(fs::read_to_string(inst.join("LoneCode-App.exe")).unwrap(), "VECCHIO app");
+        assert_eq!(
+            fs::read_to_string(inst.join("LoneCode-App.exe")).unwrap(),
+            "VECCHIO app"
+        );
         // cartella non scrivibile (qui: non esiste) → messaggio chiaro, nulla cambia
-        assert!(install(&pkg, &d.join("non-esiste"), &data, "0.1.16", "0.1.17", None).unwrap_err().contains("non posso scrivere"));
+        assert!(
+            install(&pkg, &d.join("non-esiste"), &data, "0.1.16", "0.1.17", None)
+                .unwrap_err()
+                .contains("non posso scrivere")
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -916,34 +1284,75 @@ mod tests {
         let d = tmp("rec");
         let (inst, data, pkg) = setup_install(&d);
         // interruzione: il journal dice «installing» e i file sono a metà
-        write_journal(&data, "installing", "0.1.16", "0.1.17", &["LoneCode-App.exe".into(), "VERSION".into()], &[]).unwrap();
-        fs::rename(inst.join("LoneCode-App.exe"), inst.join("LoneCode-App.exe.old-update")).unwrap();
+        write_journal(
+            &data,
+            "installing",
+            "0.1.16",
+            "0.1.17",
+            &["LoneCode-App.exe".into(), "VERSION".into()],
+            &[],
+        )
+        .unwrap();
+        fs::rename(
+            inst.join("LoneCode-App.exe"),
+            inst.join("LoneCode-App.exe.old-update"),
+        )
+        .unwrap();
         fs::write(inst.join("LoneCode-App.exe"), "meta").unwrap();
         let m = recover(&inst, &data, "0.1.16").unwrap();
         assert!(m.contains("ripristinato la versione 0.1.16"), "{m}");
-        assert_eq!(fs::read_to_string(inst.join("LoneCode-App.exe")).unwrap(), "VECCHIO app");
+        assert_eq!(
+            fs::read_to_string(inst.join("LoneCode-App.exe")).unwrap(),
+            "VECCHIO app"
+        );
         // rollback esplicito dopo un'installazione riuscita
         install(&pkg, &inst, &data, "0.1.16", "0.1.17", None).unwrap();
         assert_eq!(rollback(&inst, &data).unwrap(), "0.1.16");
-        assert_eq!(fs::read_to_string(inst.join("LoneCode-App.exe")).unwrap(), "VECCHIO app");
-        assert!(fs::read_to_string(inst.join("VERSION")).unwrap().contains("0.1.16"));
+        assert_eq!(
+            fs::read_to_string(inst.join("LoneCode-App.exe")).unwrap(),
+            "VECCHIO app"
+        );
+        assert!(fs::read_to_string(inst.join("VERSION"))
+            .unwrap()
+            .contains("0.1.16"));
         let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn config_roundtrip_default_off_and_no_network_without_confirmation() {
         let c = parse_config("");
-        assert!(!c.auto && c.repo.is_empty(), "controllo automatico spento di default");
-        let c = Config { repo: "mario/lonecode".into(), auto: true, last_check_ms: 42 };
+        assert!(
+            !c.auto && c.repo.is_empty(),
+            "controllo automatico spento di default"
+        );
+        let c = Config {
+            repo: "mario/lonecode".into(),
+            auto: true,
+            last_check_ms: 42,
+        };
         assert_eq!(parse_config(&render_config(&c)), c);
-        assert!(parse_config("repo=../../x\nauto=1").repo.is_empty(), "repo non valida ignorata");
+        assert!(
+            parse_config("repo=../../x\nauto=1").repo.is_empty(),
+            "repo non valida ignorata"
+        );
         let mut p = crate::actions::Params::new();
         p.insert("repo".into(), "x y/z".into());
         assert!(api("update_config", &p).unwrap().is_err());
-        for a in ["update_check", "update_download", "update_install", "update_restart"] {
-            assert!(api(a, &crate::actions::Params::new()).unwrap().is_err(), "{a} senza conferma");
+        for a in [
+            "update_check",
+            "update_download",
+            "update_install",
+            "update_restart",
+        ] {
+            assert!(
+                api(a, &crate::actions::Params::new()).unwrap().is_err(),
+                "{a} senza conferma"
+            );
         }
-        assert!(api("update_info", &crate::actions::Params::new()).unwrap().unwrap().contains(crate::VERSION));
+        assert!(api("update_info", &crate::actions::Params::new())
+            .unwrap()
+            .unwrap()
+            .contains(crate::VERSION));
     }
 
     #[cfg(unix)]
@@ -957,14 +1366,23 @@ mod tests {
             fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
             p
         };
-        let good = mk("good", "printf 0.1.17 > \"$LONECODE_UPDATE_CONFIRM\"; sleep 1");
+        let good = mk(
+            "good",
+            "printf 0.1.17 > \"$LONECODE_UPDATE_CONFIRM\"; sleep 1",
+        );
         let crash = mk("crash", "exit 3");
         let hang = mk("hang", "sleep 30");
         let c = d.join("confirm.txt");
         assert!(launch_and_confirm(&good, &c, 10));
-        assert!(!launch_and_confirm(&crash, &c, 10), "si chiude subito: non confermato");
+        assert!(
+            !launch_and_confirm(&crash, &c, 10),
+            "si chiude subito: non confermato"
+        );
         let t = std::time::Instant::now();
-        assert!(!launch_and_confirm(&hang, &c, 4), "non conferma: fermato dopo l'attesa");
+        assert!(
+            !launch_and_confirm(&hang, &c, 4),
+            "non conferma: fermato dopo l'attesa"
+        );
         assert!(t.elapsed().as_secs() < 10);
         assert!(!launch_and_confirm(&d.join("non-esiste"), &c, 2));
         let _ = fs::remove_dir_all(&d);
@@ -975,7 +1393,11 @@ mod tests {
     #[ignore]
     fn real_github_api_response_parses() {
         let repo = std::env::var("LONECODE_TEST_REPO").expect("imposta LONECODE_TEST_REPO");
-        let body = Curl.get_text(&format!("https://api.github.com/repos/{repo}/releases/latest")).unwrap();
+        let body = Curl
+            .get_text(&format!(
+                "https://api.github.com/repos/{repo}/releases/latest"
+            ))
+            .unwrap();
         let r = parse_release(&body, &repo);
         eprintln!("{r:?}");
         assert!(r.is_ok() || body.contains("tag_name"));

@@ -16,7 +16,10 @@ use std::fmt;
 pub enum Event {
     FileOpened(String),
     FileSaved(String),
-    PermissionDenied { subject: String, permission: Permission },
+    PermissionDenied {
+        subject: String,
+        permission: Permission,
+    },
     PlanProposed(String),
     PlanConfirmed(String),
     PlanRejected(String),
@@ -157,7 +160,11 @@ impl Plan {
     pub fn render(&self) -> String {
         let mut out = format!("Piano: {}\n", self.title);
         for (i, s) in self.steps.iter().enumerate() {
-            let flag = if s.important { " [richiede conferma]" } else { "" };
+            let flag = if s.important {
+                " [richiede conferma]"
+            } else {
+                ""
+            };
             out.push_str(&format!("  {}. {}{}\n", i + 1, s.description, flag));
         }
         out
@@ -298,17 +305,27 @@ mod tests {
         let (bus, log) = recording_bus();
         let mut perms = PermissionSet::deny_all();
         perms.grant(Permission::InstallDependencies);
-        let r = ConfirmationGate::run(&important_plan(), &perms, "agent", &bus, |_| Decision::Reject);
+        let r = ConfirmationGate::run(&important_plan(), &perms, "agent", &bus, |_| {
+            Decision::Reject
+        });
         assert_eq!(r, Err(CoreError::PlanRejected));
-        assert!(log.lock().unwrap().contains(&Event::PlanRejected("Installa dipendenze".into())));
+        assert!(log
+            .lock()
+            .unwrap()
+            .contains(&Event::PlanRejected("Installa dipendenze".into())));
     }
 
     #[test]
     fn approved_plan_still_needs_permissions() {
         let (bus, _log) = recording_bus();
         let perms = PermissionSet::deny_all();
-        let r = ConfirmationGate::run(&important_plan(), &perms, "agent", &bus, |_| Decision::Approve);
-        assert_eq!(r, Err(CoreError::PermissionDenied(Permission::InstallDependencies)));
+        let r = ConfirmationGate::run(&important_plan(), &perms, "agent", &bus, |_| {
+            Decision::Approve
+        });
+        assert_eq!(
+            r,
+            Err(CoreError::PermissionDenied(Permission::InstallDependencies))
+        );
     }
 
     #[test]
@@ -316,7 +333,9 @@ mod tests {
         let (bus, _log) = recording_bus();
         let mut perms = PermissionSet::deny_all();
         perms.grant(Permission::InstallDependencies);
-        let r = ConfirmationGate::run(&important_plan(), &perms, "agent", &bus, |_| Decision::Approve);
+        let r = ConfirmationGate::run(&important_plan(), &perms, "agent", &bus, |_| {
+            Decision::Approve
+        });
         assert!(r.is_ok());
     }
 

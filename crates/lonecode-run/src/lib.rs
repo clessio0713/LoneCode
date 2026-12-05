@@ -15,8 +15,13 @@ use std::time::{Duration, Instant};
 
 /// Tutte le occorrenze di un eseguibile nel PATH, nell'ordine del PATH.
 pub fn find_all_in_path(name: &str) -> Vec<PathBuf> {
-    let Some(paths) = std::env::var_os("PATH") else { return Vec::new() };
-    std::env::split_paths(&paths).map(|d| d.join(name)).filter(|p| is_executable(p)).collect()
+    let Some(paths) = std::env::var_os("PATH") else {
+        return Vec::new();
+    };
+    std::env::split_paths(&paths)
+        .map(|d| d.join(name))
+        .filter(|p| is_executable(p))
+        .collect()
 }
 
 /// Cerca un eseguibile nel PATH.
@@ -27,22 +32,34 @@ pub fn find_in_path(name: &str) -> Option<PathBuf> {
 /// Su Windows `...\\WindowsApps\\python3.exe` può essere solo un collegamento al
 /// Microsoft Store, non un programma installato.
 pub fn is_windows_apps_alias(p: &Path) -> bool {
-    p.to_string_lossy().to_lowercase().replace('/', "\\").contains("\\windowsapps\\")
+    p.to_string_lossy()
+        .to_lowercase()
+        .replace('/', "\\")
+        .contains("\\windowsapps\\")
 }
 
 /// Un collegamento WindowsApps vale solo se `--version` termina con successo.
 fn alias_works(p: &Path) -> bool {
-    let cfg = RunConfig { timeout: Duration::from_secs(5), ..RunConfig::default() };
+    let cfg = RunConfig {
+        timeout: Duration::from_secs(5),
+        ..RunConfig::default()
+    };
     matches!(
         run(&p.to_string_lossy(), &["--version"], &cfg),
-        Ok(Output { exit_code: Some(0), timed_out: false, .. })
+        Ok(Output {
+            exit_code: Some(0),
+            timed_out: false,
+            ..
+        })
     )
 }
 
 #[cfg(unix)]
 fn is_executable(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    p.metadata().map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+    p.metadata()
+        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
 }
 
 #[cfg(not(unix))]
@@ -88,7 +105,13 @@ pub fn detect_toolchains() -> Vec<Toolchain> {
     KNOWN
         .iter()
         .filter_map(|(language, programs)| {
-            programs.iter().find_map(|program| find_working(program).map(|path| Toolchain { language, program, path }))
+            programs.iter().find_map(|program| {
+                find_working(program).map(|path| Toolchain {
+                    language,
+                    program,
+                    path,
+                })
+            })
         })
         .collect()
 }
@@ -96,7 +119,9 @@ pub fn detect_toolchains() -> Vec<Toolchain> {
 /// Primo `program` nel PATH che funziona davvero (scarta i falsi collegamenti
 /// WindowsApps del Microsoft Store).
 pub fn find_working(program: &str) -> Option<PathBuf> {
-    find_all_in_path(program).into_iter().find(|p| !is_windows_apps_alias(p) || alias_works(p))
+    find_all_in_path(program)
+        .into_iter()
+        .find(|p| !is_windows_apps_alias(p) || alias_works(p))
 }
 
 #[derive(Debug, Clone)]
@@ -114,7 +139,13 @@ pub struct RunConfig {
 
 impl Default for RunConfig {
     fn default() -> Self {
-        Self { timeout: Duration::from_secs(30), max_output: 1 << 20, cwd: None, env: Vec::new(), stdin: None }
+        Self {
+            timeout: Duration::from_secs(30),
+            max_output: 1 << 20,
+            cwd: None,
+            env: Vec::new(),
+            stdin: None,
+        }
     }
 }
 
@@ -185,7 +216,15 @@ fn capture<R: Read + Send + 'static>(mut r: R, limit: usize) -> thread::JoinHand
 /// interpretazione di metacaratteri) e restituisce l'output.
 pub fn run(program: &str, args: &[&str], cfg: &RunConfig) -> Result<Output, RunError> {
     let mut cmd = Command::new(program);
-    cmd.args(args).env_clear().stdin(if cfg.stdin.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(args)
+        .env_clear()
+        .stdin(if cfg.stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     // PATH minimo, così i comandi di sistema restano trovabili.
     if let Some(p) = std::env::var_os("PATH") {
         cmd.env("PATH", p);
@@ -243,7 +282,12 @@ pub fn run(program: &str, args: &[&str], cfg: &RunConfig) -> Result<Output, RunE
 
     let stdout = String::from_utf8_lossy(&out.join().unwrap_or_default()).into_owned();
     let stderr = String::from_utf8_lossy(&err.join().unwrap_or_default()).into_owned();
-    Ok(Output { stdout, stderr, exit_code: status.code(), timed_out })
+    Ok(Output {
+        stdout,
+        stderr,
+        exit_code: status.code(),
+        timed_out,
+    })
 }
 
 #[cfg(test)]
@@ -253,22 +297,35 @@ mod alias_tests {
     #[cfg(unix)]
     #[test]
     fn stdin_text_reaches_the_program_and_then_closes() {
-        let cfg = RunConfig { stdin: Some(b"uno\ndue\n".to_vec()), ..RunConfig::default() };
+        let cfg = RunConfig {
+            stdin: Some(b"uno\ndue\n".to_vec()),
+            ..RunConfig::default()
+        };
         let o = run("cat", &[], &cfg).unwrap();
         assert_eq!(o.stdout, "uno\ndue\n");
         assert_eq!(o.exit_code, Some(0));
         // senza input il programma vede subito la fine del file
         assert_eq!(run("cat", &[], &RunConfig::default()).unwrap().stdout, "");
         // un programma che non legge l'input non blocca
-        let big = RunConfig { stdin: Some(vec![b'x'; 5_000_000]), timeout: Duration::from_secs(5), ..RunConfig::default() };
+        let big = RunConfig {
+            stdin: Some(vec![b'x'; 5_000_000]),
+            timeout: Duration::from_secs(5),
+            ..RunConfig::default()
+        };
         assert_eq!(run("true", &[], &big).unwrap().exit_code, Some(0));
     }
 
     #[test]
     fn recognises_windows_apps_alias() {
-        assert!(is_windows_apps_alias(Path::new(r"C:\Users\X\AppData\Local\Microsoft\WindowsApps\python3.exe")));
-        assert!(is_windows_apps_alias(Path::new("C:/Users/X/appdata/local/microsoft/windowsapps/python3")));
-        assert!(!is_windows_apps_alias(Path::new(r"C:\Python312\python.exe")));
+        assert!(is_windows_apps_alias(Path::new(
+            r"C:\Users\X\AppData\Local\Microsoft\WindowsApps\python3.exe"
+        )));
+        assert!(is_windows_apps_alias(Path::new(
+            "C:/Users/X/appdata/local/microsoft/windowsapps/python3"
+        )));
+        assert!(!is_windows_apps_alias(Path::new(
+            r"C:\Python312\python.exe"
+        )));
         assert!(!is_windows_apps_alias(Path::new("/usr/bin/python3")));
     }
 
@@ -299,7 +356,10 @@ mod tests {
 
     #[test]
     fn timeout_kills_process() {
-        let cfg = RunConfig { timeout: Duration::from_millis(200), ..RunConfig::default() };
+        let cfg = RunConfig {
+            timeout: Duration::from_millis(200),
+            ..RunConfig::default()
+        };
         let t = Instant::now();
         let o = run("sh", &["-c", "sleep 10"], &cfg).unwrap();
         assert!(o.timed_out);
@@ -308,7 +368,10 @@ mod tests {
 
     #[test]
     fn output_is_limited() {
-        let cfg = RunConfig { max_output: 100, ..RunConfig::default() };
+        let cfg = RunConfig {
+            max_output: 100,
+            ..RunConfig::default()
+        };
         let o = run("sh", &["-c", "yes x | head -c 100000"], &cfg).unwrap();
         assert_eq!(o.stdout.len(), 100);
     }
@@ -316,16 +379,27 @@ mod tests {
     #[test]
     fn environment_is_cleared() {
         std::env::set_var("LC_SECRET_TEST", "leak");
-        let o = run("sh", &["-c", "echo ${LC_SECRET_TEST:-vuoto}"], &RunConfig::default()).unwrap();
+        let o = run(
+            "sh",
+            &["-c", "echo ${LC_SECRET_TEST:-vuoto}"],
+            &RunConfig::default(),
+        )
+        .unwrap();
         assert_eq!(o.stdout.trim(), "vuoto");
-        let cfg = RunConfig { env: vec![("LC_SECRET_TEST".into(), "ok".into())], ..RunConfig::default() };
+        let cfg = RunConfig {
+            env: vec![("LC_SECRET_TEST".into(), "ok".into())],
+            ..RunConfig::default()
+        };
         let o = run("sh", &["-c", "echo $LC_SECRET_TEST"], &cfg).unwrap();
         assert_eq!(o.stdout.trim(), "ok");
     }
 
     #[test]
     fn missing_program_is_error() {
-        assert!(matches!(run("lonecode-no-such-bin", &[], &RunConfig::default()), Err(RunError::Spawn(_))));
+        assert!(matches!(
+            run("lonecode-no-such-bin", &[], &RunConfig::default()),
+            Err(RunError::Spawn(_))
+        ));
     }
 
     #[test]

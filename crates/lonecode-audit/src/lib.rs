@@ -26,7 +26,8 @@ const K: [u32; 64] = [
 /// SHA-256 della sequenza di byte data.
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
     ];
 
     let mut msg = data.to_vec();
@@ -40,18 +41,30 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     for chunk in msg.chunks_exact(64) {
         let mut w = [0u32; 64];
         for i in 0..16 {
-            w[i] = u32::from_be_bytes([chunk[4 * i], chunk[4 * i + 1], chunk[4 * i + 2], chunk[4 * i + 3]]);
+            w[i] = u32::from_be_bytes([
+                chunk[4 * i],
+                chunk[4 * i + 1],
+                chunk[4 * i + 2],
+                chunk[4 * i + 3],
+            ]);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
         for i in 0..64 {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ (!e & g);
-            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let t2 = s0.wrapping_add(maj);
@@ -114,7 +127,13 @@ pub struct Entry {
 }
 
 impl Entry {
-    fn compute_hash(index: u64, severity: Severity, actor: &str, message: &str, prev: &[u8; 32]) -> [u8; 32] {
+    fn compute_hash(
+        index: u64,
+        severity: Severity,
+        actor: &str,
+        message: &str,
+        prev: &[u8; 32],
+    ) -> [u8; 32] {
         // Ogni campo è preceduto dalla sua lunghezza: nessuna ambiguità tra
         // concatenazioni diverse (es. "ab"+"c" vs "a"+"bc").
         let mut buf = Vec::new();
@@ -191,7 +210,8 @@ impl AuditLog {
             if e.prev_hash != prev {
                 return Err(VerifyError::BrokenLink(i));
             }
-            let expected = Entry::compute_hash(e.index, e.severity, &e.actor, &e.message, &e.prev_hash);
+            let expected =
+                Entry::compute_hash(e.index, e.severity, &e.actor, &e.message, &e.prev_hash);
             if e.hash != expected {
                 return Err(VerifyError::BadHash(i));
             }
@@ -204,6 +224,129 @@ impl AuditLog {
     #[cfg(test)]
     fn entries_mut(&mut self) -> &mut Vec<Entry> {
         &mut self.entries
+    }
+}
+
+// ------------------------------------------------------- Registro su file
+
+/// Registro persistente: una riga per voce, con la stessa catena di hash.
+/// Formato: `indice\tseverità\tattore\tmessaggio\tprev\thash` (tab e a capo
+/// nel messaggio sono sostituiti da spazi). Chi scrive deve già aver tolto i
+/// segreti dal messaggio: qui non si interpreta il contenuto.
+pub mod file {
+    use super::{from_hex, to_hex, Entry, Severity, VerifyError};
+    use std::fs;
+    use std::io::Write;
+    use std::path::Path;
+
+    /// Oltre questa dimensione il registro viene archiviato in `<nome>.1` e ricomincia.
+    pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
+
+    fn sev_from(s: &str) -> Severity {
+        match s {
+            "critical" => Severity::Critical,
+            "warning" => Severity::Warning,
+            _ => Severity::Info,
+        }
+    }
+
+    fn clean(s: &str) -> String {
+        s.chars()
+            .map(|c| {
+                if c == '\t' || c == '\n' || c == '\r' {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .take(2000)
+            .collect()
+    }
+
+    /// Legge tutte le voci e verifica la catena.
+    pub fn read(path: &Path) -> (Vec<Entry>, Result<(), VerifyError>) {
+        let Ok(t) = fs::read_to_string(path) else {
+            return (Vec::new(), Ok(()));
+        };
+        let mut v = Vec::new();
+        for (i, l) in t.lines().enumerate() {
+            let p: Vec<&str> = l.split('\t').collect();
+            let parsed = (|| {
+                if p.len() != 6 {
+                    return None;
+                }
+                Some(Entry {
+                    index: p[0].parse().ok()?,
+                    severity: sev_from(p[1]),
+                    actor: p[2].to_string(),
+                    message: p[3].to_string(),
+                    prev_hash: from_hex(p[4])?,
+                    hash: from_hex(p[5])?,
+                })
+            })();
+            match parsed {
+                Some(e) => v.push(e),
+                None => return (v, Err(VerifyError::BadHash(i))),
+            }
+        }
+        let log = super::AuditLog { entries: v };
+        let r = log.verify();
+        (log.entries, r)
+    }
+
+    /// Aggiunge una voce in coda (crea il file se manca).
+    pub fn append(
+        path: &Path,
+        severity: Severity,
+        actor: &str,
+        message: &str,
+    ) -> std::io::Result<Entry> {
+        if let Some(d) = path.parent() {
+            fs::create_dir_all(d)?;
+        }
+        if fs::metadata(path)
+            .map(|m| m.len() > MAX_BYTES)
+            .unwrap_or(false)
+        {
+            let mut old = path.as_os_str().to_owned();
+            old.push(".1");
+            fs::rename(path, old)?;
+        }
+        let (entries, _) = read(path);
+        let mut log = super::AuditLog { entries };
+        let e = log.append(severity, &clean(actor), &clean(message)).clone();
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        writeln!(
+            f,
+            "{}\t{}\t{}\t{}\t{}\t{}",
+            e.index,
+            e.severity.label(),
+            e.actor,
+            e.message,
+            to_hex(&e.prev_hash),
+            to_hex(&e.hash)
+        )?;
+        Ok(e)
+    }
+}
+
+pub fn from_hex(s: &str) -> Option<[u8; 32]> {
+    if s.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(s.get(i * 2..i * 2 + 2)?, 16).ok()?;
+    }
+    Some(out)
+}
+
+impl Severity {
+    pub fn name(self) -> &'static str {
+        self.label()
     }
 }
 
@@ -223,9 +366,31 @@ mod tests {
         );
         // Messaggio da 56 byte: forza un secondo blocco di padding.
         assert_eq!(
-            to_hex(&sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")),
+            to_hex(&sha256(
+                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+            )),
             "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
+    }
+
+    #[test]
+    fn file_log_persists_verifies_and_detects_tampering() {
+        let d = std::env::temp_dir().join(format!("lc-audit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let p = d.join("security.log");
+        file::append(&p, Severity::Info, "scan", "scansione avviata").unwrap();
+        file::append(&p, Severity::Warning, "scan", "2 problemi\tcon tab\na capo").unwrap();
+        let (v, ok) = file::read(&p);
+        assert_eq!(v.len(), 2);
+        assert!(ok.is_ok());
+        assert_eq!(v[1].message, "2 problemi con tab a capo");
+        let t = std::fs::read_to_string(&p)
+            .unwrap()
+            .replace("scansione avviata", "scansione falsa");
+        std::fs::write(&p, t).unwrap();
+        assert!(file::read(&p).1.is_err(), "modifica rilevata");
+        assert!(file::read(&d.join("non-esiste")).0.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

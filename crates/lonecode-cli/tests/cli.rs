@@ -3,7 +3,10 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 fn bin(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_lonecode")).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_lonecode"))
+        .args(args)
+        .output()
+        .unwrap()
 }
 
 fn temp(tag: &str) -> PathBuf {
@@ -52,12 +55,26 @@ fn search_and_diff() {
     let o = bin(&["search", d.to_str().unwrap(), "NEEDLE", "-i", "-w"]);
     assert_eq!(o.status.code(), Some(0));
     assert!(out(&o).contains("1 corrispondenze in 1 file"));
-    assert_eq!(bin(&["search", d.to_str().unwrap(), "assente"]).status.code(), Some(1));
-    let o = bin(&["diff", d.join("a.txt").to_str().unwrap(), d.join("b.txt").to_str().unwrap()]);
+    assert_eq!(
+        bin(&["search", d.to_str().unwrap(), "assente"])
+            .status
+            .code(),
+        Some(1)
+    );
+    let o = bin(&[
+        "diff",
+        d.join("a.txt").to_str().unwrap(),
+        d.join("b.txt").to_str().unwrap(),
+    ]);
     assert_eq!(o.status.code(), Some(1));
     assert!(out(&o).contains("- needle") && out(&o).contains("+ needle2"));
     let same = d.join("a.txt");
-    assert_eq!(bin(&["diff", same.to_str().unwrap(), same.to_str().unwrap()]).status.code(), Some(0));
+    assert_eq!(
+        bin(&["diff", same.to_str().unwrap(), same.to_str().unwrap()])
+            .status
+            .code(),
+        Some(0)
+    );
     fs::remove_dir_all(&d).unwrap();
 }
 
@@ -70,9 +87,15 @@ fn snapshot_cycle() {
     assert_eq!(out(&bin(&["snapshot", "list", p])).trim(), "s1");
     fs::write(d.join("a.txt"), "rotto").unwrap();
     assert_eq!(bin(&["snapshot", "verify", p, "s1"]).status.code(), Some(0));
-    assert_eq!(bin(&["snapshot", "restore", p, "s1"]).status.code(), Some(0));
+    assert_eq!(
+        bin(&["snapshot", "restore", p, "s1"]).status.code(),
+        Some(0)
+    );
     assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "originale");
-    assert_eq!(bin(&["snapshot", "verify", p, "nope"]).status.code(), Some(3));
+    assert_eq!(
+        bin(&["snapshot", "verify", p, "nope"]).status.code(),
+        Some(3)
+    );
     fs::remove_dir_all(&d).unwrap();
 }
 
@@ -88,12 +111,23 @@ fn git_status_and_log() {
 }
 
 fn lonecode_git_init(d: &PathBuf) -> bool {
-    Command::new("git").args(["init", "-q"]).current_dir(d).status().map(|s| s.success()).unwrap_or(false)
+    Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(d)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 #[test]
 fn sandbox_runs_without_network() {
-    let o = bin(&["sandbox", "--", "sh", "-c", "tail -n +3 /proc/net/dev | cut -d: -f1"]);
+    let o = bin(&[
+        "sandbox",
+        "--",
+        "sh",
+        "-c",
+        "tail -n +3 /proc/net/dev | cut -d: -f1",
+    ]);
     match o.status.code() {
         Some(0) => assert_eq!(out(&o).trim(), "lo"),
         Some(3) => {} // isolamento non disponibile: il comando non è stato eseguito
@@ -105,7 +139,9 @@ fn sandbox_runs_without_network() {
 fn setup_lists_every_language() {
     let o = bin(&["setup"]);
     let s = out(&o);
-    for l in ["Rust", "C/C++", "Python", "Node.js", "Go", "Java", "Kotlin", "Swift"] {
+    for l in [
+        "Rust", "C/C++", "Python", "Node.js", "Go", "Java", "Kotlin", "Swift",
+    ] {
         assert!(s.contains(l), "manca {l}");
     }
     assert!(s.contains("linguaggi presenti"));
@@ -127,7 +163,19 @@ fn no_character_lines_anywhere_in_the_output() {
     for args in [vec!["scan", p], vec!["search", p, "zzzz"]] {
         let o = bin(&args);
         let all = format!("{}{}", out(&o), String::from_utf8_lossy(&o.stderr)).to_lowercase();
-        for banned in ["lone>", "branco", "caccia", "territorio pulito", "pista", "orma", "annus", "fiut", "lavoro pulito", "zampe", "ululato"] {
+        for banned in [
+            "lone>",
+            "branco",
+            "caccia",
+            "territorio pulito",
+            "pista",
+            "orma",
+            "annus",
+            "fiut",
+            "lavoro pulito",
+            "zampe",
+            "ululato",
+        ] {
             assert!(!all.contains(banned), "«{banned}» compare ancora: {all}");
         }
     }

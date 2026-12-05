@@ -124,7 +124,11 @@ pub const BUILTIN: &[(&str, &[&str])] = &[
 ];
 
 pub fn cats_of(lang: &Lang) -> &'static [&'static str] {
-    BUILTIN.iter().find(|(n, _)| *n == lang.name).map(|(_, c)| *c).unwrap_or(&[])
+    BUILTIN
+        .iter()
+        .find(|(n, _)| *n == lang.name)
+        .map(|(_, c)| *c)
+        .unwrap_or(&[])
 }
 
 /// Controlla un elenco di categorie scelto dall'utente: 1-3 id validi, senza doppioni.
@@ -147,12 +151,25 @@ pub fn clean_cats(list: &str) -> Result<Vec<String>, String> {
 /// Controlla le estensioni di un linguaggio aggiunto: senza punto, minuscole, non già del catalogo.
 pub fn clean_exts(list: &str) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = Vec::new();
-    for e in list.split(',').map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase()).filter(|e| !e.is_empty()) {
-        if e.len() > 12 || !e.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '_' | '-')) {
-            return Err(format!("estensione non valida: «{e}» (lettere, numeri, + _ -; massimo 12)"));
+    for e in list
+        .split(',')
+        .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|e| !e.is_empty())
+    {
+        if e.len() > 12
+            || !e
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '_' | '-'))
+        {
+            return Err(format!(
+                "estensione non valida: «{e}» (lettere, numeri, + _ -; massimo 12)"
+            ));
         }
         if let Some(l) = catalog::by_ext(&e) {
-            return Err(format!("l'estensione «.{e}» è già di {} nel catalogo", l.name));
+            return Err(format!(
+                "l'estensione «.{e}» è già di {} nel catalogo",
+                l.name
+            ));
         }
         if !out.contains(&e) {
             out.push(e);
@@ -166,25 +183,60 @@ pub fn clean_exts(list: &str) -> Result<Vec<String>, String> {
 
 /// Tabella per l'interfaccia: palette, estensione → {nome, categorie} (catalogo + linguaggi aggiunti).
 pub fn map_json(custom: &[crate::userlangs::Custom]) -> String {
-    let pal: Vec<String> = PALETTE.iter().map(|(id, n, h)| format!(r#"{{"id":{},"name":{},"hex":{}}}"#, json_str(id), json_str(n), json_str(h))).collect();
-    let arr = |c: &[&str]| format!("[{}]", c.iter().map(|x| json_str(x)).collect::<Vec<_>>().join(","));
+    let pal: Vec<String> = PALETTE
+        .iter()
+        .map(|(id, n, h)| {
+            format!(
+                r#"{{"id":{},"name":{},"hex":{}}}"#,
+                json_str(id),
+                json_str(n),
+                json_str(h)
+            )
+        })
+        .collect();
+    let arr = |c: &[&str]| {
+        format!(
+            "[{}]",
+            c.iter().map(|x| json_str(x)).collect::<Vec<_>>().join(",")
+        )
+    };
     let mut exts: Vec<String> = Vec::new();
     for l in catalog::LANGS {
         let cats = arr(cats_of(l));
         for e in std::iter::once(&l.ext).chain(l.more.iter()) {
-            exts.push(format!(r#"{}:{{"n":{},"c":{}}}"#, json_str(e), json_str(l.name), cats));
+            exts.push(format!(
+                r#"{}:{{"n":{},"c":{}}}"#,
+                json_str(e),
+                json_str(l.name),
+                cats
+            ));
         }
     }
     let mut cu: Vec<String> = Vec::new();
     for c in custom {
         let cats = arr(&c.cats.iter().map(String::as_str).collect::<Vec<_>>());
         for e in &c.exts {
-            exts.push(format!(r#"{}:{{"n":{},"c":{}}}"#, json_str(e), json_str(&c.name), cats));
+            exts.push(format!(
+                r#"{}:{{"n":{},"c":{}}}"#,
+                json_str(e),
+                json_str(&c.name),
+                cats
+            ));
         }
         let ex: Vec<String> = c.exts.iter().map(|e| json_str(e)).collect();
-        cu.push(format!(r#"{{"name":{},"exts":[{}],"cats":{}}}"#, json_str(&c.name), ex.join(","), cats));
+        cu.push(format!(
+            r#"{{"name":{},"exts":[{}],"cats":{}}}"#,
+            json_str(&c.name),
+            ex.join(","),
+            cats
+        ));
     }
-    format!(r#"{{"palette":[{}],"exts":{{{}}},"custom":[{}]}}"#, pal.join(","), exts.join(","), cu.join(","))
+    format!(
+        r#"{{"palette":[{}],"exts":{{{}}},"custom":[{}]}}"#,
+        pal.join(","),
+        exts.join(","),
+        cu.join(",")
+    )
 }
 
 #[cfg(test)]
@@ -193,7 +245,16 @@ mod tests {
 
     #[test]
     fn palette_is_exactly_the_official_one() {
-        let want = [("web", "#123B8A"), ("creative", "#A855F7"), ("games", "#FF4B24"), ("data", "#22C55E"), ("systems", "#EAB308"), ("apps", "#06B6D4"), ("automation", "#F97316"), ("db", "#A1A1AA")];
+        let want = [
+            ("web", "#123B8A"),
+            ("creative", "#A855F7"),
+            ("games", "#FF4B24"),
+            ("data", "#22C55E"),
+            ("systems", "#EAB308"),
+            ("apps", "#06B6D4"),
+            ("automation", "#F97316"),
+            ("db", "#A1A1AA"),
+        ];
         assert_eq!(PALETTE.len(), 8);
         for (i, (id, hex)) in want.iter().enumerate() {
             assert_eq!((PALETTE[i].0, PALETTE[i].2), (*id, *hex));
@@ -205,7 +266,12 @@ mod tests {
     fn every_catalog_language_has_one_to_three_valid_categories() {
         for l in catalog::LANGS {
             let c = cats_of(l);
-            assert!((1..=MAX_COLORS).contains(&c.len()), "{} ha {} categorie", l.name, c.len());
+            assert!(
+                (1..=MAX_COLORS).contains(&c.len()),
+                "{} ha {} categorie",
+                l.name,
+                c.len()
+            );
             assert!(c.iter().all(|x| is_cat(x)), "{}", l.name);
             let mut d = c.to_vec();
             d.dedup();
@@ -214,7 +280,11 @@ mod tests {
         for (n, _) in BUILTIN {
             assert!(catalog::by_name(n).is_some(), "«{n}» non è nel catalogo");
         }
-        assert_eq!(BUILTIN.len(), catalog::LANGS.len(), "ogni linguaggio del catalogo ha una riga");
+        assert_eq!(
+            BUILTIN.len(),
+            catalog::LANGS.len(),
+            "ogni linguaggio del catalogo ha una riga"
+        );
     }
 
     #[test]
@@ -241,9 +311,21 @@ mod tests {
 
     #[test]
     fn map_json_covers_builtin_and_custom_languages() {
-        let c = crate::userlangs::Custom { name: "Mio".into(), program: "mio".into(), url: String::new(), winget: String::new(), exts: vec!["mio".into()], cats: vec!["games".into(), "creative".into()] };
+        let c = crate::userlangs::Custom {
+            name: "Mio".into(),
+            program: "mio".into(),
+            url: String::new(),
+            winget: String::new(),
+            exts: vec!["mio".into()],
+            cats: vec!["games".into(), "creative".into()],
+        };
         let j = map_json(&[c]);
-        assert!(j.contains(r##""hex":"#123B8A""##) && j.contains(r#""py":{"n":"Python","c":["data"]}"#) && j.contains(r#""mio":{"n":"Mio","c":["games","creative"]}"#), "{j}");
+        assert!(
+            j.contains(r##""hex":"#123B8A""##)
+                && j.contains(r#""py":{"n":"Python","c":["data"]}"#)
+                && j.contains(r#""mio":{"n":"Mio","c":["games","creative"]}"#),
+            "{j}"
+        );
         assert!(!j.contains('\n'));
     }
 }

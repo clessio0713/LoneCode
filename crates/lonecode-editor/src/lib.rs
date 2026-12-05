@@ -62,7 +62,12 @@ impl Default for Editor {
 
 impl Editor {
     pub fn new() -> Self {
-        Self { tabs: Vec::new(), active: None, secondary: None, split: Split::None }
+        Self {
+            tabs: Vec::new(),
+            active: None,
+            secondary: None,
+            split: Split::None,
+        }
     }
 
     pub fn tab_count(&self) -> usize {
@@ -87,7 +92,11 @@ impl Editor {
 
     /// Apre un file. Se è già aperto, attiva la scheda esistente.
     pub fn open(&mut self, path: &Path) -> Result<usize, EditorError> {
-        if let Some(i) = self.tabs.iter().position(|t| t.path.as_deref() == Some(path)) {
+        if let Some(i) = self
+            .tabs
+            .iter()
+            .position(|t| t.path.as_deref() == Some(path))
+        {
             self.active = Some(i);
             return Ok(i);
         }
@@ -104,7 +113,12 @@ impl Editor {
 
     /// Nuova scheda senza file.
     pub fn new_untitled(&mut self) -> usize {
-        self.tabs.push(Tab { path: None, buffer: TextBuffer::new(), cursor: 0, saved_text: String::new() });
+        self.tabs.push(Tab {
+            path: None,
+            buffer: TextBuffer::new(),
+            cursor: 0,
+            saved_text: String::new(),
+        });
         self.active = Some(self.tabs.len() - 1);
         self.tabs.len() - 1
     }
@@ -144,7 +158,13 @@ impl Editor {
             Some(x) if x > i => Some(x - 1),
             other => other,
         };
-        self.active = fix(self.active).or_else(|| if self.tabs.is_empty() { None } else { Some(i.min(self.tabs.len() - 1)) });
+        self.active = fix(self.active).or_else(|| {
+            if self.tabs.is_empty() {
+                None
+            } else {
+                Some(i.min(self.tabs.len() - 1))
+            }
+        });
         self.secondary = fix(self.secondary);
         if self.secondary.is_none() {
             self.split = Split::None;
@@ -176,7 +196,12 @@ impl Editor {
             Split::Vertical => "vertical",
             Split::Horizontal => "horizontal",
         };
-        out.push_str(&format!("active {}\nsplit {} {}\n", opt(self.active), split, opt(self.secondary)));
+        out.push_str(&format!(
+            "active {}\nsplit {} {}\n",
+            opt(self.active),
+            split,
+            opt(self.secondary)
+        ));
         for t in &self.tabs {
             if let Some(p) = &t.path {
                 if let Some(s) = p.to_str().filter(|s| !s.contains('\n')) {
@@ -196,12 +221,24 @@ impl Editor {
             return Err(bad("intestazione non valida"));
         }
         let parse_opt = |s: &str| -> Result<Option<usize>, EditorError> {
-            if s == "-" { Ok(None) } else { s.parse().map(Some).map_err(|_| bad("indice non valido")) }
+            if s == "-" {
+                Ok(None)
+            } else {
+                s.parse().map(Some).map_err(|_| bad("indice non valido"))
+            }
         };
-        let active_line = lines.next().and_then(|l| l.strip_prefix("active ")).ok_or_else(|| bad("manca active"))?;
-        let split_line = lines.next().and_then(|l| l.strip_prefix("split ")).ok_or_else(|| bad("manca split"))?;
+        let active_line = lines
+            .next()
+            .and_then(|l| l.strip_prefix("active "))
+            .ok_or_else(|| bad("manca active"))?;
+        let split_line = lines
+            .next()
+            .and_then(|l| l.strip_prefix("split "))
+            .ok_or_else(|| bad("manca split"))?;
         let (want_active, (split_kind, want_secondary)) = {
-            let (k, s) = split_line.split_once(' ').ok_or_else(|| bad("split malformato"))?;
+            let (k, s) = split_line
+                .split_once(' ')
+                .ok_or_else(|| bad("split malformato"))?;
             (parse_opt(active_line)?, (k, parse_opt(s)?))
         };
 
@@ -209,7 +246,9 @@ impl Editor {
         let mut missing = Vec::new();
         let mut index_map: Vec<Option<usize>> = Vec::new(); // indice originale -> nuovo
         for line in lines {
-            let rest = line.strip_prefix("tab ").ok_or_else(|| bad("riga sconosciuta"))?;
+            let rest = line
+                .strip_prefix("tab ")
+                .ok_or_else(|| bad("riga sconosciuta"))?;
             let (cursor, path) = rest.split_once(' ').ok_or_else(|| bad("tab malformato"))?;
             let cursor: usize = cursor.parse().map_err(|_| bad("cursore non valido"))?;
             let path = PathBuf::from(path);
@@ -359,6 +398,9 @@ mod tests {
     fn malformed_session_rejected() {
         assert!(Editor::restore_session("boh").is_err());
         assert!(Editor::restore_session("lonecode-session 1\nactive x\nsplit none -\n").is_err());
-        assert!(Editor::restore_session("lonecode-session 1\nactive -\nsplit none -\nspazzatura\n").is_err());
+        assert!(Editor::restore_session(
+            "lonecode-session 1\nactive -\nsplit none -\nspazzatura\n"
+        )
+        .is_err());
     }
 }

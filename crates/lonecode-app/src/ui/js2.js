@@ -448,6 +448,8 @@ async function formGit(f) {
   sel.onchange = async () => { if (isAnyDirty() && !(await confirmBox("Cambio ramo", "Ci sono file con modifiche non salvate nell'editor: salvale prima, altrimenti Git potrebbe rifiutare o ricaricare i file.\n\nContinuare comunque?", "Continua"))) { sel.value = st.branch; return; } try { showOut(await call("git_checkout", {dir, name: sel.value}), false); await reloadClean(); } catch (e) { showOut(e.message, true); } formGit(f); };
   f.appendChild(labelOf("Ramo attuale", sel));
   f.appendChild(el("button", {className: "btn", textContent: "Nuovo ramo…", onclick: async () => { const n = await askText("Nuovo ramo", "Nome del ramo", ""); if (!n) return; try { showOut(await call("git_branch_new", {dir, name: n}), false); } catch (e) { showOut(e.message, true); } formGit(f); }}));
+  const others = st.branches.filter((b) => b !== st.branch);
+  if (others.length) f.appendChild(el("button", {className: "btn", textContent: "Elimina ramo…", title: "Elimina un ramo locale (mai quello attuale); i rami sul server non vengono toccati", onclick: () => gitBranchDelete(dir, others, () => formGit(f))}));
   const conflicts = st.entries.filter((e) => e.conflict);
   if (conflicts.length) f.appendChild(el("div", {className: "note", style: "color:var(--err2)", textContent: "⚠ Conflitti da risolvere a mano in: " + conflicts.map((c) => c.path).join(", ") + ". Apri il file, scegli le parti tra <<<<<<< e >>>>>>>, poi mettilo in stage."}));
   const msg = el("textarea", {placeholder: "Messaggio del commit", rows: 2});

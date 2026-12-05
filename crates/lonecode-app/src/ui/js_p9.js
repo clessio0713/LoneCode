@@ -44,3 +44,18 @@ async function profileRun() {
   if (!(await confirmBox("Analizzare le prestazioni?", "Il programma viene eseguito con il profiler di Python:\n\n" + cmd + "\n\nAlla fine, nel terminale, trovi la tabella delle funzioni ordinate per tempo totale (cumtime): le prime righe sono quelle che pesano di più. Gira con i tuoi permessi.", "Esegui con il profiler"))) return;
   try { addProc(await callJ("task_start", {dir: dirOf(t.path), cmd, name: "Profiler", confirm: "1", secs: String(SET().runSecs || 0)})); } catch (e) { showMsg(e.message); }
 }
+
+/* ---------- Git: elimina un ramo locale (con conferma; mai quello attuale, mai sul server) ---------- */
+async function gitBranchDelete(dir, names, done) {
+  const sel = el("select", {}, names.map((n) => el("option", {value: n, textContent: n})));
+  const v = await dialog("Elimina ramo", [labelOf("Ramo da eliminare ", sel), el("div", {className: "note", textContent: "Si elimina solo il ramo sul tuo computer. Se contiene commit che non sono in nessun altro ramo, Git rifiuta e te lo chiedo di nuovo."})], [{label: "Annulla", value: null}, {label: "Elimina", cls: "danger", value: true}]);
+  if (!v) return;
+  const n = sel.value;
+  let r = await api("git_branch_delete", {dir, name: n, confirm: "1"});
+  if (!r.ok && /li perderesti|not fully merged/.test(r.error)) {
+    if (await confirmBox("Il ramo ha commit non uniti", "«" + n + "» contiene commit che non sono in nessun altro ramo:\n\n" + r.error + "\n\nEliminandolo li perdi (restano recuperabili solo per un po' con «git reflog»). Eliminarlo comunque?", "Elimina comunque", true)) r = await api("git_branch_delete", {dir, name: n, confirm: "1", force: "1"});
+    else { showOut("Ramo «" + n + "» non eliminato.", false); return; }
+  }
+  showOut(r.ok ? r.text : r.error, !r.ok);
+  if (done) done();
+}

@@ -26,9 +26,13 @@ pub enum GitError {
 impl std::fmt::Display for GitError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            GitError::Run(e) => write!(f, "impossibile eseguire git: {e:?}"),
+            GitError::Run(e) => write!(f, "impossibile eseguire git: {e:?}\n→ Git non è installato o non è nel PATH: installalo da «Compilatori e interpreti»."),
             GitError::Failed { code, stderr } => {
-                write!(f, "git ha fallito ({code:?}): {}", stderr.trim())
+                write!(f, "git ha fallito ({code:?}): {}", stderr.trim())?;
+                if let Some(x) = explain(stderr) {
+                    write!(f, "\n→ {x}")?;
+                }
+                Ok(())
             }
             GitError::InvalidArgument(a) => write!(f, "argomento non valido: {a:?}"),
         }
@@ -36,6 +40,36 @@ impl std::fmt::Display for GitError {
 }
 
 impl std::error::Error for GitError {}
+
+/// Spiegazione in italiano dei messaggi più comuni di git (che sono in inglese).
+pub fn explain(stderr: &str) -> Option<&'static str> {
+    let s = stderr.to_ascii_lowercase();
+    let rules: &[(&str, &str)] = &[
+        ("not a git repository", "Questa cartella non è un repository Git: usa «Inizializza» oppure apri la cartella giusta."),
+        ("please tell me who you are", "Git non sa chi sei: indica nome ed email dell'autore del commit (Impostazioni → profilo, o i campi del commit)."),
+        ("nothing to commit", "Non c'è niente da salvare nel commit: prima aggiungi (stage) i file modificati."),
+        ("nothing added to commit", "Nessun file è stato aggiunto al commit: premi «Stage» sui file da includere."),
+        ("would be overwritten by checkout", "Hai modifiche non salvate in Git che il cambio di ramo cancellerebbe: fai un commit (o annullale) e riprova."),
+        ("would be overwritten by merge", "Il merge cancellerebbe modifiche non ancora nel commit: fai prima un commit."),
+        ("not fully merged", "Il ramo contiene commit che non sono in nessun altro ramo: eliminandolo li perderesti."),
+        ("cannot delete branch", "Non si può eliminare il ramo su cui ti trovi: passa prima a un altro ramo."),
+        ("already exists", "Esiste già un elemento con questo nome: scegline un altro."),
+        ("is not a valid branch name", "Nome del ramo non valido: niente spazi, «..», «~», «^», «:» o «\\»."),
+        ("did not match any file(s) known to git", "Questo ramo o file non esiste nel repository."),
+        ("automatic merge failed", "Ci sono conflitti: risolvili file per file («nostra» / «loro» o a mano), poi «Completa il merge»."),
+        ("conflict", "Ci sono conflitti tra le due versioni: risolvili prima di continuare."),
+        ("you have unmerged paths", "Ci sono file con conflitti non risolti: risolvili prima."),
+        ("authentication failed", "Accesso negato dal server: controlla utente e token (le password di GitHub non valgono più, serve un token)."),
+        ("could not resolve host", "Il server non è raggiungibile: controlla la connessione a internet o l'indirizzo."),
+        ("repository not found", "Repository non trovato: controlla l'indirizzo o di avere accesso."),
+        ("non-fast-forward", "Il server ha commit che tu non hai: prima fai «Pull», poi riprova il push."),
+        ("fetch first", "Il server ha commit che tu non hai: prima fai «Pull», poi riprova il push."),
+        ("no upstream branch", "Il ramo non è collegato a un ramo remoto: il primo push va fatto indicando il remoto (origin)."),
+        ("permission denied", "Permesso negato: Git non può leggere o scrivere un file (aperto da un altro programma?)."),
+        ("index.lock", "Un'altra operazione Git è in corso (o si è interrotta): chiudi gli altri programmi Git; se resta, elimina .git/index.lock."),
+    ];
+    rules.iter().find(|(k, _)| s.contains(k)).map(|(_, v)| *v)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusEntry {
@@ -175,6 +209,20 @@ impl Repo {
 
     pub fn create_branch(&self, name: &str) -> Result<(), GitError> {
         self.git(&["branch", "--", safe_name(name)?]).map(|_| ())
+    }
+
+    /// Elimina un ramo. Senza `force` git rifiuta se ha commit non uniti altrove.
+    /// Il ramo su cui ti trovi non si elimina mai.
+    pub fn delete_branch(&self, name: &str, force: bool) -> Result<(), GitError> {
+        let n = safe_name(name)?;
+        if self.current_branch().ok().as_deref() == Some(n) {
+            return Err(GitError::Failed {
+                code: None,
+                stderr: format!("error: Cannot delete branch '{n}' checked out"),
+            });
+        }
+        self.git(&["branch", if force { "-D" } else { "-d" }, "--", n])
+            .map(|_| ())
     }
 
     pub fn checkout(&self, branch: &str) -> Result<(), GitError> {
@@ -868,5 +916,39 @@ mod tests {
         assert!(c.subject.starts_with("Merge"));
         assert!(!r.merge_in_progress());
         cleanup(&r);
+    }
+
+    #[test]
+    fn delete_branch_is_safe_and_errors_are_explained() {
+        if lonecode_run::find_working("git").is_none() {
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("lc_git_del_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let r = Repo::init(&d).unwrap();
+        std::fs::write(d.join("a.txt"), "1").unwrap();
+        r.add(&["a.txt"]).unwrap();
+        r.commit("primo", "T", "t@e.com").unwrap();
+        let main = r.current_branch().unwrap();
+        r.create_branch("prova").unwrap();
+        r.checkout("prova").unwrap();
+        std::fs::write(d.join("a.txt"), "2").unwrap();
+        r.add(&["a.txt"]).unwrap();
+        r.commit("sul ramo", "T", "t@e.com").unwrap();
+        // il ramo attuale non si elimina
+        let e = r.delete_branch("prova", true).unwrap_err().to_string();
+        assert!(
+            e.contains("Non si può eliminare il ramo su cui ti trovi"),
+            "{e}"
+        );
+        r.checkout(&main).unwrap();
+        // con commit non uniti: rifiutato senza force, spiegato in italiano
+        let e = r.delete_branch("prova", false).unwrap_err().to_string();
+        assert!(e.contains("li perderesti"), "{e}");
+        assert!(r.branches().unwrap().contains(&"prova".to_string()));
+        r.delete_branch("prova", true).unwrap();
+        assert!(!r.branches().unwrap().contains(&"prova".to_string()));
+        assert!(r.delete_branch("--all", true).is_err());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

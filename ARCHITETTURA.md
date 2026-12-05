@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.25». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.26». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -330,4 +330,11 @@ Corretto in questa fase:
 - Oltre 50 file in una volta: prima quelli in più venivano ignorati senza dirlo; adesso compare «altri N file non aperti» (`MAX_OPEN_AT_ONCE`).
 - Un file arrivato da Windows ma non apribile (binario, troppo grande, illeggibile): prima il suo messaggio veniva coperto da quello successivo. Adesso tutti i problemi sono raccolti in un'unica finestra, insieme all'elenco dei file aperti (`openFile` con `{quiet: true}`).
 - Lo stesso file aperto due volte con maiuscole o barre diverse (Windows) apriva due schede. Adesso `samePath` le considera uguali e attiva la scheda esistente, senza ricaricare né perdere le modifiche non salvate.
+
+### 9.22 Punto 11 del Prompt Master: Git
+
+Già presente: stato e modifiche, stage/unstage, commit (con conferma), cronologia e diff dei commit, rami (nuovo, cambio con avviso se ci sono modifiche non salvate), merge con conflitti («nostra»/«loro», completa, annulla: tutto con conferma), remoti (aggiungi/togli), clone, fetch, pull e push con anteprima di cosa parte e conferma (`gitnet.rs`), token mai salvati in chiaro.
+Aggiunto:
+- `Repo::delete_branch`: mai il ramo attuale e `--` prima del nome (che è controllato). Senza force Git rifiuta un ramo con commit non uniti; l'interfaccia chiede una seconda conferma esplicita prima di `-D`. Si eliminano solo i rami locali, mai quelli sul server. API `git_branch_delete` (conferma obbligatoria).
+- `lonecode_git::explain`: ai messaggi di git più comuni (in inglese) viene aggiunta una riga «→» con la spiegazione in italiano e cosa fare (identità mancante, niente da salvare nel commit, cambio di ramo che sovrascriverebbe file, conflitti, autenticazione, host non raggiungibile, push rifiutato, index.lock…). Vale per ogni errore Git mostrato.
 

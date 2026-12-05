@@ -4,7 +4,7 @@
 
 use std::cmp::Ordering;
 
-/// Titolo visibile: «LoneCode v.0.1.25».
+/// Titolo visibile: «LoneCode v.0.1.26».
 pub fn title() -> String {
     format!("LoneCode v.{}", crate::VERSION)
 }
@@ -105,9 +105,9 @@ mod tests {
 
     #[test]
     fn running_version_is_the_prompt_version_and_title_has_v_dot() {
-        assert_eq!(crate::VERSION, "0.1.25");
-        assert_eq!(title(), "LoneCode v.0.1.25");
+        assert_eq!(crate::VERSION, "0.1.26");
+        assert_eq!(title(), "LoneCode v.0.1.26");
         // la versione va solo avanti: mai sotto l'ultima pubblicata
-        assert!(is_newer(crate::VERSION, "0.1.24"));
+        assert!(is_newer(crate::VERSION, "0.1.25"));
     }
 }

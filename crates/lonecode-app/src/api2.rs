@@ -107,6 +107,16 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "git_commit" => git_commit(p),
         "git_branch_new" => git_branch(p, true),
         "git_checkout" => git_branch(p, false),
+        "git_branch_delete" => (|| {
+            if !flag(p, "confirm") {
+                return Err("serve la tua conferma per eliminare un ramo".into());
+            }
+            let r = git_root(p)?;
+            let n = arg(p, "name")?;
+            r.delete_branch(n, flag(p, "force"))
+                .map_err(|e| e.to_string())?;
+            ok(format!("Ramo «{n}» eliminato."))
+        })(),
         "git_diff" => git_diff(p),
         "git_filelog" => git_filelog(p),
         "git_show" => git_show(p),

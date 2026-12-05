@@ -299,6 +299,7 @@ function activate(i) {
   const old = curTab();
   if (old) { old.sy = old.ta.scrollTop; old.sx = old.ta.scrollLeft; old.ss = old.ta.selectionStart; old.se = old.ta.selectionEnd; }
   cur = i; renderTabs(); showTab(); wsSave();
+  if (typeof smartEdited === "function") smartEdited(tabs[i]);
 }
 function showTab() {
   tabs.forEach((t, i) => t.ta.classList.toggle("on", i === cur));

@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.29». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.30». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -363,4 +363,10 @@ Test: `tests_js/strumenti.test.js` (eseguito con Node.js dal test Rust `develope
 - `lab.rs`: formato `*.lclab.json` (`parse` con limiti: 2 MB, 1–200 esercizi, 1–30 casi), confronto (`matches`: esatto con spazi finali ignorati, contiene, numeri, maiuscole), `check` (prepara una volta con `runner::prepare`, poi un `lonecode_run::run` per caso con l'input del caso e un tempo massimo), `collection_json` (la soluzione esce solo con `teacher=1`). API `lab_load`, `lab_parse`, `lab_check` (`path` dello studente, oppure `solution=1`: la soluzione scritta in una cartella temporanea `lonecode-lab-<pid>-n`, cancellata dopo). Senza `confirm=1` non esegue nulla.
 - `js_p14.js`: pannello destro `lab` (`rLab`), file di lavoro dello studente creati con `create` (mai sovrascritti), progressi con `proj_set/proj_get name=lab` (aggiunto a `PROJ_NAMES`), CSV nuovo con `csvCell`, editor del docente come ciclo di finestre (`labEditor` + `labEditExercise`), perché `dialog` chiude quella aperta.
 - Collaborazione in rete non implementata di proposito (vedi README).
+
+### 9.26 Punto 15 del Prompt Master: correttore intelligente
+
+- `checker.rs` (solo libreria standard): `mask` riscrive il sorgente con stringhe e commenti sostituiti da spazi (colonne invariate) per famiglia di linguaggio (Python; C-like con regex JS, template `${}`, stringhe grezze C++, separatori 1'000, char/lifetime Rust, verbatim C#; Ruby; Lua). Su questo testo lavorano `brackets` (pila con recupero: una «}» chiude le ( [ rimaste aperte e le segnala), `python`, `clike`, `ruby_lua`, `duplicates`. Ogni `Finding` ha riga, colonna, livello, codice, messaggio, spiegazione e una `Fix` facoltativa fatta di sostituzioni di righe intere con il testo atteso (`old`): se la riga è cambiata la correzione non si applica. `safe` indica le correzioni che non cambiano l'intenzione (usate da «Correggi tutto»).
+- Falsi allarmi: provato con `LC_SCAN=<cartella> cargo test -p lonecode-app checker::scan -- --ignored --nocapture` sulla libreria standard di Python 3.11–3.13 (≈1800 file: restano solo avvisi di stile — except generici, default mutabili, import usati per ri-esportare), sugli header C/C++ di sistema (≈1300 file: 26 «;» dubbi in macro di libstdc++, livello avviso), su ≈400 file JavaScript di node_modules e sull'interfaccia di LoneCode (0 segnalazioni).
+- API `smart_check {name, text}`; `js_p15.js`: `smartEdited` (chiamato da `onEdited` e da `activate`, pausa 700 ms, risultati scartati se nel frattempo il testo è cambiato), `probSet("Correttore", …)`, `smartApply` (anteprima con `applyEdit`), `smartFixAll`, `smartWhy`, `smartQuickActions` in Ctrl+.; impostazione `smartOff`.
 

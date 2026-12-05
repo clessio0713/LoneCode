@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.29
+# LoneCode v.0.1.30
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.29» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.30» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -113,6 +113,15 @@ Pannello a destra «Laboratorio» (anche in Beginner) e palette dei comandi «La
 - **Docente:** «Nuova raccolta» / «Modifica (docente)»: esercizi con linguaggio (Python, C, C++, Java, JavaScript, C#, Rust, Go, Ruby, PHP, Lua, Pascal, Kotlin, TypeScript), testo, codice di partenza, suggerimenti, soluzione, punti e casi di prova (confronto esatto, «contiene», «solo i numeri» o «ignora maiuscole»). «Salva e prova le soluzioni» esegue ogni soluzione sui suoi casi e segnala i casi sbagliati. «Copia per gli studenti» crea `…-studenti.lclab.json` senza soluzioni.
 - La verifica gira in locale, con i tuoi permessi, dopo una conferma; limiti: tempo per caso, 30 casi per esercizio, 200 esercizi, 2 MB per raccolta.
 - **Collaborazione in rete:** non c'è. Il Prompt Master la chiede «solo se sicura»: condividere file ed eseguire codice altrui in rete richiede autenticazione e cifratura che LoneCode non ha ancora; le raccolte e i CSV si scambiano come file (chiavetta, e-mail, registro elettronico).
+
+## Correttore intelligente (punto 15 del Prompt Master)
+
+Mentre scrivi (dopo una breve pausa) LoneCode controlla il file da solo, senza compilatori e senza rete, e mette le segnalazioni nel pannello **Problemi** (origine «Correttore») e sottolineate nell'editor. Ogni segnalazione ha **Perché?** (spiegazione in italiano) e, quando possibile, **Correggi** (anteprima delle righe cambiate, poi Applica; Ctrl+Z annulla). **Ctrl+.** mostra le correzioni della riga del cursore; **Correggi tutto** applica insieme solo le correzioni sicure.
+- **Tutti i linguaggi conosciuti** (Python, C, C++, Java, C#, JavaScript/TypeScript, Go, Rust, Kotlin, PHP, Swift, Dart, Scala, Ruby, Lua): parentesi non chiuse o in più, stringhe e commenti non chiusi, righe ripetute.
+- **Python:** «:» mancanti, rientri (manca il blocco, rientro inatteso, TAB e spazi mescolati), «=» al posto di «==» nelle condizioni, print senza parentesi, true/false/null, && e ||, refusi (pritn, imput, rnage…), «== None», import non usati, codice dopo return/break, default [] o {}, «except:».
+- **C e C++:** «;» mancante, «=» nelle condizioni, «if (...);», scanf senza «&», numero di %… diverso dai valori in printf/scanf, #include <stdio.h> o <iostream> mancanti, «using namespace std;», «void main».
+- **Java, C#, JavaScript:** System.out e println scritti male, nome della classe diverso dal file, string/String, Console.WriteLine, console.log, .lenght, «==» al posto di «===».
+- Il correttore propone e spiega; non cambia mai niente da solo. Si spegne con la casella nel pannello Problemi o nelle Impostazioni. I controlli del compilatore vero («Controlla il file aperto») restano e si sommano.
 
 ## Crea programma (da distribuire)
 

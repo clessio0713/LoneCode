@@ -487,6 +487,7 @@ function quickFixActions() {
   if (sel && !sel.includes("\n") && /\S/.test(sel) && ["py", "js", "rs", "go", "c", "sh", "rb"].includes(kind)) acts.push(["Estrai variabile dalla selezione", () => extractVariable(t)]);
   if (sel.includes("\n") && ["py", "js", "rb", "sh", "lua"].includes(kind)) acts.push(["Estrai funzione dalle righe selezionate", () => extractFunction(t)]);
   const w = wordUnderCaret(); if (w) acts.push(["Rinomina simbolo «" + w + "»", renameSymbol]);
+  acts.unshift(...smartQuickActions(t));
   acts.push(["Correzioni proposte dal compilatore (Rust)…", () => rustFixes(t)]);
   return acts;
 }

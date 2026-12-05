@@ -124,6 +124,7 @@ async function rExt(b) {
 function onTabShown() { renderRight(); clearTimeout(rtimer); }
 function onEdited(t) {
   previewEdited(t);
+  smartEdited(t);
   if (isDirty(t) && !t._bhDirty) { t._bhDirty = true; beginnerHint("dirty"); }
   clearTimeout(rtimer); if (!$("rside").hidden && rtab === "func") rtimer = setTimeout(renderRight, 700);
   clearTimeout(t.dTimer); t.dTimer = setTimeout(() => { if (isDirty(t)) api("draft_save", {path: t.path, content: t.text}).catch(() => {}); }, 2500);
@@ -202,7 +203,7 @@ const CMDS = [
   ["macrorec", "Macro: registra", "", macroStart], ["macrostop", "Macro: ferma la registrazione", "", macroStop], ["macroplay", "Macro: riproduci l'ultima", "Ctrl+Shift+M", () => macroPlay(MAC.last, 1)], ["macrodlg", "Macro: gestisci/salvate…", "", macroDialog],
   ["colmode", "Modifica: modalità colonna (Alt+Maiusc+frecce, Alt+trascina)", "", () => { const a = edTa(); if (a && !foldGuard()) colStart(a); }],
   ["godef", "Vai alla definizione", "F12", () => goDefinition(false)], ["godecl", "Vai alla dichiarazione", "Ctrl+F12", () => goDefinition(true)], ["navback", "Vai: posizione precedente", "Alt+ArrowLeft", () => navJump(-1)], ["navfwd", "Vai: posizione successiva", "Alt+ArrowRight", () => navJump(1)], ["hover", "Informazioni sul simbolo (server dei linguaggi)", "Ctrl+Alt+I", lspHover], ["lspstop", "Server dei linguaggi: ferma", "", async () => { await call("lsp_stop"); LSP.ok = {}; toast("Server dei linguaggi fermati."); }], ["refs", "Trova tutti i riferimenti", "Shift+F12", findReferences], ["renamesym", "Rinomina simbolo…", "Ctrl+Alt+R", renameSymbol],
-  ["quickfix", "Correzioni rapide…", "Ctrl+.", quickFixMenu], ["diag", "Controlla il file (diagnostica)", "", () => diagRun(false)], ["problems", "Vista: problemi", "", () => showRight(true, "prob")],
+  ["quickfix", "Correzioni rapide…", "Ctrl+.", quickFixMenu], ["smart", "Correttore: controlla il file aperto", "", () => smartCheck(curTab(), true)], ["smartall", "Correttore: correggi tutto (correzioni sicure)…", "", smartFixAll], ["smartlive", "Correttore mentre scrivi: accendi/spegni", "", smartToggle], ["diag", "Controlla il file (diagnostica)", "", () => diagRun(false)], ["problems", "Vista: problemi", "", () => showRight(true, "prob")],
   ["tests", "Vista: Test Explorer", "", () => { showRight(true, "test"); if (!TST.items.length && !TST.busy) testDiscover(); }], ["testall", "Test: cerca ed esegui", "", () => { showRight(true, "test"); testDiscover(); }],
   ["wsadd", "Workspace: aggiungi cartella…", "", wsAddFolder], ["wsrm", "Workspace: togli cartella…", "", wsRemoveFolder], ["projset", "Progetto: impostazioni…", "", projectSettings],
   ["profnew", "Profilo: nuovo da modello…", "", profileNewFromTemplate], ["reopen", "Schede: riapri l'ultima chiusa", "Ctrl+Shift+T", reopenClosed], ["closeall", "Schede: chiudi tutte", "", closeAllTabs], ["closeoth", "Schede: chiudi le altre", "", () => { const t = curTab(); if (t) closeOthers(t); }],
@@ -274,7 +275,7 @@ async function settingsDialog() {
     el("div", {className: "note", textContent: "Argomenti, cartella e variabili si impostano per singolo file e restano salvati nel progetto."})]);
   section("Catalogo linguaggi e compilatori", [el("div", {className: "row"}, [link("Catalogo linguaggi", () => openTool("cat")), link("Compilatori e interpreti…", compilersDialog)]),
     el("div", {className: "note", textContent: "Il Catalogo mostra quali compilatori e interpreti sono installati (✓ = trovato nel PATH). LoneCode non installa nulla da solo."})]);
-  section("Modalità di utilizzo", [el("div", {className: "row"}, [el("span", {textContent: "Adesso: " + MODES[modeNow()].label}), link("Cambia modalità…", modeDialog), link("Primi passi", guideDialog)]), bool("explainErrors", "Spiega gli errori in italiano anche in modalità Developer"),
+  section("Modalità di utilizzo", [el("div", {className: "row"}, [el("span", {textContent: "Adesso: " + MODES[modeNow()].label}), link("Cambia modalità…", modeDialog), link("Primi passi", guideDialog)]), bool("explainErrors", "Spiega gli errori in italiano anche in modalità Developer"), bool("smartOff", "Correttore: non controllare mentre scrivo (solo con «Controlla il file»)"),
     el("div", {className: "note", textContent: "Developer: tutto. Education: tutto + spiegazioni ed esempi. Beginner: interfaccia semplificata con guida e suggerimenti."})]);
   section("Comportamento generale", [bool("reopenLast", "All'avvio riapri l'ultima cartella di lavoro"), bool("restoreTabs", "All'avvio riapri le schede della sessione precedente"),
     text("defaultDir", "Cartella di lavoro predefinita (vuoto = cartella personale)", "es. C:\\Users\\Nome\\Progetti"),

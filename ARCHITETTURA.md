@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.24». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.25». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -322,4 +322,12 @@ Già presenti prima: progetti (nuovo progetto, impostazioni di progetto, workspa
 Aggiunto:
 - `deplist.rs` (API `deps_list`): legge i manifesti fino a 3 livelli, salta le cartelle generate e rifiuta la cartella personale e quelle di sistema. Per ogni ecosistema dà i comandi ufficiali (installa / aggiorna / aggiungi). `js_p9.js` li esegue con `task_start` solo dopo la conferma, e il nome del pacchetto è controllato.
 - Profiler: `python -m cProfile -s cumulative <file>` via `task_start` (percorso tra virgolette). Per gli altri linguaggi non c'è un profiler integrato: lo si dice e si indica lo strumento dell'ecosistema.
+
+### 9.21 Punto 10 del Prompt Master: apertura dei file da Windows (ricontrollo)
+
+Già presente (Fase 2 e installatore): ProgID `LoneCode.File` con icona e comando `"…\LoneCode-App.exe" "%1"` (percorsi con spazi), `OpenWithProgids` per le estensioni del Catalogo (mai per .bat/.cmd/.ps1/.vbs/.ahk), «Apri con» via `Applications\LoneCode-App.exe`. La disinstallazione toglie solo le voci annotate in `file_installati.txt`; senza installatore lo fanno `apri-con-lonecode.bat` / `uninstalla-lonecode.bat`. Argomenti letti con `args_os`: un carattere non valido non manda in crash, il percorso viene segnalato come non trovato. Istanza unica con canale IPC protetto da token (`/ipc/open`, niente richieste dalle pagine web). Gli avvii contemporanei passano dal blocco `instance.lock`. I file non vengono mai eseguiti.
+Corretto in questa fase:
+- Oltre 50 file in una volta: prima quelli in più venivano ignorati senza dirlo; adesso compare «altri N file non aperti» (`MAX_OPEN_AT_ONCE`).
+- Un file arrivato da Windows ma non apribile (binario, troppo grande, illeggibile): prima il suo messaggio veniva coperto da quello successivo. Adesso tutti i problemi sono raccolti in un'unica finestra, insieme all'elenco dei file aperti (`openFile` con `{quiet: true}`).
+- Lo stesso file aperto due volte con maiuscole o barre diverse (Windows) apriva due schede. Adesso `samePath` le considera uguali e attiva la scheda esistente, senza ricaricare né perdere le modifiche non salvate.
 

@@ -269,12 +269,19 @@ function newTab(path, o) {
   t.ta = makeTa(t);
   return t;
 }
+/* stesso file? Su Windows maiuscole/minuscole e barre non contano (C:\\a\\B.py = c:/a/b.py) */
+function samePath(a, b) {
+  if (a === b) return true;
+  if (typeof IS_WIN === "undefined" || !IS_WIN) return false;
+  const n = (p) => String(p).replace(/^\\\\\?\\/, "").replace(/\//g, "\\").toLowerCase();
+  return n(a) === n(b);
+}
 async function openFile(path, line, opts) {
   opts = opts || {};
-  const have = tabs.findIndex((t) => t.path === path);
+  const have = tabs.findIndex((t) => samePath(t.path, path));
   if (have >= 0) { activate(have); if (line) goLine(line); return tabs[have]; }
   let o;
-  try { o = await callJ("open", {path}); } catch (e) { showMsg(e.message); return null; }
+  try { o = await callJ("open", {path}); } catch (e) { if (opts.quiet) { opts.error = e.message; return null; } showMsg(e.message); return null; }
   const t0 = 0;
   const t = newTab(path, {text: o.text, saved: o.text, enc: o.enc, eol: o.eol, mtime: o.mtime, mixed: o.mixed});
   if (opts.draft != null) { t.text = opts.draft; t.ta.value = opts.draft; }

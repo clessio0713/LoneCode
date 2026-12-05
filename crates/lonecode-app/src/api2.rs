@@ -1561,6 +1561,34 @@ mod tests {
     }
 
     #[test]
+    fn files_from_windows_unicode_spaces_missing_and_too_many() {
+        let (_g, d) = sandbox("winargs");
+        let ok = d.join("cartella con spazi/perché è così.py");
+        fs::create_dir_all(ok.parent().unwrap()).unwrap();
+        fs::write(&ok, "x").unwrap();
+        let mut args = vec![
+            format!("\"{}\"", ok.display()),
+            "--flag".to_string(),
+            "  ".to_string(),
+            d.join("manca.py").display().to_string(),
+        ];
+        for i in 0..60 {
+            let f = d.join(format!("f{i}.txt"));
+            fs::write(&f, "").unwrap();
+            args.push(f.display().to_string());
+        }
+        let (good, bad) = validate_paths(args);
+        assert!(good[0].ends_with("perché è così.py"), "{good:?}");
+        assert_eq!(good.len(), MAX_OPEN_AT_ONCE - 1);
+        assert!(bad.iter().any(|b| b.contains("manca.py")));
+        assert!(
+            bad.iter().any(|b| b.contains("altri 12 file non aperti")),
+            "{bad:?}"
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn list_files_skips_generated_folders_and_refuses_system_dirs() {
         let (_g, d) = sandbox("listf");
         fs::create_dir_all(d.join("p/src/deep")).unwrap();
@@ -2168,18 +2196,27 @@ static STARTUP: std::sync::Mutex<(Vec<String>, Vec<String>)> =
 /// si ricordano, per dire all'utente perché non si è aperto niente.
 fn validate_paths(args: Vec<String>) -> (Vec<String>, Vec<String>) {
     let (mut ok, mut bad) = (Vec::new(), Vec::new());
-    for a in args
+    let args: Vec<String> = args
         .into_iter()
         .filter(|a| !a.starts_with('-') && !a.trim().is_empty())
-        .take(50)
-    {
+        .collect();
+    let extra = args.len().saturating_sub(MAX_OPEN_AT_ONCE);
+    for a in args.into_iter().take(MAX_OPEN_AT_ONCE) {
         match fs::canonicalize(a.trim().trim_matches('"')) {
             Ok(p) => ok.push(p.to_string_lossy().trim_start_matches(r"\\?\").to_string()),
             Err(e) => bad.push(format!("{a}: {}", fileio::io_msg(&e))),
         }
     }
+    if extra > 0 {
+        bad.push(format!(
+            "altri {extra} file non aperti: al massimo {MAX_OPEN_AT_ONCE} per volta"
+        ));
+    }
     (ok, bad)
 }
+
+/// File aperti in una volta da Windows (selezione multipla in Esplora file).
+pub const MAX_OPEN_AT_ONCE: usize = 50;
 
 pub fn set_startup(args: Vec<String>) {
     *STARTUP.lock().unwrap() = validate_paths(args);

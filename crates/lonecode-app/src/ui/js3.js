@@ -321,12 +321,15 @@ async function openStartupFiles() {
   if (STARTUP_BUSY || !$("modal").hidden) return; STARTUP_BUSY = true;
   try {
     const sf = await callJ("startup_files");
+    const failed = [], opened = [];
     for (const f of sf.files) {
-      if (f.dir) { if (!tabs.some(isDirty) || await confirmBox("Cambiare cartella?", "Windows chiede di aprire la cartella «" + f.path + "». Le schede con modifiche non salvate restano aperte.", "Apri cartella")) await setCwd(f.path); }
-      else if (!(await openFile(f.path))) toast("Non sono riuscito ad aprire " + f.path);
+      if (f.dir) { if (!tabs.some(isDirty) || await confirmBox("Cambiare cartella?", "Windows chiede di aprire la cartella «" + f.path + "». Le schede con modifiche non salvate restano aperte.", "Apri cartella")) await setCwd(f.path); continue; }
+      const o = {quiet: true};
+      if (await openFile(f.path, null, o)) opened.push(baseName(f.path)); else failed.push(f.path + ": " + (o.error || "non apribile"));
     }
-    if (sf.rejected.length) showMsg("LoneCode ha ricevuto da Windows questo file, ma non riesco a trovarlo:\n\n" + sf.rejected.join("\n"));
-    else if (sf.files.length) toast("Aperto da Windows: " + sf.files.map((f) => baseName(f.path)).join(", "));
+    const bad = sf.rejected.concat(failed);
+    if (bad.length) showMsg("Da Windows sono arrivati file che non posso aprire:\n\n" + bad.join("\n") + (opened.length ? "\n\nAperti: " + opened.join(", ") : "") + "\n\nNessun file viene eseguito: LoneCode apre solo file di testo nell'editor.");
+    else if (opened.length) toast("Aperto da Windows: " + opened.join(", "));
   } catch (e) { /* niente da aprire */ }
   STARTUP_BUSY = false;
 }

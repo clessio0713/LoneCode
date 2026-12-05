@@ -208,7 +208,8 @@ const CMDS = [
   ["tests", "Vista: Test Explorer", "", () => { showRight(true, "test"); if (!TST.items.length && !TST.busy) testDiscover(); }], ["testall", "Test: cerca ed esegui", "", () => { showRight(true, "test"); testDiscover(); }],
   ["wsadd", "Workspace: aggiungi cartella…", "", wsAddFolder], ["wsrm", "Workspace: togli cartella…", "", wsRemoveFolder], ["projset", "Progetto: impostazioni…", "", projectSettings],
   ["profnew", "Profilo: nuovo da modello…", "", profileNewFromTemplate], ["reopen", "Schede: riapri l'ultima chiusa", "Ctrl+Shift+T", reopenClosed], ["closeall", "Schede: chiudi tutte", "", closeAllTabs], ["closeoth", "Schede: chiudi le altre", "", () => { const t = curTab(); if (t) closeOthers(t); }],
-  ["help", "Aiuto: scorciatoie e limiti noti", "F1", helpDialog]
+  ["help", "Aiuto: scorciatoie e limiti noti", "", helpDialog], ["manual", "Aiuto: manuale di LoneCode", "F1", () => manualDialog()],
+  ["docfn", "Documentazione: documenta la funzione sotto il cursore", "Ctrl+Alt+D", docFunction], ["docproj", "Documentazione: genera la documentazione del progetto…", "", docProject], ["docreadme", "Documentazione: crea README.md del progetto", "", docReadme]
 ];
 let KEYMAP = {};
 function keyStr(e) {

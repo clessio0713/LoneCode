@@ -8,6 +8,7 @@ pub mod catinfo;
 pub mod checker;
 pub mod cross;
 pub mod deplist;
+pub mod docgen;
 pub mod fileio;
 pub mod flow;
 pub mod gitnet;

@@ -1,0 +1,155 @@
+# Manuale di LoneCode
+
+LoneCode è un ambiente di sviluppo (IDE) per scrivere, eseguire, controllare e distribuire programmi in molti linguaggi. È pensato sia per chi programma già sia per chi sta imparando. Funziona senza internet: la rete si usa solo quando lo chiedi tu (per esempio per clonare un repository o cercare aggiornamenti).
+
+Questo manuale si apre con **F1** o dalla palette dei comandi («Aiuto: manuale»). In alto c'è la ricerca: scrivi una parola (per esempio «breakpoint» o «zip») e restano solo i capitoli che la contengono.
+
+Autore del progetto: Clessio Barone.
+
+## Primi passi
+
+1. **Scegli la cartella di lavoro.** In alto a sinistra scrivi il percorso della cartella del tuo progetto e premi **Vai** (o Invio). Puoi anche usare «Progetto: nuovo…» dalla palette, che crea la cartella e, se vuoi, i file di partenza da un modello (Python, Python con test, pagina web, C, C++, Java, Node.js, Rust).
+2. **Crea un file.** Premi **+ Nuovo file**, scegli il linguaggio e il nome: l'estensione giusta (.py, .c, .java…) viene aggiunta da sola.
+3. **Scrivi il codice.** Mentre scrivi compaiono i suggerimenti (Ctrl+Spazio per chiamarli) e, dopo «(», i parametri della funzione. Il **Correttore** sottolinea gli errori più comuni e spiega perché.
+4. **Salva** con **Ctrl+S** (pulsante Salva in alto).
+5. **Esegui** con **F5** (pulsante Esegui in alto). Si apre il terminale in basso: vedi l'output, scrivi l'input quando il programma lo chiede, e puoi fermarlo con Stop.
+6. Se c'è un errore, guarda il pannello **Problemi** a destra: clic sull'errore per andare alla riga; in modalità Education e Beginner c'è anche la spiegazione in italiano.
+
+Se è la prima volta, la guida «Primi passi» (palette: «Aiuto: Primi passi») ti accompagna con pulsanti che fanno davvero le cose.
+
+## L'interfaccia
+
+- **Barra in alto:** logo e versione, etichetta della modalità (Developer / Education / Beginner: clic per cambiarla), messaggi, **Comandi** (palette), **Esegui**, **Salva**, **Esci**.
+- **Barra laterale a sinistra:** cartella di lavoro, + Nuovo file, + Cartella, Rinomina, **Pulisci codice** (svuota l'editor con conferma, si annulla), Apri file…, elenco dei file aperti e delle cartelle recenti.
+- **Editor al centro:** schede dei file aperti (si riordinano trascinandole), numeri di riga, segni nel margine (errori, segnalibri, breakpoint, ripiegamento).
+- **Pannello a destra** (Ctrl+B per mostrarlo o nasconderlo): Funzioni, Cronologia, Problemi, Test, Attività, Debug, Anteprima, Laboratorio, Flusso, Estensioni.
+- **Schede in basso:** Sicurezza, Cerca, Confronta, Utili, Snapshot, Catalogo, e il terminale di Esegui.
+- **Barra di stato in fondo:** percorso del file, riga e colonna, linguaggio (clic per cambiarlo), codifica e fine riga (clic per cambiarli), stato di Git.
+- **Palette dei comandi** (Ctrl+Maiusc+P o pulsante Comandi): tutti i comandi di LoneCode con la loro scorciatoia. Scrivi una parola per trovarli.
+
+## Le tre modalità
+
+Il programma è sempre lo stesso: cambiano solo cosa si vede e quanto aiuto arriva. I file e le impostazioni restano uguali.
+
+- **Developer** (predefinita): tutto visibile. Le spiegazioni degli errori si possono accendere nelle Impostazioni.
+- **Education:** tutto visibile, più le spiegazioni in italiano degli errori, gli esempi commentati, i riferimenti rapidi e la guida Primi passi.
+- **Beginner:** interfaccia semplificata. Restano Cerca, Utili e Catalogo in basso; Funzioni, Cronologia, Problemi, Anteprima, Laboratorio e Flusso a destra. Git, sicurezza, snapshot e debugger avanzato sono nascosti. Dopo ogni passo compare un suggerimento su cosa fare dopo (salva → esegui → guarda l'errore).
+
+## Scrivere codice
+
+- **Suggerimenti:** Ctrl+Spazio; i parametri della funzione compaiono dopo «(», con quello corrente in grassetto.
+- **Selezione multipla:** Ctrl+D aggiunge la prossima occorrenza della parola, Ctrl+Maiusc+L le seleziona tutte; Esc per uscire. Modalità colonna con Alt+Maiusc+frecce o Alt+trascina.
+- **Righe:** Alt+↑/↓ sposta la riga, Ctrl+] e Ctrl+[ cambiano il rientro, Ctrl+J unisce le righe, palette «Righe: …» per ordinare, togliere doppioni, righe vuote e spazi finali; Ctrl+Maiusc+U maiuscole, Ctrl+U minuscole.
+- **Ripiegare il codice:** Ctrl+Maiusc+[ e Ctrl+Maiusc+], oppure clic sul triangolo nel margine.
+- **Segnalibri:** Ctrl+F2 mette o toglie, Alt+F2 successivo, Alt+Maiusc+F2 precedente.
+- **Formatta documento** (Alt+Maiusc+F): usa il formattatore vero del linguaggio se installato (ruff/black, rustfmt, gofmt, clang-format, prettier), sempre con anteprima delle modifiche.
+- **Vista:** zoom con Ctrl++ / Ctrl+- / Ctrl+0; vista divisa con Ctrl+\; mostra spazi e tabulazioni dalla palette; temi scuri dalle Impostazioni o «Vista: cambia tema».
+- **Macro:** palette «Macro: registra», poi «ferma» e Ctrl+Maiusc+M per riprodurla.
+- **Annulla e ripeti:** Ctrl+Z e Ctrl+Y valgono anche per le correzioni, la formattazione e Pulisci codice.
+- **Salvataggio automatico:** spento di default; si accende nelle Impostazioni. Non sovrascrive mai un file cambiato da un altro programma.
+
+## Trovare e navigare
+
+- **Nel file:** Ctrl+F cerca, Ctrl+H sostituisce (anche con espressioni regolari e $1, $2…).
+- **Nei file del progetto:** scheda **Cerca** in basso (Ctrl+Maiusc+F): maiuscole, parola intera, espressione regolare, filtri come `*.py, src/`. «Sostituisci nei file trovati» mostra prima l'anteprima.
+- **Vai al file:** Ctrl+P, anche scrivendo lettere sparse del nome.
+- **Vai al simbolo:** Ctrl+Maiusc+O nel file, Ctrl+T in tutti i file aperti.
+- **Definizione e riferimenti:** F12 vai alla definizione, Ctrl+F12 alla dichiarazione, Alt+← e Alt+→ per tornare indietro e avanti.
+- **Informazioni sul simbolo:** Ctrl+Alt+I.
+
+## Eseguire e compilare
+
+- **Esegui (F5):** salva, chiede conferma e avvia il file nel terminale in basso. Output in tempo reale, errori in rosso, input da tastiera, «Fine input», **Stop** (ferma anche i processi figli), **↻ Riesegui** e **Cronologia** delle esecuzioni.
+- **Configurazione di esecuzione** (palette «Esegui: configurazione…»): argomenti, cartella di lavoro, variabili d'ambiente per quel file; si salva nel progetto.
+- **Compila (Debug / Release)** per C, C++, Rust e Go (Ctrl+Maiusc+B per Debug): il programma va in `build\debug` o `build\release`. Gli errori finiscono nel pannello Problemi.
+- **Compilatori e interpreti** (palette): mostra cosa è installato e, con la tua conferma, installa quello che manca.
+- **Crea programma** (Utili → Crea programma…): prepara la cartella `dist\Nome` con il programma e le librerie che gli servono, da copiare su un altro PC; anche per Linux e Mac quando il linguaggio lo permette. Il file `pacchetto-info.txt` spiega come avviarlo e cosa manca.
+- **Anteprima HTML** (pannello Anteprima): la pagina si aggiorna mentre scrivi; gira isolata e non può leggere i tuoi file.
+
+## Trovare e correggere gli errori
+
+- **Correttore** (mentre scrivi, senza compilatori né rete): parentesi, virgolette e commenti non chiusi; in Python «:» mancanti, rientri, `=` al posto di `==`, print senza parentesi, true/false, refusi come `pritn`; in C e C++ «;» mancanti, scanf senza `&`, #include mancanti; in Java, C# e JavaScript System.out, console.log e altri errori di battitura. Ogni segnalazione ha **Perché?** e, quando possibile, **Correggi** (con anteprima).
+- **Correggi tutto:** applica insieme solo le correzioni sicure (quelle che non cambiano quello che volevi scrivere).
+- **Controlla il file aperto** (pannello Problemi): usa anche il controllo del compilatore o interprete vero e il server dei linguaggi, se installati.
+- **Errori nell'editor:** onda rossa (errore) o gialla (avviso) e segno nel margine; F8 porta al problema successivo, Maiusc+F8 al precedente.
+- **Correzioni rapide** (Ctrl+.): le correzioni della riga del cursore, più organizza import, estrai variabile o funzione, rinomina.
+- **Spiegazioni in italiano** degli errori più comuni (circa 40 messaggi di Python, JavaScript, C/C++, Java, C#, Rust, Go): in Education e Beginner, oppure accendendole nelle Impostazioni.
+
+## Debug, debugger visuale e diagrammi di flusso
+
+- **Debugger normale** (pannello Debug, F6): Python con pdb; C, C++ e Rust con gdb. Breakpoint con F9 o clic sul numero di riga; Continua, Passo (entra / sopra), Esci dalla funzione, Ferma; variabili locali, call stack cliccabile, **Watch** (espressioni osservate) e console del debugger.
+- **Debugger visuale** (Python; pannello Debug → «Debugger visuale…», pannello Flusso o palette): scrivi l'eventuale input del programma, LoneCode lo esegue una volta registrando ogni passo, poi lo rivedi con calma **avanti e indietro** (frecce ← →, Home, End o il cursore). Vedi la riga in esecuzione, quante volte ogni riga viene eseguita, le funzioni in corso con le variabili (nuove e cambiate evidenziate), il valore restituito, l'output passo per passo e l'eventuale errore spiegato. Limiti: 5000 passi e 20 secondi.
+- **Diagramma di flusso** (pannello Flusso): disegna il programma principale e ogni funzione del file aperto. Rettangoli = istruzioni, parallelogrammi = input/output, rombi = domande Sì/No e cicli, ovali verdi = return. Clic su un blocco per andare alla riga; «Salva come immagine SVG». Nel debugger visuale il pulsante «Diagramma» mostra il blocco in esecuzione.
+
+## Test e profiler
+
+- **Test Explorer** (pannello Test): trova i test di Python (pytest/unittest), Rust, Go e JavaScript e li esegue; «↻ Falliti» riesegue solo quelli falliti. I test falliti finiscono anche in Problemi.
+- **Profiler** (palette «Esegui con il profiler»): per Python usa cProfile e mostra le funzioni che prendono più tempo.
+
+## Git e repository
+
+Scheda **Utili** in basso: **Repository** (Clona, Recenti, Apri repository locale) e **Gestione Git** (stato, commit, rami, merge, Fetch, Pull, Push, cronologia, remoti). Gli errori di git sono spiegati in italiano. Eliminare un ramo con commit non uniti chiede una doppia conferma. Push e operazioni in rete partono solo quando premi il pulsante.
+
+## Sicurezza, snapshot e cronologia
+
+- **Sicurezza** (scheda in basso): scansione del progetto (credenziali esposte, sempre oscurate; codice rischioso per linguaggio), dipendenze, sandbox, controllo dei file sensibili, registro sicurezza. Non modifica né cancella mai file.
+- **Snapshot:** copia del progetto con nome e descrizione; si confronta e si ripristina (prima viene fatto uno snapshot di sicurezza).
+- **Cronologia del file** (pannello Cronologia): le versioni salvate, gli snapshot e i commit di Git del file, ciascuno confrontabile con l'editor.
+- **Confronta** (scheda in basso): due file, due schede, scheda e disco, snapshot e file.
+- **Protezione dei dati:** salvataggio sicuro (il file non resta mai a metà), copia nella cronologia prima di ogni sovrascrittura, bozze di recupero dopo una chiusura improvvisa, avviso se un altro programma ha cambiato il file.
+
+## Strumenti
+
+**Utili → Altri strumenti → Strumenti** (o palette): calcolatrice, convertitore di unità, JSON (controlla, formatta, CSV), XML, SQL, codifiche (Base64, URL, HTML, hash, UUID, date), generatore di classi e strutture, riferimenti rapidi di Python, JavaScript, C, Rust, Git, SQL ed espressioni regolari. «Prendi dall'editor» e «Inserisci nell'editor» lavorano sul testo selezionato. Tutto funziona senza rete e senza eseguire codice.
+
+Altri strumenti: **Dipendenze del progetto** (elenco, installa, aggiorna, aggiungi con il gestore ufficiale), **Catalogo linguaggi** (scheda in basso: oltre 70 linguaggi, per ciascuno la scheda con cosa serve e cosa manca).
+
+## Laboratorio didattico
+
+Pannello **Laboratorio** a destra. Gli esercizi stanno in una raccolta (file `.lclab.json`).
+
+- **Studente:** apri una raccolta (o crea quella di esempio), scegli l'esercizio, **Apri / inizia** crea il tuo file con il codice di partenza, **Verifica** esegue davvero il programma con gli input del docente e confronta l'output caso per caso, con errori spiegati. **Suggerimento** mostra gli aiuti uno alla volta. Punti e tentativi restano salvati; **Esporta risultati (CSV)** crea un file per Excel o LibreOffice.
+- **Docente:** **Nuova raccolta** o **Modifica**: esercizi in 14 linguaggi, testo, codice di partenza, suggerimenti, soluzione, punti e casi di prova (confronto esatto, contiene, solo numeri, ignora maiuscole). **Salva e prova le soluzioni** controlla che i casi di prova siano giusti; **Copia per gli studenti** toglie le soluzioni.
+
+## Documentare il codice
+
+- **Documenta la funzione** (palette «Documentazione: documenta la funzione sotto il cursore»): aggiunge il commento di documentazione nello stile del linguaggio, con i parametri e il valore restituito già elencati: docstring in Python, JSDoc in JavaScript, Javadoc/Doxygen in Java, C, C++ e Kotlin, commenti XML in C#, `///` in Rust, `//` in Go. Vedi l'anteprima prima di applicarlo; poi sostituisci le frasi «Descrivi…» con le tue.
+- **Genera la documentazione del progetto** (palette «Documentazione: genera…»): legge tutti i file del progetto e crea un documento nuovo (Markdown `.md` o pagina web `.html`) con indice, firma e descrizione di ogni funzione, e quante funzioni sono documentate. L'elenco delle funzioni senza documentazione porta direttamente alla riga, per aggiungerla. Il file non sovrascrive mai un file esistente.
+- **README del progetto** (palette «Documentazione: crea README.md»): un README di partenza con requisiti, come si avvia, struttura delle cartelle e autore, da completare.
+- Cosa conta come documentazione: la docstring sotto `def` in Python; il commento subito sopra la funzione negli altri linguaggi (`/** … */`, `///`, `//`), anche se tra commento e funzione ci sono annotazioni come `@Override` o `#[test]`.
+
+## Impostazioni, profili e scorciatoie
+
+- **Impostazioni** (Ctrl+,): Profilo, Editor, Aspetto, Esecuzione, Linguaggi, Comportamento generale, Aggiornamenti, Scorciatoie; c'è la ricerca tra le impostazioni.
+- **Profili:** insiemi separati di impostazioni e scorciatoie (per esempio «Scuola» e «Lavoro»); si creano anche da modello.
+- **Scorciatoie:** si cambiano nelle Impostazioni (i conflitti sono evidenziati, si ripristinano una per una o tutte). L'elenco completo è nel capitolo «Scorciatoie» qui sotto.
+- **Impostazioni del progetto** (palette «Progetto: impostazioni…»): valgono solo per quella cartella e si salvano in `.lonecode/`.
+
+## Installare, aggiornare e disinstallare
+
+- **Installare:** `LoneCode-Setup.exe` installa in `C:\Program Files\LoneCode` o nella cartella che scegli, con collegamento nel menu Start e, se vuoi, sul desktop e «Apri con LoneCode» per i file di codice.
+- **Aggiornamenti** (Utili → Aggiornamenti…): controllo solo quando lo chiedi; il pacchetto si installa solo se la sua impronta SHA-256 è corretta, dopo una copia di sicurezza, e se la nuova versione non parte LoneCode torna alla precedente. Progetti e impostazioni non vengono toccati.
+- **Modalità portatile:** un file vuoto `portable.txt` accanto al programma fa salvare impostazioni e dati nella cartella `dati` accanto all'exe (per esempio su una chiavetta).
+- **Disinstallare:** Pannello di controllo → Programmi → LoneCode, oppure `Uninstall.exe`. Vengono tolti solo i file installati; i tuoi progetti e le impostazioni restano.
+- **Aprire file da Esplora file:** «Apri con LoneCode»; se LoneCode è già aperto il file va nella stessa finestra. I file vengono solo aperti, mai eseguiti.
+
+## Privacy e sicurezza
+
+- Nessuna telemetria: LoneCode non manda dati a nessuno.
+- La rete è spenta di default: si usa solo per azioni che chiedi tu (clonare, Fetch/Pull/Push, controllare aggiornamenti, installare compilatori o dipendenze, verificare vulnerabilità note).
+- Ogni azione che esegue codice (Esegui, test, Verifica del laboratorio, debugger visuale) chiede conferma; il codice gira con i tuoi permessi, quindi esegui solo programmi di cui ti fidi.
+- Le credenziali trovate dalla scansione di sicurezza sono sempre mostrate oscurate.
+- Niente viene cancellato senza conferma; le correzioni automatiche mostrano sempre l'anteprima e si annullano con Ctrl+Z.
+
+## Limiti noti
+
+- Il terminale non è un vero terminale (PTY): programmi a schermo intero come vim o top non funzionano.
+- Il debugger visuale funziona con Python; per C, C++ e Rust c'è gdb, senza passo indietro.
+- Il Correttore e i diagrammi di flusso guardano un file alla volta: non vedono gli errori che dipendono da altri file (per quelli usa «Controlla il file aperto»).
+- Le estensioni vengono elencate e verificate, ma non ancora eseguite.
+- La collaborazione in rete non c'è: raccolte di esercizi, risultati e documentazione si scambiano come file.
+- Alcune funzioni hanno bisogno di programmi esterni (compilatori, git, gdb, formattatori): la scheda del Catalogo dice cosa manca e come installarlo.
+
+## Scorciatoie
+
+L'elenco qui sotto viene preso dalle scorciatoie in uso in questo momento (anche quelle cambiate da te).

@@ -123,7 +123,7 @@ function diffNode(text) {
 }
 
 /* ---------- impostazioni e profili (salvati sul disco, per profilo) ---------- */
-const DEF = {fontSize: 13.5, tab: 4, autoIndent: true, autoClose: true, suggest: true, occ: true, bracket: true, lineNums: true, runSecs: 0, gitName: "", gitEmail: "", lastLang: "Python"};
+const DEF = {fontSize: 13.5, tab: 4, autoIndent: true, autoClose: true, suggest: true, occ: true, bracket: true, lineNums: true, runSecs: 0, gitName: "", gitEmail: "", lastLang: "Python", reopenLast: true, restoreTabs: true, defaultDir: ""};
 let PROF = {active: "Predefinito", list: {"Predefinito": {settings: {}, keys: {}}}};
 const SET = () => Object.assign({}, DEF, PROF.list[PROF.active].settings);
 const USERKEYS = () => PROF.list[PROF.active].keys || {};

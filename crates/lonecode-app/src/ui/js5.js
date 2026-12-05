@@ -14,7 +14,30 @@ async function runCapture(cmd, o) {
 const stripAnsi = (s) => s.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
 
 /* ---------- diagnostica: usa i controlli reali del linguaggio ---------- */
-const PROB = {list: [], running: false, note: "", tool: ""};
+const PROB = {list: [], running: false, note: "", tool: "", extra: [], resolved: [], fSev: "all", fSrc: "all"};
+// Problemi da Esegui e Test: sostituiscono quelli della stessa origine per lo stesso file;
+// quelli che spariscono vengono mostrati come «risolti» (l'ultima verifica non li trova più).
+function probSet(src, file, items) {
+  const prev = PROB.extra.filter((p) => p.src === src && (file === "*" || p.path === file));
+  PROB.extra = PROB.extra.filter((p) => !(p.src === src && (file === "*" || p.path === file))).concat(items.map((p) => Object.assign({fixes: []}, p, {src})));
+  const keys = new Set(items.map((p) => p.path + "|" + p.msg));
+  prev.filter((p) => !keys.has(p.path + "|" + p.msg)).forEach((p) => PROB.resolved.unshift(Object.assign({}, p, {at: Date.now()})));
+  PROB.resolved = PROB.resolved.slice(0, 20);
+  if (!$("rside").hidden && rtab === "prob") renderRight();
+}
+// Errore di Esegui (output del programma o della compilazione) → problemi con file e riga.
+function probFromRun(file, text, ok) {
+  const ext = (file.split(".").pop() || "").toLowerCase();
+  if (ok) { probSet("Esegui", file, []); return; }
+  let items = parseDiag(text, ext, dirOf(file));
+  if (ext === "py" && !items.length) {   // traceback: l'ultimo «File …, line N»
+    const fr = [...stripAnsi(text).matchAll(/File "(.+?)", line (\d+)/g)].pop(), last = stripAnsi(text).trim().split("\n").pop();
+    if (fr) items = [{path: fr[1], line: +fr[2], col: 1, level: "error", msg: last}];
+  }
+  items = items.filter((p) => p.line > 0).slice(0, 50).map((p) => Object.assign(p, {path: /^([A-Za-z]:)?[\\/]/.test(p.path) ? p.path : join(dirOf(file), p.path), msg: (p.msg || "errore").slice(0, 300)}));
+  probSet("Esegui", file, items);
+  if (items.length) toast(items.length + (items.length === 1 ? " problema" : " problemi") + " dall'esecuzione: pannello Problemi.");
+}
 function diagCommand(t) {
   const f = q(t.path);
   return {py: PY + " -m py_compile " + f, js: "node --check " + f, mjs: "node --check " + f, cjs: "node --check " + f, c: "gcc -fsyntax-only " + f, cpp: "g++ -fsyntax-only " + f, cc: "g++ -fsyntax-only " + f,
@@ -34,8 +57,9 @@ function parseDiag(text, ext, base) {
     return out;
   }
   if (ext === "py") {
-    const m = /File "(.+?)", line (\d+)[\s\S]*?\n(\w*(?:Error|Exception)[^\n]*)\s*$/.exec(text.trim());
-    if (m) out.push({path: m[1], line: +m[2], col: 1, level: "error", msg: m[3], fixes: []});
+    // il punto più interno del traceback (ultimo «File …, line N») e il messaggio finale
+    const t = text.trim(), frames = [...t.matchAll(/File "(.+?)", line (\d+)/g)], last = t.split("\n").pop().trim();
+    if (frames.length && /^\w*(?:Error|Exception|Exit)\b|^\w+Error:/.test(last)) { const f = frames[frames.length - 1]; out.push({path: f[1], line: +f[2], col: 1, level: "error", msg: last, fixes: []}); }
     return out;
   }
   const re = /^(.+?):(\d+)(?::(\d+))?:\s*(?:(fatal error|error|warning|note):?\s*)?(.*)$/;
@@ -53,6 +77,7 @@ async function diagRun(silent) {
   if (!cmd && !hasLsp) { PROB.note = "Per i file «" + (langName(t.ext) || t.ext || "testo") + "» non c'è un controllo configurato (disponibili: Python, JS, Rust, Go, C, C++, shell, PHP, Ruby, Lua)."; PROB.list = []; showRight(true, "prob"); return; }
   if (isDirty(t) && !(await saveTab(t))) return;
   PROB.running = true; PROB.note = "Controllo in corso…"; PROB.tool = cmd ? cmd.split(" ")[0] : (lspI ? lspI.name : ""); if (!silent) showRight(true, "prob");
+  const before = PROB.list.filter((p) => p.path === t.path);
   try {
     PROB.list = []; let note = "";
     if (cmd) {
@@ -66,18 +91,45 @@ async function diagRun(silent) {
     if (ld && ld.items.length) { const seen = new Set(PROB.list.map((p) => p.line + "|" + p.msg)); ld.items.forEach((x) => { if (!seen.has(x.line + "|" + x.msg)) PROB.list.push(x); }); }
     if (ld && ld.error) note += (note ? "\n" : "") + ld.error;
     PROB.note = PROB.list.length ? "" : (note || (ld && ld.published ? "Nessun problema trovato da " + ld.server + "." : "Nessun problema trovato."));
+    PROB.list.forEach((p) => { if (!p.src) p.src = PROB.tool || "Diagnostica"; });
+    const now = new Set(PROB.list.map((p) => p.msg));
+    before.filter((p) => !now.has(p.msg)).forEach((p) => PROB.resolved.unshift(Object.assign({}, p, {at: Date.now()})));
+    PROB.resolved = PROB.resolved.slice(0, 20);
   } catch (e) { PROB.list = []; PROB.note = e.message; }
   PROB.running = false; renderRight();
 }
 function rProb(b) {
-  b.appendChild(el("div", {className: "row"}, [el("button", {className: "btn primary", textContent: "Controlla il file aperto", disabled: PROB.running, onclick: () => diagRun(false)})]));
-  b.appendChild(el("div", {className: "note", textContent: "Usa il compilatore/interprete reale del linguaggio (non sono errori inventati). Niente viene modificato da solo."}));
+  b.appendChild(el("div", {className: "row"}, [el("button", {className: "btn primary", textContent: "Controlla il file aperto", disabled: PROB.running, onclick: () => diagRun(false)}),
+    el("button", {className: "btn sm", textContent: "Svuota", title: "Toglie dall'elenco i problemi di Esegui e Test (non tocca i file)", onclick: () => { PROB.extra = []; PROB.resolved = []; renderRight(); }})]));
+  b.appendChild(el("div", {className: "note", textContent: "Raccoglie: controllo del compilatore/interprete reale, server dei linguaggi (LSP), errori dell'ultima esecuzione (Esegui) e test falliti. Niente viene modificato da solo."}));
   if (PROB.note) b.appendChild(el("pre", {textContent: PROB.note, style: "white-space:pre-wrap;color:var(--muted);font-size:12px"}));
-  PROB.list.forEach((p) => {
-    const row = el("div", {className: "item", title: p.msg}, [el("span", {textContent: (p.level === "error" ? "✖ " : p.level === "warning" ? "⚠ " : "ℹ ") + baseName(p.path) + ":" + p.line + (p.col ? ":" + p.col : "") + "  " + p.msg.slice(0, 70) + (p.src ? "  · " + p.src : ""), onclick: () => openFile(p.path, p.line), style: "flex:1"})]);
+  const all = PROB.list.concat(PROB.extra);
+  const lvl = (p) => (p.level === "error" ? "error" : p.level === "warning" ? "warning" : "info");
+  const srcs = [...new Set(all.map((p) => p.src || "Diagnostica"))];
+  const sevSel = el("select", {}, [["all", "Tutte le gravità"], ["error", "Errori"], ["warning", "Avvisi"], ["info", "Informazioni"]].map(([v, l]) => el("option", {value: v, textContent: l, selected: PROB.fSev === v})));
+  const srcSel = el("select", {}, [el("option", {value: "all", textContent: "Tutte le origini"})].concat(srcs.map((s2) => el("option", {value: s2, textContent: s2, selected: PROB.fSrc === s2}))));
+  sevSel.onchange = () => { PROB.fSev = sevSel.value; renderRight(); }; srcSel.onchange = () => { PROB.fSrc = srcSel.value; renderRight(); };
+  if (all.length) b.appendChild(el("div", {className: "row"}, [sevSel, srcSel]));
+  const shown = all.filter((p) => (PROB.fSev === "all" || lvl(p) === PROB.fSev) && (PROB.fSrc === "all" || (p.src || "Diagnostica") === PROB.fSrc));
+  const n = (k) => all.filter((p) => lvl(p) === k).length;
+  if (all.length) b.appendChild(el("div", {className: "note", textContent: n("error") + " errori · " + n("warning") + " avvisi · " + n("info") + " informazioni" + (shown.length !== all.length ? " (mostrati " + shown.length + ")" : "")}));
+  shown.forEach((p) => {
+    const row = el("div", {className: "item", title: p.msg}, [el("span", {textContent: (p.level === "error" ? "✖ " : p.level === "warning" ? "⚠ " : "ℹ ") + baseName(p.path) + ":" + p.line + (p.col ? ":" + p.col : "") + "  " + p.msg.slice(0, 70) + "  · " + (p.src || "Diagnostica"), onclick: () => openProblem(p), style: "flex:1"})]);
     if (p.fixes && p.fixes.length) row.appendChild(el("button", {className: "btn sm", textContent: "Correggi", title: "Applica la correzione proposta dal compilatore (con anteprima)", onclick: () => applyRustFix(p)}));
     b.appendChild(row);
   });
+  if (PROB.resolved.length) {
+    const d = el("details", {}, [el("summary", {textContent: "Risolti di recente (" + PROB.resolved.length + ")"})]);
+    PROB.resolved.forEach((p) => d.appendChild(el("div", {className: "item", style: "opacity:.6", title: "Non più trovato dall'ultima verifica di " + (p.src || "Diagnostica")}, [el("span", {textContent: "✓ " + baseName(p.path) + ":" + p.line + "  " + p.msg.slice(0, 60) + "  · " + (p.src || "Diagnostica"), onclick: () => openProblem(p)})])));
+    b.appendChild(d);
+  }
+}
+async function openProblem(p) {
+  const t = await openFile(p.path, p.line);
+  if (!t || !p.col || p.col <= 1) return;
+  const a = edTa(); if (!a) return;
+  const s = a.selectionStart, lineLen = a.selectionEnd - s, c = Math.min(p.col - 1, lineLen);
+  a.setSelectionRange(s + c, s + Math.min(lineLen, c + 1));   // evidenzia il punto esatto
 }
 async function applyRustFix(p) {
   const t = tabs.find((x) => x.path === p.path || baseName(x.path) === baseName(p.path)); if (!t) { toast("Apri il file da correggere."); return; }
@@ -176,7 +228,10 @@ async function testRun(items, lang) {
       else TST.note = "";
     }
   } catch (e) { showMsg(e.message); }
-  TST.busy = false; renderRight();
+  TST.busy = false;
+  const fails = TST.items.filter((i) => i.status === "fail").map((i) => { const loc = i.out ? failLocation(i.lang, i.out, i) : null; return {path: (loc && loc.path) || i.file, line: (loc && loc.line) || i.line, col: 1, level: "error", msg: "Test fallito: " + (i.cls ? i.cls + "." : "") + i.name}; });
+  probSet("Test", "*", fails);
+  renderRight();
 }
 function rTest(b) {
   b.appendChild(el("div", {className: "note", textContent: "Esegue i test con gli strumenti reali (pytest/unittest, cargo test, go test, npm test). I risultati vengono letti dall'output vero: se non riesco a leggerli, lo dico."}));
@@ -185,7 +240,8 @@ function rTest(b) {
   const langs = [...new Set(TST.items.map((i) => i.lang))];
   langs.forEach((lg) => {
     const its = TST.items.filter((i) => i.lang === lg), ok = its.filter((i) => i.status === "pass").length, ko = its.filter((i) => i.status === "fail").length;
-    b.appendChild(el("div", {className: "item", style: "font-weight:600;color:var(--silver)"}, [el("span", {textContent: TEST_SPECS.find((s) => s.lang === lg).label + " — " + its.length + " test · ✓" + ok + " ✖" + ko}), el("button", {className: "btn sm", textContent: "▶ Tutti", disabled: TST.busy, onclick: () => testRun(null, lg)})]));
+    b.appendChild(el("div", {className: "item", style: "font-weight:600;color:var(--silver)"}, [el("span", {textContent: TEST_SPECS.find((s) => s.lang === lg).label + " — " + its.length + " test · ✓" + ok + " ✖" + ko}), el("button", {className: "btn sm", textContent: "▶ Tutti", disabled: TST.busy, onclick: () => testRun(null, lg)}),
+      ko ? el("button", {className: "btn sm", textContent: "↻ Falliti", title: "Riesegui solo i test falliti", disabled: TST.busy, onclick: () => testRun(its.filter((i) => i.status === "fail"), lg)}) : ""].filter(Boolean)));
     let lastF = "";
     its.forEach((i) => {
       if (i.file !== lastF) { lastF = i.file; b.appendChild(el("div", {className: "note", textContent: i.file.startsWith(cwd) ? i.file.slice(cwd.length).replace(/^[\\/]/, "") : i.file, style: "margin-top:4px"})); }

@@ -93,6 +93,7 @@ async function pollAll() {
         p.running = false; p.exit = r.exit; p.stopped = r.stopped; p.timedOut = r.timed_out;
         sys(p, "\n" + (r.timed_out ? "[Fermato: superato il tempo massimo]" : r.stopped ? "[Fermato da te]" : "[Terminato con codice " + (r.exit == null ? "?" : r.exit) + " in " + (r.ms / 1000).toFixed(1) + " s]") + "\n");
         renderPTabs(); if (p.kind === "debug") dbgEnd();
+        if (p.kind === "run" && p.file && !r.stopped && !r.timed_out) probFromRun(p.file, p.chunks.filter((c) => c[0] === 1).map((c) => c[1]).join(""), r.exit === 0);
         if (p.onDone) { try { p.onDone(r); } catch (e) { /* callback */ } }
         setMsg(r.exit === 0 ? "Esecuzione finita senza errori." : r.stopped ? "Programma fermato." : "Il programma è finito con un errore: guarda il terminale.");
       }
@@ -184,6 +185,7 @@ async function runPath(path) {
     showTerm(true);
     const fake = {id: -Date.now(), label: "Errore " + baseName(path), kind: "run", file: path, from: 0, chunks: [[1, e.message + "\n"]], size: 0, running: false, exit: 1, failedStart: true};
     PR.list.push(fake); PR.sel = fake.id; renderPTabs(); renderOut(); setMsg("Non riesco a eseguire il file: " + e.message.split("\n")[0]);
+    if (/compilazione non riuscita/.test(e.message)) probFromRun(path, e.message, false);
   }
 }
 function procState(p) {

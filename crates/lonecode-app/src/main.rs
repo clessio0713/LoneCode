@@ -52,7 +52,10 @@ fn open_app_window(url: &str) -> bool {
     let Some(exe) = app_browser() else {
         return false;
     };
-    let profile = std::env::temp_dir().join("lonecode-finestra");
+    // profilo della finestra nella cartella privata delle impostazioni (non in quella temporanea comune)
+    let profile = lonecode_app::store::dir()
+        .map(|d| d.join("finestra"))
+        .unwrap_or_else(|| std::env::temp_dir().join("lonecode-finestra"));
     let mut cmd = Command::new(exe);
     cmd.args(app_args(url, &profile.to_string_lossy()))
         .stdin(Stdio::null())
@@ -101,8 +104,9 @@ fn main() {
     let url = app.url();
     // Utile da terminale e per i test; in release su Windows non c'è console.
     println!("LoneCode v.{} pronto su {url}", lonecode_app::VERSION);
-    // Copia dell'indirizzo, nel caso il browser non si apra da solo.
-    let _ = std::fs::write(std::env::temp_dir().join("lonecode-url.txt"), &url);
+    // Copia dell'indirizzo (con il token), nel caso il browser non si apra da solo:
+    // nella cartella privata delle impostazioni, leggibile solo dall'utente.
+    lonecode_app::selfcheck::at_startup(&url);
 
     if std::env::var("LONECODE_NO_BROWSER")
         .map(|v| v != "1")

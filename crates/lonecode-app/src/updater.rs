@@ -951,6 +951,11 @@ pub fn auto_due() -> bool {
         && store::now_ms().saturating_sub(c.last_check_ms) > 24 * 3600 * 1000
 }
 
+/// Il controllo automatico all'avvio è acceso (per la verifica di sicurezza).
+pub fn auto_enabled() -> bool {
+    load_config().auto
+}
+
 pub fn auto_due_json() -> String {
     format!(r#"{{"due":{}}}"#, auto_due())
 }

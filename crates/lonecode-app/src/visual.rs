@@ -131,8 +131,6 @@ fn python() -> Option<PathBuf> {
         .find_map(|n| lonecode_run::find_working(n))
 }
 
-static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
 /// Registra l'esecuzione di `file` (Python) e restituisce il JSON della registrazione.
 pub fn trace(
     file: &Path,
@@ -153,12 +151,7 @@ pub fn trace(
         ));
     }
     let py = python().ok_or("Python non trovato: installalo da «Compilatori e interpreti».")?;
-    let dir = std::env::temp_dir().join(format!(
-        "lonecode-visual-{}-{}",
-        std::process::id(),
-        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("cartella temporanea: {e}"))?;
+    let dir = crate::selfcheck::private_temp_dir("lonecode-visual")?;
     let result = (|| {
         let tracer = dir.join("lonecode_tracer.py");
         let out = dir.join("traccia.json");

@@ -284,8 +284,6 @@ pub fn work_name(ex: &Exercise, index: usize) -> String {
     format!("es{}.{}", index + 1, ex.ext)
 }
 
-static TMP_N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
 pub fn api(name: &str, p: &Params) -> Option<Result<String, String>> {
     let arg = |k: &str| {
         p.get(k)
@@ -319,12 +317,7 @@ pub fn api(name: &str, p: &Params) -> Option<Result<String, String>> {
                 if ex.solution.is_empty() {
                     return Err("questo esercizio non ha una soluzione da provare".into());
                 }
-                let d: PathBuf = std::env::temp_dir().join(format!(
-                    "lonecode-lab-{}-{}",
-                    std::process::id(),
-                    TMP_N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                ));
-                std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+                let d: PathBuf = crate::selfcheck::private_temp_dir("lonecode-lab")?;
                 let mut ex2 = ex.clone();
                 ex2.starter = ex.solution.clone();
                 let f = d.join(work_name(&ex2, i));

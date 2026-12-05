@@ -266,7 +266,11 @@ pub fn save(cfg: Option<&Path>, r: &SaveReq) -> Result<u128, SaveError> {
                 return Err(SaveError::ChangedOnDisk);
             }
         }
-        if let (Some(cfg), Ok(old)) = (cfg, fs::read(path)) {
+        // file riservati (.env, chiavi, credenziali): nessuna copia nella cronologia
+        if let (Some(cfg), Ok(old)) = (
+            cfg.filter(|_| !crate::selfcheck::is_sensitive(r.path)),
+            fs::read(path),
+        ) {
             if old != bytes {
                 hist_push(cfg, r.path, &old).map_err(|e| other(format!("non riesco a copiare la versione precedente nella cronologia, non salvo: {e}")))?;
             }
@@ -291,6 +295,10 @@ pub fn save(cfg: Option<&Path>, r: &SaveReq) -> Result<u128, SaveError> {
 }
 
 // ------------------------------------------------------------------ bozze
+
+pub fn draft_path(cfg: &Path, file: &str) -> PathBuf {
+    draft_file(cfg, file)
+}
 
 fn draft_file(cfg: &Path, file: &str) -> PathBuf {
     cfg.join("recovery")

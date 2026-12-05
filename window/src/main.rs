@@ -60,7 +60,8 @@ fn main() {
     lonecode_app::api2::set_startup(files);
     let url = app.url();
     println!("LoneCode v.{} pronto su {url}", lonecode_app::VERSION);
-    let _ = std::fs::write(std::env::temp_dir().join("lonecode-url.txt"), &url);
+    // indirizzo con il token: solo nella cartella privata delle impostazioni
+    lonecode_app::selfcheck::at_startup(&url);
 
     // Il server gira in un thread; quando finisce («Esci» o inattività) lo segnala.
     let done = Arc::new(AtomicBool::new(false));

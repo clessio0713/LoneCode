@@ -1,6 +1,6 @@
 /* ---------- Sicurezza: 5 aree nella stessa scheda (nessuna seconda sezione) ---------- */
 const SEC = {area: "scan", last: null, hideReviewed: false, dir: ""};
-const SEC_AREAS = [["scan", "Scansione progetto"], ["deps", "Dipendenze"], ["sandbox", "Sandbox"], ["files", "Controllo file"], ["log", "Registro sicurezza"]];
+const SEC_AREAS = [["scan", "Scansione progetto"], ["deps", "Dipendenze"], ["sandbox", "Sandbox"], ["files", "Controllo file"], ["log", "Registro sicurezza"], ["self", "LoneCode"]];
 const SEV_IT = {Critical: "Critica", High: "Alta", Medium: "Media", Low: "Bassa", Info: "Info"};
 function secOut() { const o = $("out"); o.textContent = ""; o.classList.add("secout"); return o; }
 function formScan(f) {
@@ -28,6 +28,10 @@ function formScan(f) {
     f.appendChild(el("button", {className: "btn primary", textContent: "Aggiorna stato", onclick: secSandbox}));
     f.appendChild(el("div", {className: "note", textContent: "Mostra quali protezioni sono davvero attive quando esegui un programma e quali non esistono su questo sistema."}));
     secSandbox();
+  } else if (SEC.area === "self") {
+    f.appendChild(el("button", {className: "btn primary", textContent: "Verifica la sicurezza di LoneCode", onclick: secSelf}));
+    f.appendChild(el("div", {className: "note", textContent: "Controlla LoneCode stesso su questo computer: server locale, accesso, cartella delle impostazioni, password o token salvati per sbaglio, copie di file riservati, cartelle temporanee, rete. Non cambia nulla senza la tua conferma."}));
+    secSelf();
   } else {
     f.appendChild(el("button", {className: "btn primary", textContent: "Aggiorna registro", onclick: secLog}));
     f.appendChild(el("div", {className: "note", textContent: "Eventi registrati solo su questo PC (scansioni, problemi trovati, esaminati, controlli delle dipendenze, errori). Le credenziali vengono oscurate e i percorsi completi non vengono salvati. Nessuna telemetria."}));
@@ -96,6 +100,19 @@ async function secAuditTool(dir, sub, eco, tool) {
   if (!ok) return;
   const o = secOut(); o.appendChild(el("div", {className: "pv", textContent: tool + " in corso (fino a 4 minuti)…"}));
   try { const t = await call("sec_audit_tool", {dir, sub, eco, confirm: "1"}); showOut(t, false); } catch (e) { showOut(e.message, true); }
+}
+async function secSelf() {
+  const o = secOut(); o.appendChild(el("div", {className: "pv", textContent: "Verifica in corso…"}));
+  let r; try { r = await callJ("self_report"); } catch (e) { showOut(e.message, true); return; }
+  o.textContent = "";
+  const bad = r.filter((c) => c.ok === false).length;
+  o.appendChild(el("div", {className: "grp", textContent: bad ? "Sicurezza di LoneCode: " + bad + (bad === 1 ? " punto da sistemare" : " punti da sistemare") : "Sicurezza di LoneCode: tutto a posto (" + r.length + " controlli)"}));
+  r.forEach((c) => o.appendChild(el("div", {className: "item", style: "display:block;padding:4px 0"}, [el("b", {textContent: (c.ok === true ? "✓ " : c.ok === false ? "✗ " : "? ") + c.name, style: "color:" + (c.ok === true ? "var(--ok)" : c.ok === false ? "var(--err2)" : "var(--muted)")}), el("div", {className: "pv", textContent: c.note})])));
+  const copies = r.find((c) => c.name === "Copie di file riservati");
+  if (copies && copies.ok === false) o.appendChild(el("button", {className: "btn danger", textContent: "Cancella le copie dei file riservati…", onclick: async () => {
+    if (!(await confirmBox("Cancellare le copie?", "Vengono cancellate dalla cronologia locale e dalle bozze di LoneCode le copie di .env, chiavi e file di credenziali. I tuoi file nel progetto NON vengono toccati.\n\nL'operazione non si può annullare.", "Cancella", true))) return;
+    try { const n = await call("self_clean", {confirm: "1"}); toast("Cancellate " + n + " copie."); secSelf(); } catch (e) { showMsg(e.message); }
+  }}));
 }
 async function secSandbox() {
   const o = secOut();

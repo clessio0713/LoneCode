@@ -22,6 +22,7 @@ pub mod perf;
 pub mod preview;
 pub mod procs;
 pub mod runner;
+pub mod selfcheck;
 pub mod server;
 pub mod setup;
 pub mod store;

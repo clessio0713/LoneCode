@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.33
+# LoneCode v.0.1.34
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.33» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.34» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Manuale per chi usa LoneCode: [docs/MANUALE.md](docs/MANUALE.md) (lo stesso che si apre dentro il programma con F1). Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -154,6 +154,18 @@ Misurate prima e dopo, con lo stesso computer e gli stessi file (Chromium senza 
 - **Misure nel programma:** «Aiuto: diagnostica interna» mostra tempo di disegno e di reazione ai tasti (media e caso peggiore), righe disegnate del file aperto, memoria dell'interfaccia e del programma, numero e tempo medio delle richieste e le più lente. Tutto resta sul computer.
 - Avvio del server e prima pagina: circa 40 ms (pagina di 0,5 MB); memoria del programma a riposo circa 5 MB. Ricerca in 54 MB e 1.200 file: circa 0,1–0,2 s.
 - **Limite che resta:** nei file enormi (centinaia di migliaia di righe) gran parte del tempo per tasto è della casella di testo del browser stesso; per scendere ancora servirebbe un editor scritto da zero.
+
+## Sicurezza di LoneCode (punto 19 del Prompt Master)
+
+Controllo di sicurezza di LoneCode stesso (server locale, file, comandi, impostazioni). Il server era già protetto (solo 127.0.0.1, token di 64 caratteri, controllo di Host e Origin, anteprima isolata). Problemi trovati e corretti:
+- **Indirizzo con il token nella cartella temporanea comune** (`lonecode-url.txt`): su Linux e Mac altri utenti del computer potevano leggerlo e comandare LoneCode. Ora l'indirizzo sta in `indirizzo.txt` nella cartella delle impostazioni, leggibile solo da te; il vecchio file viene tolto all'avvio.
+- **Cartelle temporanee con nome prevedibile** (compilazione ed esecuzione, Crea programma, laboratorio, debugger visuale): un altro utente poteva prepararle prima e cambiare il programma compilato. Ora hanno un nome casuale, vengono create solo se non esistono e sono private.
+- **Cartella delle impostazioni** su Linux e Mac: ora solo tua (permessi 700). Anche il profilo della finestra non sta più nella cartella temporanea comune.
+- **File riservati** (.env, chiavi .pem/.key/.pfx, id_rsa, credentials.json, .netrc, database di password…): LoneCode non ne tiene più copie nella cronologia locale né nelle bozze di recupero (prima le teneva, in chiaro). All'apertura compare un avviso.
+- **Configurazione di esecuzione del progetto** (che può arrivare da una repository clonata): ora la conferma di Esegui mostra argomenti, cartella e variabili, e segnala in rosso le variabili che fanno caricare altro codice (LD_PRELOAD, PYTHONSTARTUP, NODE_OPTIONS, PATH…). Se la configurazione cambia, la conferma viene richiesta di nuovo.
+- **Comandi .cmd di Windows** (npm, npx…): non passano più da «cmd.exe /C» e rifiutano parametri con & | < > ^ % ! ", che un nome di file preparato apposta poteva usare per far partire altri comandi.
+
+**Sicurezza → LoneCode → «Verifica la sicurezza di LoneCode»**: 11 controlli veri su questo computer (server, accesso, permessi della cartella delle impostazioni, password o token salvati per sbaglio nelle impostazioni con i valori nascosti, copie di file riservati rimaste da versioni vecchie, vecchio file con il token, cartelle temporanee, rete e aggiornamenti automatici, esecuzione di codice, registro sicurezza). Le copie riservate rimaste si cancellano solo con il pulsante e dopo conferma; i file del progetto non vengono mai toccati.
 
 ## Crea programma (da distribuire)
 

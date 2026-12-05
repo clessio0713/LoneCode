@@ -69,3 +69,12 @@ function smartQuickActions(t) {
   return acts;
 }
 function smartToggle() { setSetting("smartOff", smartOn()); toast(smartOn() ? "Correttore mentre scrivi: acceso." : "Correttore mentre scrivi: spento (resta «Controlla il file»)."); if (!smartOn()) { const t = curTab(); if (t) probSet("Correttore", t.path, []); } else smartEdited(curTab()); }
+
+/* ---------- punto 19: file riservati ---------- */
+const SENSITIVE_RE = /(^|[\\/])(\.env(\.(?!example$|sample$|template$|dist$)[^\\/]+)?|id_(rsa|dsa|ecdsa|ed25519)|credentials(\.json)?|service-account\.json|\.htpasswd|\.pgpass|[._]netrc|\.pypirc|\.git-credentials|secrets\.(json|ya?ml)|terraform\.tfstate|wp-config\.php|[^\\/]+\.(pem|key|p12|pfx|jks|keystore|ppk|kdbx?))$/i;
+const SENS_TOLD = new Set();
+function sensitiveNotice(t) {
+  if (!t || !t.path || !SENSITIVE_RE.test(t.path) || SENS_TOLD.has(t.path)) return;
+  SENS_TOLD.add(t.path);
+  toast("«" + baseName(t.path) + "» contiene di solito password o chiavi: LoneCode non ne tiene copie nella cronologia né nelle bozze, e non va messo in Git.", "", null, 9000);
+}

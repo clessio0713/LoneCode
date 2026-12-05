@@ -55,6 +55,10 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "hist_list" => hist_list(p),
         "hist_read" => hist_read(p),
         "draft_save" => (|| {
+            // niente bozze dei file riservati: i segreti non vengono copiati nelle impostazioni
+            if crate::selfcheck::is_sensitive(arg(p, "path")?) {
+                return ok("");
+            }
             fileio::draft_save(
                 &cfg_dir()?,
                 arg(p, "path")?,
@@ -157,6 +161,9 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "startup_files" => ok(take_startup()),
         n if n.starts_with("sec_") => {
             return crate::security::api(n, p).map(|r| r.map(|text| Reply { text }))
+        }
+        n if n.starts_with("self_") => {
+            return crate::selfcheck::api(n, p).map(|r| r.map(|text| Reply { text }))
         }
         n if n.starts_with("doc_") => {
             return crate::docgen::api(n, p).map(|r| r.map(|text| Reply { text }))

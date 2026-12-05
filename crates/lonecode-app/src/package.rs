@@ -1007,15 +1007,9 @@ impl Drop for Work {
 }
 
 fn work_dir() -> Result<Work, String> {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let d = std::env::temp_dir().join(format!(
-        "lonecode-pacchetto-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-    ));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
-    Ok(Work(d))
+    Ok(Work(crate::selfcheck::private_temp_dir(
+        "lonecode-pacchetto",
+    )?))
 }
 
 /// La cartella esiste ed è stata creata da LoneCode (contiene il resoconto firmato)?

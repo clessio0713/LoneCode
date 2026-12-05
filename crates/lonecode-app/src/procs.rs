@@ -57,6 +57,17 @@ impl Entry {
     }
 }
 
+/// Argomenti per un file .cmd/.bat di Windows: niente caratteri speciali di cmd.exe.
+pub fn batch_args_ok(args: &[String]) -> Result<(), String> {
+    const BAD: [char; 10] = ['&', '|', '<', '>', '^', '%', '!', '"', '\r', '\n'];
+    if let Some(a) = args.iter().find(|a| a.contains(BAD)) {
+        return Err(format!(
+            "per sicurezza questo comando (un file .cmd di Windows) non può ricevere «{a}»: i caratteri & | < > ^ % ! \" farebbero eseguire altri comandi a cmd.exe. Rinomina il file o la cartella senza quei caratteri."
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 pub struct Procs {
     next: AtomicU32,
@@ -488,17 +499,16 @@ impl Procs {
             .filter(|n| !n.is_empty())
             .map_or_else(|| line.to_string(), |n| format!("{n}: {line}"));
         let secs = p.get("secs").and_then(|v| v.parse().ok()).unwrap_or(0);
-        // su Windows i comandi come npm sono file .cmd/.bat: passano da cmd.exe (con gli argomenti che hai scritto)
+        // su Windows i comandi come npm sono file .cmd/.bat e li interpreta cmd.exe: un nome di file
+        // con & | < > ^ % ! (per esempio in una repository clonata) potrebbe far partire altri comandi.
+        // Quei caratteri vengono rifiutati e il file .cmd si avvia direttamente (Rust applica le regole
+        // di cmd.exe agli argomenti), senza passare da «cmd.exe /C».
         let lower = exe.to_string_lossy().to_ascii_lowercase();
         let exe_s = exe.to_string_lossy().into_owned();
-        let (prog, args): (String, Vec<String>) =
-            if cfg!(windows) && (lower.ends_with(".cmd") || lower.ends_with(".bat")) {
-                let mut a = vec!["/D".to_string(), "/C".to_string(), exe_s];
-                a.extend(parts[1..].iter().cloned());
-                ("cmd.exe".to_string(), a)
-            } else {
-                (exe_s, parts[1..].to_vec())
-            };
+        if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+            batch_args_ok(&parts[1..])?;
+        }
+        let (prog, args): (String, Vec<String>) = (exe_s, parts[1..].to_vec());
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         self.start(label, "task", &prog, &args, &Self::cfg_run(dir, secs), None)
     }
@@ -1405,5 +1415,22 @@ mod tests {
         assert!(out.contains("risultato 10"), "{out}");
         pr.kill_all();
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn batch_files_never_get_cmd_metacharacters() {
+        let v = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(batch_args_ok(&v(&["test", "src/file (1).js", "--watch"])).is_ok());
+        for bad in [
+            "a&calc.js",
+            "x|y",
+            "%PATH%",
+            "a^b",
+            "c>out.txt",
+            "!x!",
+            "\"q",
+        ] {
+            assert!(batch_args_ok(&v(&["run", bad])).is_err(), "{bad}");
+        }
     }
 }

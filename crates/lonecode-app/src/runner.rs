@@ -684,14 +684,8 @@ pub fn count_temp() -> usize {
 }
 
 fn temp_run_dir() -> Result<PathBuf, String> {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let d = std::env::temp_dir().join(format!(
-        "lonecode-run-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-    ));
-    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
-    Ok(d)
+    // nome non prevedibile, creata solo se nuova, privata (nessuno può prepararla prima)
+    crate::selfcheck::private_temp_dir("lonecode-run")
 }
 
 /// Compila `file` (C, C++ o Rust) con le informazioni di debug e senza ottimizzazioni,

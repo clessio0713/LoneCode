@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.33». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.34». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -388,4 +388,10 @@ Test: `tests_js/strumenti.test.js` (eseguito con Node.js dal test Rust `develope
 - Terminale (`js2.js`): `appendChunks` con `DocumentFragment`, un solo controllo di `scrollHeight`, `TERM_MAX_NODES` 40.000, pezzi uniti fino a 16 KB, taglio della memoria con un solo `splice` (prima `shift` in un ciclo: tempo quadratico); `pollAll` non ferma più il timer mentre l'unico processo è occupato.
 - `perf.rs`: conteggio e tempo delle richieste (escluse `proc_poll` e `perf_info`), le 10 più lente, memoria del processo (Linux `/proc/self/status`, Windows `tasklist`), API `perf_info`; `PERF` nell'interfaccia (ultimi 60 disegni e tasti) in «Aiuto: diagnostica interna».
 - Script di misura usati (Playwright): apertura, disegno, tasto (due frame), 10 scorrimenti, Correttore, diagramma su file da 300, 3.000 e 15.000 funzioni; programma che stampa 200.000 righe.
+
+### 9.30 Punto 19 del Prompt Master: sicurezza di LoneCode
+
+- `selfcheck.rs`: `private_temp_dir` (nome `<prefisso>-<pid>-<n>-<12 caratteri casuali>`, `create_dir` esclusivo, 0700 su Unix; usata da `runner::temp_run_dir`, `package::work_dir`, laboratorio, debugger visuale), `harden_dir`, `write_private` (0600), `at_startup` (indirizzo in `indirizzo.txt` nella cartella delle impostazioni, cartella 0700, vecchio `lonecode-url.txt` tolto solo se è di LoneCode; chiamato da `main.rs` e `window/src/main.rs`), `is_sensitive` (= `lonecode_security::files::sensitive_kind`), `report` (11 controlli; segreti nelle impostazioni con `lonecode_security::scan`, valori mai mostrati), `delete_sensitive_copies` (solo dentro `history/` e `recovery/`, con `confirm=1`, evento nel registro). API `self_report`, `self_clean`.
+- `fileio::save`: niente `hist_push` per i file riservati; `draft_save` (API) li ignora. `procs::task_start`: i `.cmd/.bat` si avviano direttamente (escape di Rust per cmd.exe) e `batch_args_ok` rifiuta & | < > ^ % ! " e a capo. `runPath` (`js2.js`): configurazione mostrata nella conferma, `runEnvRisky`, il «non chiedere più» vale per file + configurazione.
+- Verificati e già a posto: server solo su 127.0.0.1, token con confronto a tempo costante, Host/Origin, anteprima con CSP sandbox e senza «..», nessun innerHTML con testo non filtrato nell'interfaccia, token Git mai salvati e rifiutati negli indirizzi, estrazione degli aggiornamenti con tar/unzip (che rifiutano «..») dopo il controllo SHA-256.
 

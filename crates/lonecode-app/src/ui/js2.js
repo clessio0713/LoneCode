@@ -176,6 +176,11 @@ async function runConfigDialog() {
   if (v === "del") { if (await runCfgSet(t.path, null)) toast("Configurazione rimossa: si esegue con i valori predefiniti."); }
   else if (v === "save") { if (await runCfgSet(t.path, {args: args.value.trim(), cwd: dir.value.trim(), env: env.value})) toast("Configurazione salvata."); }
 }
+/* variabili d'ambiente che fanno eseguire altro codice (librerie precaricate, script d'avvio, opzioni) */
+function runEnvRisky(env) {
+  const RISKY = /^(LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|DYLD_[A-Z_]+|PYTHONSTARTUP|PYTHONPATH|PYTHONHOME|NODE_OPTIONS|NODE_PATH|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|CLASSPATH|PATH|PATHEXT|COMSPEC|BASH_ENV|ENV|PROMPT_COMMAND|GIT_[A-Z_]+|RUSTFLAGS|RUSTC_WRAPPER|CC|CXX)$/i;
+  return env.split("\n").map((l) => l.split("=")[0].trim()).filter((k) => k && RISKY.test(k));
+}
 async function runCurrent() {
   const t = curTab(); if (!t) { toast("Apri o crea un file da eseguire."); return; }
   return runPath(t.path);
@@ -192,11 +197,23 @@ async function runPath(path) {
     if (!v) return;
     if (v === "restart") { await stopProc(same); }
   }
-  if (!PR.okRun.has(path)) {
+  // la configurazione di esecuzione sta nel progetto (.lonecode/project.json): può arrivare da una repository
+  // clonata, quindi si mostra sempre e le variabili che fanno caricare altro codice vengono segnalate
+  const cfg0 = (await runCfgGet(path)) || {}, cfgKey = path + "\n" + JSON.stringify(cfg0);
+  const cfgBox = [];
+  if (cfg0.args || cfg0.cwd || cfg0.env) {
+    cfgBox.push(el("div", {className: "grp", textContent: "Configurazione di esecuzione salvata nel progetto"}));
+    if (cfg0.args) cfgBox.push(el("div", {className: "pv", textContent: "Argomenti: " + cfg0.args}));
+    if (cfg0.cwd) cfgBox.push(el("div", {className: "pv", textContent: "Cartella di lavoro: " + cfg0.cwd}));
+    if (cfg0.env) cfgBox.push(el("pre", {textContent: "Variabili d'ambiente:\n" + cfg0.env, style: "white-space:pre-wrap;margin:2px 0"}));
+    const risky = runEnvRisky(cfg0.env || "");
+    if (risky.length) cfgBox.push(el("div", {style: "color:var(--err2)", textContent: "⚠ " + risky.join(", ") + ": queste variabili fanno caricare altro codice prima del programma. Se il progetto non l'hai preparato tu, annulla e controlla «Esegui: configurazione…»."}));
+  }
+  if (!PR.okRun.has(cfgKey)) {
     const [rem, remL] = chk("Non chiedermelo più per questo file (finché non chiudi LoneCode)");
-    const v = await dialog("Eseguire il file?", [el("p", {textContent: "«" + baseName(path) + "» sta per essere eseguito con i tuoi permessi, come se lo lanciassi tu da un terminale. Non è isolato."}), el("p", {className: "note", textContent: "Se serve un compilatore o un interprete che non hai, LoneCode non lo installa da solo: te lo segnala (vedi Catalogo)."}), remL], [{label: "Annulla", value: null}, {label: "Esegui", cls: "primary", value: true}]);
+    const v = await dialog("Eseguire il file?", [el("p", {textContent: "«" + baseName(path) + "» sta per essere eseguito con i tuoi permessi, come se lo lanciassi tu da un terminale. Non è isolato."}), ...cfgBox, el("p", {className: "note", textContent: "Se serve un compilatore o un interprete che non hai, LoneCode non lo installa da solo: te lo segnala (vedi Catalogo)."}), remL], [{label: "Annulla", value: null}, {label: "Esegui", cls: "primary", value: true}]);
     if (!v) return;
-    if (rem.checked) PR.okRun.add(path);
+    if (rem.checked) PR.okRun.add(cfgKey);
   }
   const cfg = (await runCfgGet(path)) || {};
   PR.lastRun = path;

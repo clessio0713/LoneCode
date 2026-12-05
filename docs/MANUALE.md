@@ -139,6 +139,9 @@ Pannello **Laboratorio** a destra. Gli esercizi stanno in una raccolta (file `.l
 - La rete è spenta di default: si usa solo per azioni che chiedi tu (clonare, Fetch/Pull/Push, controllare aggiornamenti, installare compilatori o dipendenze, verificare vulnerabilità note).
 - Ogni azione che esegue codice (Esegui, test, Verifica del laboratorio, debugger visuale) chiede conferma; il codice gira con i tuoi permessi, quindi esegui solo programmi di cui ti fidi.
 - Le credenziali trovate dalla scansione di sicurezza sono sempre mostrate oscurate.
+- File riservati (.env, chiavi, file di credenziali): LoneCode non ne tiene copie nella cronologia né nelle bozze; quando ne apri uno compare un avviso.
+- Prima di Esegui vedi anche la configurazione di esecuzione salvata nel progetto; le variabili che fanno caricare altro codice (per esempio LD_PRELOAD o NODE_OPTIONS) sono segnalate in rosso.
+- **Sicurezza → LoneCode → «Verifica la sicurezza di LoneCode»** controlla LoneCode stesso su questo computer (accesso, permessi, password salvate per sbaglio, copie di file riservati, cartelle temporanee, rete).
 - Niente viene cancellato senza conferma; le correzioni automatiche mostrano sempre l'anteprima e si annullano con Ctrl+Z.
 
 ## Limiti noti

@@ -5,7 +5,10 @@ REM Aggiunge (o toglie) la voce "Apri con LoneCode" in Windows, solo per il tuo 
 REM Scrive solo in HKEY_CURRENT_USER\Software\Classes: non serve essere amministratore
 REM e non cambia le app predefinite (Visual Studio, Blocco note...) a meno che non lo scelga tu.
 set "EXE=%~dp0LoneCode-App.exe"
-set "EXTS=py pyw java cs go scala sc rb hs ex exs erl hrl fs fsx ml mli clj cljs nim cr groovy gvy rkt scm ss lisp lsp cl vb pas pp adb ads f90 f95 f03 for cob cbl html htm css scss sass less js mjs cjs ts mts cts jsx tsx php vue svelte coffee wat wast graphql gql c h cpp cc cxx hpp hh hxx rs zig asm s d m mm vhd vhdl odin swift kt kts dart smali sh bash zsh fish ps1 psm1 bat cmd vbs lua pl pm raku p6 tcl awk ahk sql plsql pks pkb cypher cql rq sparql prisma r jl wl wls sas do ado ipynb mojo md markdown json jsonc yaml yml toml xml xsd xsl xslt ini cfg conf csv tsv tex sty rst adoc asciidoc proto svg properties tf hcl nix dockerfile txt"
+set "EXTS=py pyw java cs go scala sc rb hs ex exs erl hrl fs fsx ml mli clj cljs nim cr groovy gvy rkt scm ss lisp lsp cl vb pas pp adb ads f90 f95 f03 for cob cbl html htm css scss sass less js mjs cjs ts mts cts jsx tsx php vue svelte coffee wat wast graphql gql c h cpp cc cxx hpp hh hxx rs zig asm s d m mm vhd vhdl odin swift kt kts dart smali sh bash zsh fish lua pl pm raku p6 tcl awk sql plsql pks pkb cypher cql rq sparql prisma r jl wl wls sas do ado ipynb mojo md markdown json jsonc yaml yml toml xml xsd xsl xslt ini cfg conf csv tsv tex sty rst adoc asciidoc proto svg properties tf hcl nix dockerfile txt"
+REM Script che Windows ESEGUE con il doppio clic: LoneCode non si registra mai per questi,
+REM altrimenti Windows chiederebbe con quale app aprirli invece di eseguirli.
+set "SCRIPTS= bat cmd ps1 psm1 vbs ahk "
 
 echo.
 echo ================== LoneCode: voce "Apri con" ==================
@@ -37,6 +40,8 @@ REM ProgID: tipo di file "File di codice (LoneCode)" con icona e comando di aper
 reg add "HKCU\Software\Classes\LoneCode.File" /ve /d "File di codice (LoneCode)" /f >nul
 reg add "HKCU\Software\Classes\LoneCode.File\DefaultIcon" /ve /d "\"%EXE%\",0" /f >nul
 reg add "HKCU\Software\Classes\LoneCode.File\shell\open\command" /ve /d "\"%EXE%\" \"%%1\"" /f >nul
+for %%E in (%SCRIPTS%) do reg delete "HKCU\Software\Classes\.%%E\OpenWithProgids" /v LoneCode.File /f >nul 2>&1
+for %%E in (%SCRIPTS%) do reg delete "HKCU\Software\Classes\.%%E\OpenWithList\LoneCode-App.exe" /f >nul 2>&1
 for %%E in (%EXTS%) do reg add "HKCU\Software\Classes\.%%E\OpenWithList\LoneCode-App.exe" /f >nul 2>&1
 for %%E in (%EXTS%) do reg add "HKCU\Software\Classes\.%%E\OpenWithProgids" /v LoneCode.File /t REG_NONE /f >nul 2>&1
 reg add "HKCU\Software\Classes\*\shell\LoneCode" /ve /d "Apri con LoneCode" /f >nul
@@ -65,6 +70,8 @@ goto fine
 reg delete "HKCU\Software\Classes\Applications\LoneCode-App.exe" /f >nul 2>&1
 for %%E in (%EXTS%) do reg delete "HKCU\Software\Classes\.%%E\OpenWithList\LoneCode-App.exe" /f >nul 2>&1
 for %%E in (%EXTS%) do reg delete "HKCU\Software\Classes\.%%E\OpenWithProgids" /v LoneCode.File /f >nul 2>&1
+for %%E in (%SCRIPTS%) do reg delete "HKCU\Software\Classes\.%%E\OpenWithProgids" /v LoneCode.File /f >nul 2>&1
+for %%E in (%SCRIPTS%) do reg delete "HKCU\Software\Classes\.%%E\OpenWithList\LoneCode-App.exe" /f >nul 2>&1
 reg delete "HKCU\Software\Classes\LoneCode.File" /f >nul 2>&1
 reg delete "HKCU\Software\Classes\*\shell\LoneCode" /f >nul 2>&1
 echo Voce tolta. Non ho cambiato altro (se avevi scelto LoneCode come app predefinita,

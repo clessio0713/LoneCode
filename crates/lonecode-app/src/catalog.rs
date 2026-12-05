@@ -42,6 +42,11 @@ macro_rules! l {
     };
 }
 
+/// Estensioni che Windows esegue con il doppio clic (script di sistema): LoneCode
+/// non si registra mai in «Apri con» per queste, altrimenti Windows chiederebbe
+/// con quale app aprirle invece di eseguirle (successo con gli script .bat).
+pub const SCRIPT_EXTS: &[&str] = &["bat", "cmd", "ps1", "psm1", "vbs", "ahk"];
+
 pub const LANGS: &[Lang] = &[
     // general purpose
     l!("Python", "py", ["pyw"], "general", "python3"),
@@ -522,6 +527,18 @@ mod tests {
     #[test]
     fn windows_open_with_scripts_list_every_catalog_extension() {
         let reg = include_str!("../../../apri-con-lonecode.bat");
+        // gli script eseguibili non devono MAI essere nell'elenco delle registrazioni
+        let exts_line = reg.lines().find(|l| l.starts_with("set \"EXTS=")).unwrap();
+        for s in SCRIPT_EXTS {
+            assert!(
+                !format!(" {} ", &exts_line[10..exts_line.len() - 1]).contains(&format!(" {s} ")),
+                "{s} non va registrato"
+            );
+            assert!(
+                reg.contains(&format!(" {s} ")),
+                "{s} va ripulito dallo script"
+            );
+        }
         let unreg = include_str!("../../../uninstalla-lonecode.bat");
         for l in LANGS {
             for e in std::iter::once(&l.ext).chain(l.more.iter()) {

@@ -253,3 +253,13 @@ Limiti dell'analisi statica: regole per linguaggio riga per riga (non flusso dei
 - `format.rs`: formattatori reali via standard input (ruff, black, autopep8, rustfmt, gofmt, clang-format, prettier), JSON interno; errore di sintassi → testo lasciato com'è. Verificati qui ruff, rustfmt, gofmt, clang-format; prettier e i nomi `.cmd` di Windows non verificati su Windows.
 - Conversione fine riga e codifica: esisteva (barra di stato), ora anche nella palette.
 - Non fatto in questa fase: più cursori veri (resta la modifica a colonna), a capo automatico.
+
+### 9.12 Installatore e disinstallatore (`crates/lonecode-setup`)
+
+- `LoneCode-Setup.exe` / `Uninstall.exe`: stesso programma (std, FFI Win32: TaskDialogIndirect con pulsanti «SI»/«ANNULLA» se c'è comctl32 v6 — manifesto incorporato con il linker MSVC —, altrimenti MessageBox; SHBrowseForFolderW per la cartella; ShellExecuteW «runas» per l'amministratore). Registro con `reg.exe` (argomenti separati, nessuna shell); collegamenti `.lnk` con PowerShell/WScript.Shell e percorsi passati come variabili d'ambiente.
+- `file_installati.txt` (`FILE=`, `SHORTCUT=`, `REG=`, `REGVAL=`): il disinstallatore cancella solo voci consentite (file del pacchetto nella cartella `DIR=` che deve coincidere con quella del disinstallatore; solo `LoneCode.lnk`; solo chiavi di LoneCode in un elenco fisso), le altre righe vengono ignorate. Si autocancella passando da una copia temporanea in `%TEMP%`.
+- Pannello di controllo: `Software\Microsoft\Windows\CurrentVersion\Uninstall\LoneCode` (HKLM se installato da amministratore, altrimenti HKCU) con DisplayName, versione, editore, icona, dimensione, UninstallString.
+- Bug corretto: `apri-con-lonecode.bat` (fase 2) registrava LoneCode anche per .bat/.cmd/.ps1/.vbs/.ahk e Windows chiedeva con quale app aprirli invece di eseguirli. Ora questi tipi sono esclusi (`catalog::SCRIPT_EXTS`, verificato da un test) e sia lo script sia l'installatore ripuliscono la vecchia registrazione.
+- Installato in una cartella non scrivibile: i dati della finestra WebView2 vanno in `%LOCALAPPDATA%\LoneCode\WebView2` (`WEBVIEW2_USER_DATA_FOLDER`).
+- Verificato su Linux con il programma vero (installazione in una cartella con spazi, ANNULLA che non tocca nulla, SI che toglie solo i file elencati e lascia un file dell'utente, elenco manomesso che non può cancellare altro). NON compilato né provato da me su Windows: finestre, UAC, registro, collegamenti e Pannello di controllo vanno verificati sul PC.
+- Limite: l'aggiornamento automatico in `C:\Program Files` richiede i permessi di amministratore (l'Auto-Updater lo dice e non installa); in una cartella tua funziona come prima.

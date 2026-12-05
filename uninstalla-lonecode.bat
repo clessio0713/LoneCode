@@ -1,6 +1,8 @@
 @echo off
 setlocal
 title Disinstalla LoneCode
+REM Disinstalla una cartella di LoneCode compilata (senza installatore).
+REM Se hai installato LoneCode con LoneCode-Setup.exe usa invece Uninstall.exe o il Pannello di controllo.
 REM Disinstalla LoneCode. Non tocca i tuoi progetti, Rust, Git, ne i compilatori installati.
 REM LoneCode non si installa nel sistema. Solo se hai usato apri-con-lonecode.bat ci sono voci nel registro dell'utente: le togliamo con le scelte 3 e 4.
 REM Lascia tracce solo in queste posizioni, che questo programma ti elenca prima di cancellare.

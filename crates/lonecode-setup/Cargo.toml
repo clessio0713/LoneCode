@@ -1,0 +1,19 @@
+[package]
+name = "lonecode-setup"
+description = "Installatore e disinstallatore di LoneCode per Windows (LoneCode-Setup.exe / Uninstall.exe)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+build = "build.rs"
+
+[lib]
+name = "lonecode_setup"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lonecode-setup"
+path = "src/main.rs"
+
+[dependencies]
+lonecode-app = { path = "../lonecode-app" }

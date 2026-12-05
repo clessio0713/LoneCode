@@ -19,6 +19,32 @@ pub fn portable_dir() -> Option<PathBuf> {
         .then(|| exe_dir.join("dati"))
 }
 
+/// Cartella dei dati della finestra (WebView2) quando LoneCode è INSTALLATO
+/// (c'è `file_installati.txt` accanto all'exe, oppure la cartella non è
+/// scrivibile, es. C:\Program Files): `%LOCALAPPDATA%\LoneCode\WebView2`.
+/// `None` = comportamento di prima (accanto all'exe), anche in modalità portatile.
+pub fn webview_data_dir() -> Option<PathBuf> {
+    if portable_dir().is_some() {
+        return None;
+    }
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let installed = exe_dir.join("file_installati.txt").is_file();
+    let probe = exe_dir.join(".lonecode-prova-scrittura");
+    let writable = fs::write(&probe, b"x").is_ok();
+    let _ = fs::remove_file(&probe);
+    if !installed && writable {
+        return None;
+    }
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .or_else(|| dir_base())?;
+    Some(base.join("LoneCode").join("WebView2"))
+}
+
+fn dir_base() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(PathBuf::from)
+}
+
 pub fn dir() -> Option<PathBuf> {
     if let Some(d) = std::env::var_os("LONECODE_CONFIG_DIR").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(d));

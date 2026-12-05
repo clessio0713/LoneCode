@@ -43,7 +43,22 @@ Rete spenta di default, nessuna telemetria. Limiti noti e parti incomplete: vedi
 
 Scheda **Utili → Aggiornamenti…**: scrivi una volta la repository GitHub delle release (`proprietario/nome`) e premi **Controlla aggiornamenti**. Nessuna connessione avviene se non lo chiedi (il controllo all'avvio è spento di default). Il pacchetto si installa solo se il suo SHA-256 coincide con quello pubblicato, dopo una copia di sicurezza; se la nuova versione non parte, LoneCode torna da solo alla precedente. I progetti e le impostazioni non vengono toccati. Come pubblicare una release: [GUIDA-AGGIORNAMENTI.md](GUIDA-AGGIORNAMENTI.md) e `crea-pacchetto-aggiornamento.bat`.
 
-## Disinstallare
+## Installare (come tutti i programmi di Windows)
+
+1. Esegui `build-windows.bat` (compila anche `LoneCode-Setup.exe`).
+2. Doppio clic su **`LoneCode-Setup.exe`**: scegli **Installa in C:\Program Files\LoneCode** (Windows chiede l'autorizzazione di amministratore) oppure **Scegli un'altra cartella o un altro disco…** (per esempio `D:\`: viene creata `D:\LoneCode`).
+3. Rispondi se vuoi «Apri con LoneCode» per i file di codice e il collegamento sul desktop. Il collegamento nel menu Start viene creato sempre.
+
+L'installatore scrive nella cartella di installazione **`file_installati.txt`**, l'elenco di ogni file copiato, collegamento e chiave del registro creati (l'elenco si aggiorna prima di ogni copia, quindi anche un'installazione interrotta si può togliere). Reinstallare sopra una versione già installata aggiorna i file senza doppioni.
+
+## Disinstallare un LoneCode installato
+
+- **Pannello di controllo → Programmi → Disinstalla un programma → LoneCode**, oppure da Impostazioni → App, oppure doppio clic su **`Uninstall.exe`** nella cartella di installazione.
+- Compare «**Vuoi disinstallare LoneCode?**» con **SI** e **ANNULLA**: con ANNULLA non succede nulla.
+- Con SI vengono cancellati SOLO le voci di `file_installati.txt` che superano i controlli (file del pacchetto dentro la cartella di installazione, `LoneCode.lnk`, chiavi del registro di LoneCode); alla fine viene cancellato anche `file_installati.txt` e, se vuota, la cartella. Un file tuo messo nella cartella di installazione resta. Le impostazioni (`%APPDATA%\LoneCode`, `%LOCALAPPDATA%\LoneCode`) e i progetti non vengono toccati.
+- `Uninstall.exe` è un programma (non un file .bat), quindi funziona anche se l'associazione dei file .bat è stata cambiata.
+
+## Disinstallare (cartella compilata, senza installazione)
 
 LoneCode non si installa nel sistema (niente collegamenti; il registro viene toccato solo se usi `apri-con-lonecode.bat`). Per toglierlo fai doppio clic su `uninstalla-lonecode.bat`: elenca cosa può togliere (impostazioni in `%APPDATA%\LoneCode`, dati della finestra, programma, o tutto), chiede conferma scrivendo SI e non tocca mai i tuoi progetti, Rust, Git né i compilatori.
 

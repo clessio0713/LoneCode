@@ -77,6 +77,12 @@ fn main() {
         });
     }
 
+    // Installato (es. in C:\Program Files): i dati della finestra vanno in
+    // %LOCALAPPDATA%\LoneCode\WebView2, perché accanto all'exe non si può scrivere.
+    if let Some(d) = lonecode_app::store::webview_data_dir() {
+        let _ = std::fs::create_dir_all(&d);
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &d);
+    }
     let event_loop = EventLoop::new();
     let icon = Icon::from_rgba(ICON_RGBA.to_vec(), ICON_SIZE, ICON_SIZE).ok();
     let window = match WindowBuilder::new()

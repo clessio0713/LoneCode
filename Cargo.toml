@@ -16,6 +16,7 @@ members = [
     "crates/lonecode-editor",
     "crates/lonecode-cli",
     "crates/lonecode-app",
+    "crates/lonecode-setup",
 ]
 
 [workspace.package]

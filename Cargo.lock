@@ -87,6 +87,13 @@ name = "lonecode-security"
 version = "0.1.16"
 
 [[package]]
+name = "lonecode-setup"
+version = "0.1.16"
+dependencies = [
+ "lonecode-app",
+]
+
+[[package]]
 name = "lonecode-snapshot"
 version = "0.1.16"
 dependencies = [

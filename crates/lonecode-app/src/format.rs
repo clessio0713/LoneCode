@@ -285,3 +285,23 @@ mod tests {
         }
     }
 }
+
+/// Formattatori previsti per un'estensione: (nome, installato). Vuoto = nessuno.
+/// Per JSON c'è sempre quello interno.
+pub fn formatter_info(ext: &str) -> Vec<(&'static str, bool)> {
+    let ext = ext.to_ascii_lowercase();
+    if ext == "json" || ext == "jsonc" || ext == "ipynb" {
+        return vec![("formattatore JSON interno", true)];
+    }
+    tools_for(&ext)
+        .iter()
+        .map(|t| {
+            (
+                t.label,
+                t.names
+                    .iter()
+                    .any(|n| lonecode_run::find_working(n).is_some()),
+            )
+        })
+        .collect()
+}

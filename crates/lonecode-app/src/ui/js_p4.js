@@ -48,3 +48,20 @@ function rPrev(b) {
   b.appendChild(el("iframe", {sandbox: "allow-scripts allow-forms allow-modals", id: "pvframe", src: PV.url + "?v=" + PV.n, title: "Anteprima", style: "width:100%;flex:1;min-height:60vh;border:1px solid var(--line);border-radius:6px;background:#fff"}));
   b.appendChild(el("div", {className: "note", textContent: PV.note + " Gli script della pagina girano isolati: non possono leggere LoneCode né i tuoi file."}));
 }
+
+/* ---------- Catalogo linguaggi: scheda di un linguaggio (dalle tabelle vere di LoneCode) ---------- */
+async function catInfoDialog(name) {
+  let c; try { c = await callJ("cat_info", {name}); } catch (e) { showMsg(e.message); return; }
+  const hl = typeof LANGS !== "undefined" && LANGS[c.ext] ? "sì (colori per parole chiave, stringhe, numeri e commenti)" : "testo semplice (formato senza sintassi da colorare)";
+  const row = (k, v) => el("div", {className: "row2", style: "align-items:flex-start"}, [el("b", {textContent: k, style: "min-width:150px"}), el("span", {textContent: v, style: "white-space:pre-wrap"})]);
+  const box = el("div", {});
+  [["Estensioni", "." + c.ext + (c.more.length ? "  (anche " + c.more.map((m) => "." + m).join(" ") + ")" : "")], ["Categoria", c.category], ["Tipo di documento", c.doctype], ["Colori della sintassi", hl],
+   ["Formattazione", c.format], ["Esecuzione", c.run], ["Compila Debug/Release", c.build], ["Diagnostica", c.diag], ["Debug", c.debug], ["Crea programma", c.package]].forEach(([k, v]) => box.appendChild(row(k, v)));
+  box.appendChild(el("div", {className: "grp", textContent: "Strumenti necessari", style: "margin-top:8px"}));
+  if (!c.tools.length) box.appendChild(el("div", {className: "note", textContent: "Nessuno: LoneCode apre, colora e salva questi file da solo."}));
+  c.tools.forEach((x) => box.appendChild(el("div", {}, [el("span", {textContent: (x.found ? "✓ " : "✗ ") + x.name, style: x.found ? "color:var(--ok)" : "color:var(--err2)"}), el("small", {className: "note", textContent: x.found ? "  " + x.path : "  non trovato nel PATH"})])));
+  const missing = c.tools.some((x) => !x.found);
+  if (missing && (c.winget || c.manual)) box.appendChild(el("div", {className: "note", textContent: "Per installarlo: «Compilatori e interpreti» → " + c.install_name + (c.winget ? " (winget " + c.winget + ")" : "") + (c.manual ? " · oppure " + c.manual : "") + ". Non viene installato nulla senza la tua conferma."}));
+  const v = await dialog("Catalogo linguaggi — " + c.name, [box], [{label: "Chiudi", value: null}].concat(missing ? [{label: "Compilatori e interpreti…", value: "comp"}] : []).concat([{label: "Nuovo file " + c.name + "…", cls: "primary", value: "new"}]), {wide: true});
+  if (v === "new") newFileDialog(c.name); else if (v === "comp") compilersDialog();
+}

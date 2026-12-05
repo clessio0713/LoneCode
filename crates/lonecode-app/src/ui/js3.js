@@ -181,7 +181,7 @@ const CMDS = [
   ["showws", "Vista: mostra/nascondi spazi, tabulazioni e a capo", "", toggleWs], ["format", "Modifica: formatta documento", "Alt+Shift+F", formatDoc],
   ["eolpick", "File: fine riga (LF / CRLF / CR)…", "", () => pickMeta("eol")], ["encpick", "File: codifica (UTF-8, UTF-16, Latin-1…)…", "", () => pickMeta("enc")], ["diaginfo", "Aiuto: diagnostica interna di LoneCode", "", diagInfoDialog],
   ["clone", "Git: Clona repository…", "", cloneDialog], ["recentrepos", "Git: Repository recenti…", "", recentReposDialog], ["openrepo", "Git: Apri repository locale…", "", openRepoLocal],
-  ["compilers", "Compilatori e interpreti (rileva / installa)", "", compilersDialog],
+  ["compilers", "Compilatori e interpreti (rileva / installa)", "", compilersDialog], ["langcard", "Catalogo linguaggi: scheda del linguaggio del file aperto", "", () => { const t = curTab(); const n = t && langName(t.ext); if (n) catInfoDialog(n); else openTool("cat"); }],
   ["workspace", "Workspace: salva lo stato ora", "", async () => { wsSave(); toast("Stato dell'area di lavoro salvato (cartella e file aperti)."); }],
   ["settings", "Impostazioni e scorciatoie…", "Ctrl+,", settingsDialog], ["palette", "Palette dei comandi", "Ctrl+Shift+P", paletteOpen],
   ["fold", "Codice: ripiega il blocco", "Ctrl+Shift+[", () => foldCurrent(true)], ["unfold", "Codice: espandi il blocco", "Ctrl+Shift+]", () => foldCurrent(false)], ["foldall", "Codice: ripiega tutto", "", () => foldAll(true)], ["unfoldall", "Codice: espandi tutto", "", () => foldAll(false)],
@@ -259,11 +259,11 @@ async function settingsDialog() {
   section("Esecuzione", [num("runSecs", "Tempo massimo di «Esegui» e dei test in secondi (0 = nessun limite)", 0, 3600),
     el("div", {className: "row"}, [link("Configurazione del file aperto…", runConfigDialog), link("Cronologia delle esecuzioni…", runHistoryDialog)]),
     el("div", {className: "note", textContent: "Argomenti, cartella e variabili si impostano per singolo file e restano salvati nel progetto."})]);
-  section("Linguaggi", [el("div", {className: "row"}, [link("Catalogo linguaggi", () => openTool("cat")), link("Compilatori e interpreti…", compilersDialog)]),
+  section("Catalogo linguaggi e compilatori", [el("div", {className: "row"}, [link("Catalogo linguaggi", () => openTool("cat")), link("Compilatori e interpreti…", compilersDialog)]),
     el("div", {className: "note", textContent: "Il Catalogo mostra quali compilatori e interpreti sono installati (✓ = trovato nel PATH). LoneCode non installa nulla da solo."})]);
   section("Comportamento generale", [bool("reopenLast", "All'avvio riapri l'ultima cartella di lavoro"), bool("restoreTabs", "All'avvio riapri le schede della sessione precedente"),
     text("defaultDir", "Cartella di lavoro predefinita (vuoto = cartella personale)", "es. C:\\Users\\Nome\\Progetti"),
-    el("div", {className: "note", textContent: "Le bozze non salvate vengono comunque recuperate dopo una chiusura imprevista. Il salvataggio automatico non è attivo: i file si salvano solo quando lo chiedi."})]);
+    el("div", {className: "note", textContent: "Le bozze non salvate vengono comunque recuperate dopo una chiusura imprevista. Il salvataggio automatico si sceglie nella sezione dell'editor (spento, dopo alcuni secondi o quando cambi finestra)."})]);
   section("Aggiornamenti", [el("div", {className: "row"}, [el("span", {textContent: "Versione installata: LoneCode v." + (APP_TITLE.split("v.")[1] || "")}), link("Aggiornamenti…", updateDialog)])]);
   const box = el("div", {className: "plist", style: "max-height:30vh"});
   const kq = txt("Cerca un comando o una combinazione…");

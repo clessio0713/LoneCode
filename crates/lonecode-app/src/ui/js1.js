@@ -181,6 +181,28 @@ const LANGS = (() => {
   add("f90 f95 f03", {kw: new Set(KW_LUA), line: ["!"], block: null, q: "\"'"});
   add("tex sty", {kw: new Set(), line: ["%"], block: null, q: ""});
   add("bat cmd", {kw: new Set("if else for do goto call echo set exit not exist errorlevel rem".split(" ")), line: ["REM ", "::"], block: null, q: "\""});
+  // altri linguaggi del Catalogo (estensioni secondarie e famiglie mancanti)
+  add("pyw pm p6 coffee", {kw: new Set(KW_PY.concat(KW_C)), line: ["#"], block: null, q: "\"'"});
+  add("sc gvy mts cts hh hxx m mm prisma sas", cl);
+  add("ss lsp cl", {kw: new Set(), line: [";"], block: null, q: "\""});
+  add("erl hrl", {kw: new Set("after and andalso band begin bnot bor bsl bsr bxor case catch cond div end fun if let not of or orelse receive rem try when xor true false module export import record define".split(" ")), line: ["%"], block: null, q: "\""});
+  const ci = (w) => new Set(w.split(" ").map((x) => x.toLowerCase()));
+  add("vb vbs", {kw: ci("Dim As If Then Else ElseIf End Sub Function Module Class For Next Each In To Step While Wend Do Loop Until Return True False Nothing And Or Not AndAlso OrElse New Public Private Protected Friend Shared Imports Namespace Select Case Const ByVal ByRef Call Set Exit Try Catch Finally Throw Integer String Boolean Double Long Object Property Get Let Me MyBase Of Is IsNot Mod With Option Explicit Strict On Off Console WriteLine"), ci: true, line: ["'", "REM "], block: null, q: "\""});
+  add("pas pp", {kw: ci("program unit uses interface implementation begin end var const type procedure function if then else while do for to downto repeat until case of record array set string integer real boolean char and or not div mod nil true false writeln readln write read with in class object constructor destructor inherited private public property try except finally raise exit break continue"), ci: true, line: ["//"], block: ["{", "}"], q: "'"});
+  add("cob cbl", {kw: ci("IDENTIFICATION DIVISION PROGRAM-ID ENVIRONMENT DATA WORKING-STORAGE LOCAL-STORAGE LINKAGE PROCEDURE SECTION DISPLAY ACCEPT MOVE TO PERFORM UNTIL VARYING FROM BY IF ELSE END-IF END-PERFORM STOP RUN COMPUTE ADD SUBTRACT MULTIPLY DIVIDE GIVING PIC PICTURE VALUE OCCURS TIMES CALL USING GOBACK EVALUATE WHEN OTHER END-EVALUATE NOT AND OR THEN"), ci: true, line: ["*>"], block: null, q: "\"'"});
+  add("for f", {kw: ci(KW_LUA.join(" ") + " program subroutine call integer real character logical implicit none print write read stop contains module use"), ci: true, line: ["!"], block: null, q: "\"'"});
+  add("pks pkb rq sparql cql", {kw: ci("select from where insert update delete create table join on group by order into values null and or not as distinct limit offset prefix optional filter match return merge with begin end declare procedure function package body is loop if then else"), ci: true, line: ["--", "#"], block: ["/*", "*/"], q: "\"'"});
+  add("wat wast", {kw: new Set("module func param result local global memory table export import call if else end loop block br br_if return i32 i64 f32 f64 get set".split(" ")), line: [";;"], block: ["(;", ";)"], q: "\""});
+  add("graphql gql", {kw: new Set("query mutation subscription fragment on type input enum interface schema scalar union extend directive implements true false null".split(" ")), line: ["#"], block: null, q: "\""});
+  add("vhdl", {kw: new Set(KW_LUA), line: ["--"], block: null, q: "\""});
+  add("smali", {kw: new Set(".class .super .method .end .field .line .locals .param invoke-virtual invoke-static return-void const-string move-result".split(" ")), line: ["#"], block: null, q: "\""});
+  add("ahk", {kw: ci("if else return loop while for in break continue global local static class extends new true false msgbox send sleep run winactivate"), ci: true, line: [";"], block: ["/*", "*/"], q: "\""});
+  add("wl wls", {kw: new Set("Module Block With If Which Switch Table Do For While Return Print True False Null Function".split(" ")), line: [], block: ["(*", "*)"], q: "\""});
+  add("do ado", {kw: new Set("use generate gen replace drop keep if in summarize sum regress tabulate list display foreach forvalues program end".split(" ")), line: ["//"], block: ["/*", "*/"], q: "\""});
+  add("ipynb", {kw: new Set(["true", "false", "null"]), line: [], block: null, q: "\""});
+  add("md markdown", {kw: new Set(), line: ["#"], block: ["```", "```"], q: "`"});
+  add("dockerfile", {kw: new Set("FROM RUN CMD COPY ADD ENV ARG WORKDIR EXPOSE ENTRYPOINT USER VOLUME LABEL HEALTHCHECK SHELL STOPSIGNAL ONBUILD AS".split(" ")), line: ["#"], block: null, q: "\"'"});
+  m.xslt = m.xml; m.sass = m.scss;
   return m;
 })();
 function highlight(text, ext) {
@@ -204,7 +226,7 @@ function highlight(text, ext) {
     if (/[A-Za-z_]/.test(ch)) {
       let j = i + 1; while (j < n && /[A-Za-z_0-9]/.test(text[j])) j++;
       const w = text.slice(i, j);
-      if (L.kw.has(w)) span("k", w); else if (text[j] === "(") span("f", w); else if (/^[A-Z][a-z]/.test(w)) span("t", w); else out += escH(w);
+      if (L.kw.has(w) || (L.ci && L.kw.has(w.toLowerCase()))) span("k", w); else if (text[j] === "(") span("f", w); else if (/^[A-Z][a-z]/.test(w)) span("t", w); else out += escH(w);
       i = j; continue;
     }
     out += escH(ch); i++;

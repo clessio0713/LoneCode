@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.19
+# LoneCode v.0.1.20
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.19» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.20» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -51,6 +51,19 @@ Rete spenta di default, nessuna telemetria. Limiti noti e parti incomplete: vedi
 - **Errori dentro l'editor:** i problemi trovati da «Controlla il file», Esegui, Compila o dal server dei linguaggi sono sottolineati con un'onda (rossa = errore, gialla = avviso) e segnati nel margine. Col cursore su quella riga, il messaggio compare in alto. **F8** porta al problema successivo, **Maiusc+F8** al precedente.
 - **Selezione multipla:** **Ctrl+D** seleziona la parola sotto il cursore e poi aggiunge ogni volta la prossima uguale. **Ctrl+Maiusc+L** le seleziona tutte. Quello che scrivi (anche Backspace, Canc e incolla) cambia tutti i punti insieme; **Esc** esce. Resta anche la selezione a colonna (Alt+Maiusc+frecce o Alt+trascina).
 - **Annulla / Ripeti** anche dalla palette dei comandi (oltre a Ctrl+Z / Ctrl+Y).
+
+## Catalogo linguaggi (punto 5 del Prompt Master)
+
+Scheda **Catalogo** in basso: oltre 70 linguaggi divisi in categorie, che si possono rinominare, creare e spostare. Per ogni linguaggio il pulsante **Scheda** mostra:
+- estensioni e tipo di documento;
+- se i colori della sintassi ci sono;
+- formattatore;
+- come lo esegue Esegui;
+- se si può usare Compila Debug/Release;
+- server dei linguaggi, debugger e Crea programma;
+- gli strumenti necessari, ciascuno con ✓ (trovato) o ✗ (manca) e la voce di «Compilatori e interpreti» da cui installarlo.
+
+Tutto viene dalle stesse tabelle che usano le funzioni vere. Clic sul nome = nuovo file di quel linguaggio. Dalla barra in basso (nome del linguaggio) si cambia il linguaggio di una scheda. Tutte le estensioni del Catalogo hanno i colori della sintassi, tranne i formati di solo testo (CSV, reStructuredText, AsciiDoc).
 
 ## Crea programma (da distribuire)
 

@@ -60,6 +60,11 @@ const SPECS: &[Spec] = &[
     },
 ];
 
+/// Server dei linguaggi previsto per un'estensione: (nome, comando).
+pub fn server_for(ext: &str) -> Option<(&'static str, &'static str)> {
+    spec_for(ext).map(|s| (s.name, s.program))
+}
+
 fn spec_for(ext: &str) -> Option<&'static Spec> {
     let e = ext.to_ascii_lowercase();
     SPECS.iter().find(|s| s.exts.contains(&e.as_str()))

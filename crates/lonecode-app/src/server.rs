@@ -697,6 +697,30 @@ mod page_tests {
     use super::PAGE;
 
     /// Ogni `$("id")` usato dal JavaScript deve esistere nell'HTML (o essere creato dal codice).
+    /// Ogni estensione del Catalogo ha i colori della sintassi, tranne i formati di solo testo.
+    #[test]
+    fn every_catalog_extension_has_syntax_highlighting() {
+        let a = PAGE.find("const LANGS = (() =>").unwrap();
+        let b = PAGE[a..].find("function highlight(").unwrap() + a;
+        let seg = &PAGE[a..b];
+        let mut covered: Vec<&str> = seg
+            .split("add(\"")
+            .skip(1)
+            .flat_map(|p| p.split('"').next().unwrap_or("").split(' '))
+            .collect();
+        covered.extend(["xslt", "sass"]);
+        let plain = ["csv", "tsv", "rst", "adoc", "asciidoc"];
+        let mut missing = Vec::new();
+        for l in crate::catalog::LANGS {
+            for e in std::iter::once(&l.ext).chain(l.more.iter()) {
+                if !covered.contains(e) && !plain.contains(e) {
+                    missing.push(format!("{} (.{e})", l.name));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "senza colori: {missing:?}");
+    }
+
     #[test]
     fn every_dom_id_used_by_js_exists() {
         let created = ["dyn", "pvframe"];

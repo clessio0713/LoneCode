@@ -33,6 +33,7 @@ const PAGE: &str = concat!(
     include_str!("ui/js_p7.js"),
     include_str!("ui/js_p8.js"),
     include_str!("ui/js_p9.js"),
+    include_str!("ui/js_p12.js"),
     include_str!("ui/js_sec.js"),
     include_str!("ui/js_edit.js"),
     include_str!("ui/js_lsp.js"),
@@ -700,6 +701,24 @@ mod page_tests {
     use super::PAGE;
 
     /// Ogni `$("id")` usato dal JavaScript deve esistere nell'HTML (o essere creato dal codice).
+    /// Funzioni degli Strumenti (calcolatrice, unità, JSON/CSV, SQL, codifiche, generatore):
+    /// eseguite davvero con Node.js, se installato.
+    #[test]
+    fn developer_tools_functions_pass_their_js_tests() {
+        let Some(node) = lonecode_run::find_working("node") else {
+            eprintln!("node assente: test saltato");
+            return;
+        };
+        let t = concat!(env!("CARGO_MANIFEST_DIR"), "/tests_js/strumenti.test.js");
+        let o = std::process::Command::new(node).arg(t).output().unwrap();
+        let out = String::from_utf8_lossy(&o.stdout);
+        assert!(
+            o.status.success() && !out.contains("FALLITO"),
+            "{out}{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+    }
+
     /// Punto 6: un solo pulsante Esegui (accanto a Salva ed Esci) e «Pulisci codice»
     /// accanto a Nuovo file / Cartella / Rinomina; nessun «Scarica linguaggi».
     #[test]

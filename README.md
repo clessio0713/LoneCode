@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.26
+# LoneCode v.0.1.27
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.26» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.27» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -83,6 +83,20 @@ Tutto viene dalle stesse tabelle che usano le funzioni vere. Clic sul nome = nuo
 
 - **Dipendenze del progetto** (Utili → Altri strumenti, o dalla palette). Legge Cargo.toml, package.json, requirements.txt, pyproject.toml, go.mod e .csproj, anche nelle sottocartelle, e mostra nome, versione e tipo di ogni dipendenza. I pulsanti **Installa**, **Aggiorna** e **Aggiungi…** usano il comando ufficiale del gestore (cargo, npm, pip, go, dotnet): lo mostrano, chiedono conferma e lo eseguono nel terminale. Di solito questi comandi usano internet.
 - **Profiler** (palette: «Esegui con il profiler»): per Python usa cProfile, incluso in Python, e mostra nel terminale le funzioni ordinate per tempo totale. Per gli altri linguaggi indica lo strumento del loro ecosistema.
+
+## Strumenti per sviluppatori (punto 12 del Prompt Master)
+
+**Utili → Altri strumenti → Strumenti** (o dalla palette dei comandi). Tutto funziona dentro LoneCode, senza rete e senza eseguire codice.
+- **Calcolatrice:** precedenze, parentesi, potenze, fattoriale, funzioni (sqrt, sin, log…), numeri esadecimali e binari; il risultato appare anche in esadecimale, binario e ottale; c'è la cronologia dei calcoli.
+- **Convertitore di unità:** lunghezza, massa, dati (KB/KiB…), tempo, velocità, area, volume, temperatura.
+- **JSON:** controlla (con riga e colonna dell'errore), formatta, compatta, ordina le chiavi, JSON → CSV e CSV → JSON.
+- **XML:** controlla che sia ben formato, formatta (spazi o tabulazioni), compatta.
+- **SQL:** formatta (parole chiave in maiuscolo, una clausola per riga, stringhe e commenti intatti), compatta, testo → stringa SQL.
+- **Testo e codifiche:** Base64, URL, HTML, SHA-256/SHA-1/SHA-512, conteggi, camelCase/snake_case/PascalCase/kebab-case/COSTANTE, UUID, timestamp ↔ data.
+- **Generatore di codice:** classe o struttura da un elenco di campi (Python, Java, C#, Rust, TypeScript, Go, C++).
+- **Riferimenti rapidi:** Python, JavaScript, C, Rust, Git, SQL, espressioni regolari.
+
+«Prendi dall'editor» usa il testo selezionato (o tutto il file); «Inserisci nell'editor» rimette il risultato al suo posto (Ctrl+Z annulla).
 
 ## Crea programma (da distribuire)
 

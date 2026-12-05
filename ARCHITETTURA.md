@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.26». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.27». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -337,4 +337,17 @@ Già presente: stato e modifiche, stage/unstage, commit (con conferma), cronolog
 Aggiunto:
 - `Repo::delete_branch`: mai il ramo attuale e `--` prima del nome (che è controllato). Senza force Git rifiuta un ramo con commit non uniti; l'interfaccia chiede una seconda conferma esplicita prima di `-D`. Si eliminano solo i rami locali, mai quelli sul server. API `git_branch_delete` (conferma obbligatoria).
 - `lonecode_git::explain`: ai messaggi di git più comuni (in inglese) viene aggiunta una riga «→» con la spiegazione in italiano e cosa fare (identità mancante, niente da salvare nel commit, cambio di ramo che sovrascriverebbe file, conflitti, autenticazione, host non raggiungibile, push rifiutato, index.lock…). Vale per ogni errore Git mostrato.
+
+### 9.23 Punto 12 del Prompt Master: scheda Utili e strumenti
+
+`ui/js_p12.js`, tutto lato pagina, senza rete:
+- `calcEval` è un parser a discesa ricorsiva, **senza eval**: precedenza, `^`/`**` associativi a destra, `!`, funzioni e costanti in elenco chiuso, numeri 0x/0b/0o, errori con la posizione.
+- `unitConvert` (tabelle per categoria e temperatura con la sua formula) e `jsonParse` (errore con riga e colonna).
+- `csvParse` (RFC 4180, separatore «,» o «;» riconosciuto) e `jsonToCsv`/`csvToJson`.
+- `xmlFormat` usa `DOMParser` in modalità XML, che non esegue script e segnala `parsererror`.
+- `sqlTokens`/`sqlFormat`/`sqlMinify` lasciano intatti stringhe e commenti.
+- Base64 UTF-8, URL, HTML, `crypto.subtle` per gli hash, UUID v4 crittografico, `genClass` (nomi e tipi controllati).
+- `QUICKREF` contiene i riferimenti rapidi.
+
+Test: `tests_js/strumenti.test.js` (eseguito con Node.js dal test Rust `developer_tools_functions_pass_their_js_tests`, se Node.js c'è) + prova sull'interfaccia vera (XML formattato e rimesso nell'editor, SHA-256 di «abc», calcolatrice).
 

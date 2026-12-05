@@ -12,6 +12,7 @@ pub mod logo;
 pub mod lsp;
 pub mod package;
 pub mod pe;
+pub mod preview;
 pub mod procs;
 pub mod runner;
 pub mod server;

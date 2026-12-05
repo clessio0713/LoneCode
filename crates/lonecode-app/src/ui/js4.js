@@ -335,16 +335,59 @@ function hintUpdate() {
   if (i < lo || v[i] !== "(") { h.hidden = true; return; }
   const m = /([A-Za-z_]\w*)\s*$/.exec(v.slice(Math.max(0, i - 80), i)); if (!m || NOT_SYM.test(m[1])) { h.hidden = true; return; }
   let sym = null; for (const x of [t].concat(tabs.filter((y) => y !== t))) { sym = symbolsOf(x).find((q) => q.name === m[1] && q.params != null); if (sym) break; }
-  if (!sym) { h.hidden = true; return; }
+  if (!sym) { const lib = (STD_SIGS[t.ext] || STD_SIGS[FN_ALIAS[t.ext]] || {})[m[1]]; if (lib) sym = {name: m[1], params: lib[0], doc: lib[1] || "", path: "", line: 0, lib: true}; }
+  if (!sym) { h.hidden = true; sigLsp(t, s, idx); return; }
+  SIGQ.seq++;
   const ps = splitParams(sym.params).filter((p) => !/^(self|cls)\b/.test(p.trim()));
   h.textContent = "";
   h.appendChild(document.createTextNode(sym.name + "("));
   ps.forEach((p, k) => { h.appendChild(k === idx ? el("b", {textContent: p.trim()}) : document.createTextNode(p.trim())); if (k < ps.length - 1) h.appendChild(document.createTextNode(", ")); });
-  h.appendChild(document.createTextNode(")" + (sym.doc ? "\n" + sym.doc : "") + "\n" + baseName(sym.path) + ":" + sym.line));
+  h.appendChild(document.createTextNode(")" + (sym.doc ? "\n" + sym.doc : "") + "\n" + (sym.lib ? "libreria standard" : sym.src ? sym.src : baseName(sym.path) + ":" + sym.line)));
+  sigPlace(h, a, v, s);
+}
+function sigPlace(h, a, v, s) {
   h.hidden = false;
   const ln = lineOf(v, s), gw = $("gut").hidden ? 0 : $("gut").offsetWidth;
   h.style.left = Math.max(gw + 8, gw + E.padL + (s - (v.lastIndexOf("\n", s - 1) + 1)) * E.cw - a.scrollLeft - 40) + "px";
   h.style.top = Math.max(2, E.padT + (ln - 1) * E.lh - a.scrollTop - h.offsetHeight - 2) + "px";
+}
+/* firme della libreria standard (le funzioni più usate): nome → [parametri, descrizione breve] */
+const STD_SIGS = {
+  py: {print: ["*valori, sep=' ', end='\\n', file=None, flush=False", "Scrive i valori sullo schermo"], input: ["prompt=''", "Legge una riga scritta dall'utente (testo)"], len: ["obj", "Numero di elementi"], range: ["start, stop, step=1", "Sequenza di numeri da start a stop escluso"], open: ["file, mode='r', encoding=None", "Apre un file ('r' leggi, 'w' scrivi, 'a' aggiungi)"],
+    int: ["x, base=10", "Converte in numero intero"], float: ["x", "Converte in numero decimale"], str: ["obj", "Converte in testo"], list: ["iterable", "Crea una lista"], dict: ["**chiavi", "Crea un dizionario"], set: ["iterable", "Crea un insieme"], tuple: ["iterable", "Crea una tupla"],
+    enumerate: ["iterable, start=0", "Coppie (indice, elemento)"], zip: ["*iterabili", "Unisce più sequenze elemento per elemento"], sorted: ["iterable, key=None, reverse=False", "Nuova lista ordinata"], reversed: ["seq", "Scorre al contrario"], max: ["iterable, key=None, default", "Il più grande"], min: ["iterable, key=None, default", "Il più piccolo"], sum: ["iterable, start=0", "Somma"],
+    round: ["numero, ndigits=None", "Arrotonda"], abs: ["x", "Valore assoluto"], isinstance: ["obj, classinfo", "Vero se obj è di quel tipo"], map: ["funzione, iterable", "Applica la funzione a ogni elemento"], filter: ["funzione, iterable", "Tiene gli elementi per cui la funzione è vera"], format: ["value, format_spec=''", "Formatta un valore"],
+    append: ["elemento", "Aggiunge in fondo alla lista"], split: ["sep=None, maxsplit=-1", "Divide il testo"], join: ["iterable", "Unisce i testi usando questo come separatore"], replace: ["vecchio, nuovo, count=-1", "Sostituisce nel testo"], get: ["chiave, default=None", "Valore della chiave (o default)"], randint: ["a, b", "Intero casuale tra a e b inclusi"], sleep: ["secondi", "Aspetta"]},
+  js: {log: ["...valori", "Scrive nella console"], parseInt: ["testo, base", "Converte in intero"], parseFloat: ["testo", "Converte in decimale"], setTimeout: ["funzione, millisecondi, ...argomenti", "Esegue la funzione dopo un po'"], setInterval: ["funzione, millisecondi, ...argomenti", "Esegue la funzione a intervalli"],
+    fetch: ["url, opzioni", "Richiesta di rete (Promise)"], stringify: ["valore, replacer, spazi", "JSON.stringify: oggetto → testo JSON"], parse: ["testo, reviver", "JSON.parse: testo JSON → oggetto"], max: ["...numeri", "Math.max"], min: ["...numeri", "Math.min"], round: ["x", "Math.round"], floor: ["x", "Math.floor"], random: ["", "Math.random: numero tra 0 e 1"],
+    map: ["callback(elemento, indice, array)", "Nuovo array trasformato"], filter: ["callback(elemento, indice, array)", "Nuovo array filtrato"], forEach: ["callback(elemento, indice, array)", "Per ogni elemento"], reduce: ["callback(acc, elemento), iniziale", "Riduce a un solo valore"], push: ["...elementi", "Aggiunge in fondo"], slice: ["inizio, fine", "Copia di una parte"], splice: ["inizio, quanti, ...nuovi", "Toglie/inserisce elementi"],
+    querySelector: ["selettore", "Primo elemento che corrisponde"], addEventListener: ["tipo, funzione, opzioni", "Ascolta un evento"], alert: ["messaggio", "Finestra di messaggio"]},
+  c: {printf: ["const char *formato, ...", "Scrive testo formattato (stdio.h)"], scanf: ["const char *formato, ...", "Legge valori dall'input (stdio.h)"], fprintf: ["FILE *f, const char *formato, ...", "Scrive su file (stdio.h)"], fopen: ["const char *nome, const char *modo", "Apre un file (stdio.h)"], fclose: ["FILE *f", "Chiude un file"], fgets: ["char *buf, int n, FILE *f", "Legge una riga"],
+    malloc: ["size_t dimensione", "Alloca memoria (stdlib.h)"], calloc: ["size_t n, size_t dimensione", "Alloca e azzera"], realloc: ["void *p, size_t dimensione", "Cambia la dimensione"], free: ["void *p", "Libera la memoria"], strlen: ["const char *s", "Lunghezza (string.h)"], strcpy: ["char *dest, const char *src", "Copia (attenzione alla dimensione)"], strncpy: ["char *dest, const char *src, size_t n", "Copia al massimo n caratteri"],
+    strcmp: ["const char *a, const char *b", "Confronta: 0 se uguali"], memcpy: ["void *dest, const void *src, size_t n", "Copia n byte"], memset: ["void *p, int valore, size_t n", "Riempie n byte"], atoi: ["const char *s", "Testo → intero"], rand: ["void", "Numero casuale (stdlib.h)"], srand: ["unsigned seme", "Imposta il seme casuale"], sqrt: ["double x", "Radice quadrata (math.h)"], pow: ["double base, double esponente", "Potenza (math.h)"]},
+  go: {Println: ["a ...any", "fmt.Println: scrive i valori e va a capo"], Printf: ["formato string, a ...any", "fmt.Printf: scrive testo formattato"], Sprintf: ["formato string, a ...any", "fmt.Sprintf: testo formattato"], Errorf: ["formato string, a ...any", "fmt.Errorf: crea un errore"], Atoi: ["s string", "strconv.Atoi: testo → int"], Itoa: ["i int", "strconv.Itoa: int → testo"],
+    append: ["slice []T, elementi ...T", "Aggiunge elementi alla slice"], make: ["tipo, lunghezza, capacità", "Crea slice, mappe e canali"], len: ["v", "Lunghezza"], Split: ["s, sep string", "strings.Split"], Contains: ["s, sub string", "strings.Contains"], ReadFile: ["nome string", "os.ReadFile"]},
+  rs: {new: ["…", "Crea un nuovo valore"], push: ["valore: T", "Vec::push: aggiunge in fondo"], insert: ["chiave/indice, valore", "Inserisce"], get: ["chiave/indice", "Riferimento all'elemento (Option)"], unwrap_or: ["default: T", "Il valore o il default"], map: ["|x| …", "Trasforma il contenuto"], parse: ["", "str::parse::<T>(): testo → numero (Result)"], read_line: ["buf: &mut String", "stdin().read_line: legge una riga"]}
+};
+STD_SIGS.java = Object.assign({println: ["x", "System.out.println: scrive e va a capo"], printf: ["String formato, Object... args", "Scrive testo formattato"], parseInt: ["String s", "Integer.parseInt: testo → int"], equals: ["Object o", "Confronta il contenuto"], add: ["E elemento", "Aggiunge alla lista"], put: ["K chiave, V valore", "Inserisce nella mappa"], substring: ["int inizio, int fine", "Parte del testo"], nextLine: ["", "Scanner: legge una riga"], nextInt: ["", "Scanner: legge un intero"]}, {});
+STD_SIGS.cs = {WriteLine: ["string formato, params object[] args", "Console.WriteLine: scrive e va a capo"], ReadLine: ["", "Console.ReadLine: legge una riga"], Parse: ["string s", "int.Parse: testo → numero"], Add: ["T elemento", "Aggiunge alla lista"]};
+/* suggerimento dal server dei linguaggi (solo se è già acceso: non lo avvia da solo) */
+const SIGQ = {seq: 0, timer: 0};
+function sigLsp(t, pos, idx) {
+  if (typeof lspInfo !== "function") return;
+  clearTimeout(SIGQ.timer); const seq = ++SIGQ.seq;
+  SIGQ.timer = setTimeout(async () => {
+    const i = await lspInfo(t); if (!i || !i.installed || !(i.running || LSP.ok[i.name]) || seq !== SIGQ.seq) return;
+    const a = t.ta; if (curTab() !== t || a.selectionStart !== pos) return;
+    let r; try { const p = lspPos(a); r = await callJ("lsp_query", {path: t.path, text: a.value, root: cwd || "", kind: "signature", line: p.line, col: p.col, confirm: "1"}); } catch (e) { return; }
+    if (seq !== SIGQ.seq || a.selectionStart !== pos || !r || !r.label) return;
+    const h = $("hint"); h.textContent = "";
+    const k = r.params.length ? (r.active < r.params.length ? r.active : idx) : -1;
+    if (r.params.length && k >= 0 && r.label.includes(r.params[k])) { const at = r.label.indexOf(r.params[k]); h.appendChild(document.createTextNode(r.label.slice(0, at))); h.appendChild(el("b", {textContent: r.params[k]})); h.appendChild(document.createTextNode(r.label.slice(at + r.params[k].length))); }
+    else h.appendChild(document.createTextNode(r.label));
+    h.appendChild(document.createTextNode((r.doc ? "\n" + r.doc.split("\n").slice(0, 4).join("\n") : "") + "\n" + i.name));
+    sigPlace(h, a, a.value, pos);
+  }, 350);
 }
 function splitParams(p) { const out = []; let d = 0, cur = ""; for (const c of p) { if ("([{<".includes(c)) d++; else if (")]}>".includes(c)) d--; if (c === "," && d === 0) { out.push(cur); cur = ""; } else cur += c; } if (cur.trim() || out.length) out.push(cur); return out; }
 

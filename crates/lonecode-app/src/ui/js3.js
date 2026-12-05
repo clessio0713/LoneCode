@@ -1,14 +1,15 @@
 
 /* ===================== LoneCode: pannello laterale destro, comandi, impostazioni, avvio ===================== */
-const RT = [["func", "Funzioni"], ["hist", "Cronologia"], ["prob", "Problemi"], ["test", "Test"], ["task", "Attività"], ["dbg", "Debug"], ["ext", "Estensioni"]];
+const RT = [["func", "Funzioni"], ["hist", "Cronologia"], ["prob", "Problemi"], ["test", "Test"], ["task", "Attività"], ["dbg", "Debug"], ["prev", "Anteprima"], ["ext", "Estensioni"]];
 let rtab = "func", rtimer = 0;
 function showRight(on, tab) { if (tab) rtab = tab; $("rside").hidden = !on; if (on) renderRight(); }
 function renderRight() {
   if ($("rside").hidden) return;
+  $("rside").classList.toggle("wide", rtab === "prev");
   const bar = $("rtabs"); bar.textContent = "";
   RT.forEach(([id, l]) => bar.appendChild(el("div", {className: "rt" + (id === rtab ? " on" : ""), textContent: l, onclick: () => { rtab = id; renderRight(); }})));
   const b = $("rbody"); b.textContent = "";
-  ({func: rFunc, hist: rHist, task: rTask, dbg: rDbg2, ext: rExt, prob: rProb, test: rTest}[rtab])(b);
+  ({func: rFunc, hist: rHist, task: rTask, dbg: rDbg2, ext: rExt, prob: rProb, test: rTest, prev: rPrev}[rtab])(b);
 }
 /* Elenco funzioni/struttura del file (analisi a espressioni regolari: è un'approssimazione, non un vero parser) */
 const FN_RE = {
@@ -121,6 +122,7 @@ async function rExt(b) {
 }
 function onTabShown() { renderRight(); clearTimeout(rtimer); }
 function onEdited(t) {
+  previewEdited(t);
   clearTimeout(rtimer); if (!$("rside").hidden && rtab === "func") rtimer = setTimeout(renderRight, 700);
   clearTimeout(t.dTimer); t.dTimer = setTimeout(() => { if (isDirty(t)) api("draft_save", {path: t.path, content: t.text}).catch(() => {}); }, 2500);
 }
@@ -168,7 +170,9 @@ const CMDS = [
   ["side", "Vista: pannello laterale", "Ctrl+B", () => showRight($("rside").hidden)], ["fn", "Vista: elenco funzioni", "", () => showRight(true, "func")], ["hist", "Vista: cronologia del file", "", () => showRight(true, "hist")], ["tasks", "Vista: attività", "", () => showRight(true, "task")], ["ext", "Vista: estensioni", "", () => showRight(true, "ext")],
   ["t_scan", "Strumenti: Sicurezza", "", () => openTool("scan")], ["t_search", "Strumenti: Cerca nei file", "Ctrl+Shift+F", () => openTool("search")], ["t_diff", "Strumenti: Confronta", "", () => openTool("diff")],
   ["t_git", "Strumenti: Utili (Git e repository)", "", () => openTool("git")], ["t_snap", "Strumenti: Snapshot", "", () => openTool("snap")], ["t_cat", "Strumenti: Catalogo linguaggi", "", () => openTool("cat")],
-  ["updates", "Aggiornamenti di LoneCode…", "", updateDialog], ["package", "Esegui: crea programma da distribuire (Release)…", "", packageDialog],
+  ["updates", "Aggiornamenti di LoneCode…", "", updateDialog], ["builddbg", "Esegui: compila (Debug) — C, C++, Rust, Go", "Ctrl+Shift+B", () => buildLocal(false)], ["buildrel", "Esegui: compila (Release) — C, C++, Rust, Go", "", () => buildLocal(true)],
+  ["preview", "Vista: anteprima HTML (si aggiorna mentre scrivi)", "", previewOpen], ["watch", "Debug: aggiungi espressione da osservare (Watch)…", "", async () => { const x = await askText("Espressione da osservare", "Variabile o espressione (es. totale, lista[0])", ""); if (x) { watchAdd(x); showRight(true, "dbg"); } }],
+  ["paramhint", "Modifica: suggerimento parametri (scrivi «(» dopo il nome di una funzione)", "", () => { hintUpdate(); }], ["package", "Esegui: crea programma da distribuire (Release)…", "", packageDialog],
   ["newproj", "Progetto: nuovo…", "", newProjectDialog],
   ["zoomin", "Vista: ingrandisci testo (Ctrl++ o Ctrl+rotellina)", "", () => zoomBy(1)], ["zoomout", "Vista: riduci testo (Ctrl+-)", "", () => zoomBy(-1)], ["zoom0", "Vista: dimensione testo predefinita (Ctrl+0)", "", zoomReset],
   ["showws", "Vista: mostra/nascondi spazi, tabulazioni e a capo", "", toggleWs], ["format", "Modifica: formatta documento", "Alt+Shift+F", formatDoc],

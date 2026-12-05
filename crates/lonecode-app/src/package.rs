@@ -1950,6 +1950,153 @@ pub fn build(file: &Path, opt: &Options, log: &dyn Fn(&str)) -> Result<Done, Str
     })
 }
 
+// ------------------------------------------------------------------ Compila (Debug / Release)
+
+/// Risultato di «Compila»: programma prodotto e messaggi del compilatore.
+#[derive(Debug, Clone)]
+pub struct Built {
+    pub exe: PathBuf,
+    pub log: String,
+}
+
+/// Compila `file` (C, C++, Rust, Go) in versione Debug (con le informazioni per
+/// il debugger, senza ottimizzazioni) o Release (ottimizzata) dentro
+/// `<cartella del file>/build/debug|release/`. Con un progetto Cargo usa
+/// `cargo build`, che scrive in `target/debug|release`. Non avvia il programma.
+pub fn build_local(file: &Path, release: bool) -> Result<Built, String> {
+    if !file.is_file() {
+        return Err(format!(
+            "{}: file non trovato (salvalo prima)",
+            file.display()
+        ));
+    }
+    let lang = lang_for(file).filter(|l| matches!(l, Lang::C | Lang::Cpp | Lang::Rust | Lang::Go)).ok_or(
+        "«Compila (Debug/Release)» funziona con C, C++, Rust e Go. Per gli altri linguaggi usa Esegui o «Crea programma».",
+    )?;
+    let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+    if crate::guard::classify(&dir) == crate::guard::Risk::System {
+        return Err(crate::guard::system_refusal(&dir, "la compilazione"));
+    }
+    let mode = if release { "release" } else { "debug" };
+    let stem = file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("programma")
+        .to_string();
+    let out_dir = dir.join("build").join(mode);
+    let exe = out_dir.join(exe_name(&stem));
+    let log = std::cell::RefCell::new(String::new());
+    let logf = |l: &str| {
+        let mut g = log.borrow_mut();
+        g.push_str(l);
+        g.push('\n');
+    };
+    let src = s(file);
+    let result: Result<PathBuf, String> = (|| match lang {
+        Lang::C | Lang::Cpp => {
+            let names: &[&str] = if lang == Lang::C {
+                &["gcc", "clang"]
+            } else {
+                &["g++", "clang++"]
+            };
+            let cc = first(names).ok_or_else(|| {
+                format!(
+                    "manca il compilatore ({}): {HINT_INSTALL}",
+                    names.join(" o ")
+                )
+            })?;
+            fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+            let mut a: Vec<String> = vec![src.clone()];
+            if release {
+                a.extend(["-O2".into(), "-DNDEBUG".into()]);
+                let gnu = cc
+                    .file_stem()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("gcc") || n.starts_with("g++"));
+                if cfg!(windows) && gnu {
+                    a.push("-static-libgcc".into());
+                    if lang == Lang::Cpp {
+                        a.push("-static-libstdc++".into());
+                    }
+                }
+            } else {
+                a.extend(["-g".into(), "-O0".into()]);
+            }
+            a.extend(["-Wall".into(), "-o".into(), s(&exe)]);
+            step(&logf, &cc, &a, &dir, &[])?;
+            Ok(exe.clone())
+        }
+        Lang::Rust => {
+            let cargo_toml = find_up(&dir, |d| {
+                let p = d.join("Cargo.toml");
+                fs::read_to_string(&p)
+                    .ok()
+                    .filter(|t| t.contains("[package]"))
+                    .map(|_| p)
+            });
+            if let Some(m) = cargo_toml {
+                let cargo =
+                    find_working("cargo").ok_or_else(|| format!("manca cargo: {HINT_INSTALL}"))?;
+                let root = m.parent().unwrap_or(&dir).to_path_buf();
+                let mut a: Vec<String> = vec!["build".into(), "--manifest-path".into(), s(&m)];
+                if release {
+                    a.push("--release".into());
+                }
+                step(&logf, &cargo, &a, &root, &[])?;
+                let bin = fs::read_to_string(&m)
+                    .ok()
+                    .as_deref()
+                    .and_then(cargo_bin_name)
+                    .unwrap_or_default();
+                Ok(root.join("target").join(mode).join(exe_name(&bin)))
+            } else {
+                let rustc =
+                    find_working("rustc").ok_or_else(|| format!("manca rustc: {HINT_INSTALL}"))?;
+                fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+                let mut a: Vec<String> = vec!["--edition".into(), "2021".into()];
+                if release {
+                    a.push("-O".into());
+                } else {
+                    a.extend(["-g".into(), "-C".into(), "opt-level=0".into()]);
+                }
+                a.extend([src.clone(), "-o".into(), s(&exe)]);
+                step(&logf, &rustc, &a, &out_dir, &[])?;
+                Ok(exe.clone())
+            }
+        }
+        _ => {
+            let go = find_working("go").ok_or_else(|| format!("manca Go: {HINT_INSTALL}"))?;
+            fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+            let mut a: Vec<String> = vec!["build".into()];
+            if release {
+                a.extend(["-trimpath".into(), "-ldflags".into(), "-s -w".into()]);
+            } else {
+                a.push("-gcflags=all=-N -l".into());
+            }
+            a.extend(["-o".into(), s(&exe)]);
+            let module = find_up(&dir, |d| Some(d.join("go.mod")).filter(|p| p.is_file()));
+            let cwd = if module.is_some() {
+                a.push(".".into());
+                dir.clone()
+            } else {
+                a.push(src.clone());
+                dir.clone()
+            };
+            step(&logf, &go, &a, &cwd, &[])?;
+            Ok(exe.clone())
+        }
+    })();
+    let log = log.into_inner();
+    match result {
+        Ok(exe) if exe.is_file() => Ok(Built { exe, log }),
+        Ok(exe) => Err(format!(
+            "{log}\nLa compilazione è finita ma non trovo {}",
+            exe.display()
+        )),
+        Err(e) => Err(format!("{log}\n{e}")),
+    }
+}
+
 // ------------------------------------------------------------------ lavoro in sottofondo
 
 #[derive(Default)]
@@ -2048,6 +2195,20 @@ pub fn api(name: &str, p: &Params) -> Option<Result<String, String>> {
             Ok(check_json(&check_for(Path::new(arg("path")?), t)?))
         })(),
         "pkg_status" => Ok(status_json()),
+        "pkg_build" => (|| {
+            if p.get("confirm").map(String::as_str) != Some("1") {
+                return Err("serve la tua conferma per compilare".into());
+            }
+            let release = p.get("mode").map(String::as_str) == Some("release");
+            match build_local(Path::new(arg("path")?), release) {
+                Ok(b) => Ok(format!(
+                    r#"{{"ok":true,"exe":{},"log":{}}}"#,
+                    json_str(&s(&b.exe)),
+                    json_str(&b.log)
+                )),
+                Err(e) => Ok(format!(r#"{{"ok":false,"exe":"","log":{}}}"#, json_str(&e))),
+            }
+        })(),
         "pkg_start" => (|| {
             if p.get("confirm").map(String::as_str) != Some("1") {
                 return Err("serve la tua conferma per compilare e creare il programma".into());
@@ -2481,6 +2642,41 @@ mod tests {
             assert!(r.out.join("app/x.php").is_file());
             #[cfg(unix)]
             assert_eq!(runs(&r.out.join("P.sh")), "php ok");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn compile_debug_and_release_into_the_build_folder() {
+        let d = tmp("buildlocal");
+        fs::write(d.join("x.txt"), "no").unwrap();
+        assert!(build_local(&d.join("x.txt"), false)
+            .unwrap_err()
+            .contains("C, C++"));
+        if first(&["gcc", "clang"]).is_some() {
+            fs::write(
+                d.join("p.c"),
+                "#include <stdio.h>\nint main(void){puts(\"ok\");return 0;}\n",
+            )
+            .unwrap();
+            let dbg = build_local(&d.join("p.c"), false).unwrap();
+            assert!(dbg.exe.starts_with(d.join("build/debug")) && dbg.exe.is_file());
+            assert!(dbg.log.contains("-g") && dbg.log.contains("-O0"));
+            let rel = build_local(&d.join("p.c"), true).unwrap();
+            assert!(rel.exe.starts_with(d.join("build/release")) && rel.log.contains("-O2"));
+            let o = std::process::Command::new(&rel.exe).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "ok");
+            // un errore di compilazione torna con il messaggio del compilatore (file e riga)
+            fs::write(d.join("e.c"), "int main(void){ return x; }\n").unwrap();
+            let e = build_local(&d.join("e.c"), false).unwrap_err();
+            assert!(e.contains("e.c:1"), "{e}");
+        }
+        if find_working("go").is_some() {
+            fs::write(d.join("g.go"), "package main\nfunc main(){}\n").unwrap();
+            assert!(build_local(&d.join("g.go"), false)
+                .unwrap()
+                .log
+                .contains("-N -l"));
         }
         let _ = fs::remove_dir_all(&d);
     }

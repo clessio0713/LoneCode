@@ -261,8 +261,22 @@ async function testDetails(i) {
 }
 
 /* ---------- debugger esteso: coda comandi pdb, variabili, call stack, console ---------- */
-const DQ = {q: [], buf: "", vars: "", stack: "", log: []};
-function dbgReset() { DQ.q = [{cb: null}]; DQ.buf = ""; DQ.vars = ""; DQ.stack = ""; DQ.log = []; }
+const DQ = {q: [], buf: "", vars: "", stack: "", log: [], watch: [], wv: {}};
+try { const w = JSON.parse(localStorage.getItem("lc.watch") || "[]"); if (Array.isArray(w)) DQ.watch = w.filter((x) => typeof x === "string").slice(0, 30); } catch (e) { /* nessuna memoria del browser: si riparte da zero */ }
+function watchSave() { try { localStorage.setItem("lc.watch", JSON.stringify(DQ.watch)); } catch (e) { /* facoltativo */ } }
+/* espressioni osservate: ricalcolate a ogni fermata del debugger */
+function watchEval() {
+  DQ.watch.forEach((x) => {
+    dbgSend(dbgGdb() ? "print " + x : "p " + x, (seg) => {
+      let v = seg.trim().replace(/^\$\d+ = /, "");
+      if (/^\*\*\* |No symbol|not defined|Error|Traceback/.test(v)) v = "⚠ " + v.split("\n").pop();
+      DQ.wv[x] = v || "(vuoto)"; renderRight();
+    });
+  });
+}
+function watchAdd(x) { x = x.trim(); if (!x || DQ.watch.includes(x)) return; DQ.watch.push(x); watchSave(); if (DBG.id && DBG.line) watchEval(); else renderRight(); }
+function watchDel(x) { DQ.watch = DQ.watch.filter((y) => y !== x); delete DQ.wv[x]; watchSave(); renderRight(); }
+function dbgReset() { DQ.q = [{cb: null}]; DQ.buf = ""; DQ.vars = ""; DQ.stack = ""; DQ.log = []; DQ.wv = {}; }
 const dbgGdb = () => DBG.kind === "gdb";
 const dbgPrompt = () => (dbgGdb() ? "(gdb) " : "(Pdb) ");
 function dbgFeed(text) {
@@ -291,13 +305,13 @@ function dbgStopped(seg) {
     dbgSend("frame", (f) => { const m = /^#\d+\s.* at (.+):(\d+)\s*$/m.exec(f); if (m) dbgGoto(m[1], parseInt(m[2], 10)); });
     dbgSend("bt", (s2) => { DQ.stack = s2.trim(); renderRight(); });
     dbgSend("info args", (a) => { dbgSend("info locals", (l) => { DQ.vars = (a.trim() && !/No arguments/.test(a) ? a.trim() + "\n" : "") + (/No locals/.test(l) ? "" : l.trim()); if (!DQ.vars) DQ.vars = "(nessuna variabile locale)"; renderRight(); }); });
-    renderRight(); return;
+    watchEval(); renderRight(); return;
   }
   const m = /^> (.+?)\((\d+)\)[^\n]*$/m.exec(seg);
   if (m) dbgGoto(m[1], parseInt(m[2], 10));
   dbgSend("w", (s2) => { DQ.stack = s2.trim(); renderRight(); });
   dbgSend("pp {k: v for k, v in locals().items() if not k.startswith('__')}", (s2) => { DQ.vars = s2.trim(); renderRight(); });
-  renderRight();
+  watchEval(); renderRight();
 }
 /* comando del pulsante → comando del debugger in uso */
 const DBG_CMDS = {pdb: {c: "c", s: "s", n: "n", r: "r"}, gdb: {c: "continue", s: "step", n: "next", r: "finish"}};
@@ -328,7 +342,13 @@ function rDbg2(b) {
   b.appendChild(el("div", {className: "grp", textContent: "Call stack", style: "color:var(--silver);font-weight:600"}));
   const st = el("div", {}); b.appendChild(st);
   if (!on || !DQ.stack) st.appendChild(el("div", {className: "note", textContent: on ? "(si aggiorna a ogni fermata)" : "(il debug non è attivo)"}));
+  else if (dbgGdb()) DQ.stack.split("\n").forEach((l) => { const m = /^#\d+\s+(?:0x[0-9a-f]+ in )?(\S+?)\s*\(.*\)\s+at\s+(.+):(\d+)\s*$/.exec(l.trim()); if (m) st.appendChild(el("div", {className: "item", title: l, onclick: () => openFile(m[2], +m[3])}, [el("span", {textContent: m[1]}), el("small", {textContent: baseName(m[2]) + ":" + m[3]})])); });
   else DQ.stack.split("\n").filter((l) => /\(\d+\)/.test(l)).forEach((l) => { const m = /^[> ]\s*(.+?)\((\d+)\)(\S*)/.exec(l); if (m) st.appendChild(el("div", {className: "item", title: l, onclick: () => openFile(m[1], +m[2])}, [el("span", {textContent: m[3] || "(?)"}), el("small", {textContent: baseName(m[1]) + ":" + m[2]})])); });
+  b.appendChild(el("div", {className: "grp", textContent: "Espressioni osservate (Watch)", style: "color:var(--silver);font-weight:600;margin-top:6px"}));
+  if (!DQ.watch.length) b.appendChild(el("div", {className: "note", textContent: "Aggiungi una variabile o un'espressione (es. totale, lista[0], x*2): il valore si aggiorna a ogni fermata."}));
+  DQ.watch.forEach((x) => b.appendChild(el("div", {className: "item", title: x}, [el("span", {className: "mono", style: "white-space:pre-wrap;word-break:break-all", textContent: x + " = " + (on ? (DQ.wv[x] != null ? DQ.wv[x] : "…") : "(debug non attivo)")}), el("button", {className: "btn sm", textContent: "×", title: "Togli", onclick: (e) => { e.stopPropagation(); watchDel(x); }})])));
+  const wx = txt("Aggiungi espressione da osservare e premi Invio"); b.appendChild(wx);
+  wx.onkeydown = (e) => { if (e.key === "Enter" && wx.value.trim()) { watchAdd(wx.value); wx.value = ""; } };
   b.appendChild(el("div", {className: "grp", textContent: "Debug Console", style: "color:var(--silver);font-weight:600;margin-top:6px"}));
   const con = el("pre", {textContent: DQ.log.slice(-40).join("\n"), style: "white-space:pre-wrap;font-size:12px;margin:2px 0;max-height:140px;overflow:auto"}); b.appendChild(con);
   const ex = txt("Espressione o comando del debugger (es. x, y*2, bt)"); ex.disabled = !on; b.appendChild(ex);

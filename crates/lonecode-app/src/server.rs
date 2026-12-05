@@ -29,6 +29,7 @@ const PAGE: &str = concat!(
     include_str!("ui/js_git.js"),
     include_str!("ui/js_update.js"),
     include_str!("ui/js_pkg.js"),
+    include_str!("ui/js_p4.js"),
     include_str!("ui/js_sec.js"),
     include_str!("ui/js_edit.js"),
     include_str!("ui/js_lsp.js"),
@@ -71,7 +72,7 @@ pub fn new_token() -> String {
 }
 
 /// Token casuale di 256 bit. `RandomState` è inizializzato dal sistema operativo.
-fn random_token() -> String {
+pub(crate) fn random_token() -> String {
     let mut s = String::new();
     for i in 0..4u64 {
         let mut h = RandomState::new().build_hasher();
@@ -137,13 +138,19 @@ struct Resp {
     status: u16,
     ctype: &'static str,
     body: Vec<u8>,
+    csp: &'static str,
 }
+
+/// Regole di sicurezza della pagina di LoneCode: tutto incorporato, nessuna
+/// risorsa esterna; i riquadri solo dall'anteprima locale (`/preview/`).
+const MAIN_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'";
 
 fn text_resp(status: u16, msg: &str) -> Resp {
     Resp {
         status,
         ctype: "text/plain; charset=utf-8",
         body: msg.as_bytes().to_vec(),
+        csp: MAIN_CSP,
     }
 }
 
@@ -161,12 +168,13 @@ fn write_resp(s: &mut TcpStream, r: &Resp) {
     let head = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\
-         Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'\r\n\
+         Content-Security-Policy: {}\r\n\
          Connection: close\r\n\r\n",
         r.status,
         status_text(r.status),
         r.ctype,
-        r.body.len()
+        r.body.len(),
+        r.csp
     );
     let _ = s.write_all(head.as_bytes());
     let _ = s.write_all(&r.body);
@@ -309,6 +317,7 @@ fn eq_const_time(a: &str, b: &str) -> bool {
 
 fn json_resp(body: String) -> Resp {
     Resp {
+        csp: MAIN_CSP,
         status: 200,
         ctype: "application/json; charset=utf-8",
         body: body.into_bytes(),
@@ -332,21 +341,33 @@ fn route(r: &Req, app: &App) -> Resp {
                 return text_resp(403, "token mancante o errato: apri LoneCode dal programma");
             }
             Resp {
+                csp: MAIN_CSP,
                 status: 200,
                 ctype: "text/html; charset=utf-8",
                 body: PAGE.replace("{{VERSION}}", crate::VERSION).into_bytes(),
             }
         }
         ("GET", "/logo.png") => Resp {
+            csp: MAIN_CSP,
             status: 200,
             ctype: "image/png",
             body: LOGO.to_vec(),
         },
         ("GET", "/logo-mask.png") => Resp {
+            csp: MAIN_CSP,
             status: 200,
             ctype: "image/png",
             body: LOGO_MASK.to_vec(),
         },
+        ("GET", p) if p.starts_with("/preview/") => {
+            let (status, ctype, body) = crate::preview::get(&p[9..]);
+            Resp {
+                status,
+                ctype,
+                body,
+                csp: crate::preview::CSP,
+            }
+        }
         ("POST", p) if p.starts_with("/api/") => api(&p[5..], r, app, &own),
         ("POST", "/ipc/open") => ipc_open(r),
         _ => text_resp(404, "non trovato"),
@@ -474,6 +495,43 @@ mod tests {
     fn stop(app: &App, h: thread::JoinHandle<()>) {
         app.request_quit();
         h.join().unwrap();
+    }
+
+    #[test]
+    fn html_preview_is_served_sandboxed_and_the_main_page_allows_only_local_frames() {
+        let (app, _h) = start();
+        let host = format!("127.0.0.1:{}", app.port);
+        let d = std::env::temp_dir().join(format!("lc_srv_prev_{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("p.html"), "<p>ciao</p>").unwrap();
+        let params: crate::actions::Params = [(
+            "path".to_string(),
+            d.join("p.html").to_string_lossy().into_owned(),
+        )]
+        .into_iter()
+        .collect();
+        let j = crate::json::parse(
+            &crate::preview::api("preview_open", &params)
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        let url = j.get("url").unwrap().as_str().unwrap().to_string();
+        let r = get(&app, &url, &host);
+        assert!(r.starts_with("HTTP/1.1 200"), "{r}");
+        assert!(
+            r.contains("Content-Security-Policy: sandbox allow-scripts")
+                && r.contains("<p>ciao</p>")
+        );
+        let main = get(&app, &format!("/?t={}", app.token), &host);
+        assert!(main.contains("frame-src 'self'") && main.contains("default-src 'none'"));
+        // da un altro «host» (DNS rebinding) no
+        assert!(get(&app, &url, "evil.example").starts_with("HTTP/1.1 403"));
+        crate::preview::api("preview_close", &params)
+            .unwrap()
+            .unwrap();
+        app.request_quit();
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -641,7 +699,7 @@ mod page_tests {
     /// Ogni `$("id")` usato dal JavaScript deve esistere nell'HTML (o essere creato dal codice).
     #[test]
     fn every_dom_id_used_by_js_exists() {
-        let created = ["dyn"];
+        let created = ["dyn", "pvframe"];
         let mut missing = Vec::new();
         for part in PAGE.split("$(\"").skip(1) {
             let id = part.split('"').next().unwrap_or("");

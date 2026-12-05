@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.17
+# LoneCode v.0.1.18
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.17» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.18» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -38,6 +38,13 @@ Identità visiva: nuovo logo poligonale (verde, ciano, viola su nero). File: `as
 Altro: ripiegamento codice, vista divisa, macro, modifica a colonna, vai alla definizione/riferimenti/rinomina, correzioni rapide (Ctrl+.), Problemi, Test Explorer, debug con variabili e call stack, workspace multi-cartella, profili con modelli, temi scuri.
 
 Rete spenta di default, nessuna telemetria. Limiti noti e parti incomplete: vedi ARCHITETTURA.md §9.
+
+## Fase 4: compilazione, debug e anteprima
+
+- **Compila (Debug / Release)** per C, C++, Rust e Go (palette dei comandi; Debug anche con Ctrl+Shift+B). Il programma viene scritto in `build\debug` o `build\release`, accanto al file. Con un progetto Cargo si usa `cargo build`, che scrive in `target\`. Gli errori del compilatore finiscono nel pannello Problemi, con file e riga. Il programma non viene avviato.
+- **Espressioni osservate (Watch)** nel pannello Debug, per Python (pdb) e C/C++/Rust (gdb). Scrivi una variabile o un'espressione e il valore si aggiorna a ogni fermata. L'elenco viene ricordato. Ora anche lo stack delle chiamate di gdb si vede ed è cliccabile.
+- **Suggerimento dei parametri**: quando scrivi `(` dopo il nome di una funzione compare l'elenco dei parametri, con quello corrente in grassetto. Il suggerimento arriva dalle funzioni dei file aperti, da una tabella delle funzioni più usate (Python, JavaScript, C/C++, Go, Rust, Java, C#) e, se è già acceso, dal server dei linguaggi.
+- **Anteprima HTML** nel pannello a destra (scheda «Anteprima»). Si aggiorna mentre scrivi, anche senza salvare, e mostra la pagina con i CSS, le immagini e gli script della sua cartella. La pagina gira isolata e non può leggere LoneCode né i tuoi file. Le risorse da internet sono bloccate.
 
 ## Crea programma (da distribuire)
 

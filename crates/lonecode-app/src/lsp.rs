@@ -357,7 +357,7 @@ fn get_server(spec: &'static Spec, root: &str, confirm: bool) -> Result<Arc<Serv
             let _ = s.send(&body);
         }
     });
-    let caps = r#"{"textDocument":{"synchronization":{"didSave":false},"hover":{"contentFormat":["plaintext","markdown"]},"definition":{"linkSupport":false},"references":{},"completion":{"completionItem":{"snippetSupport":false}},"rename":{"prepareSupport":false},"publishDiagnostics":{}},"workspace":{"configuration":true}}"#;
+    let caps = r#"{"textDocument":{"synchronization":{"didSave":false},"hover":{"contentFormat":["plaintext","markdown"]},"definition":{"linkSupport":false},"references":{},"completion":{"completionItem":{"snippetSupport":false}},"signatureHelp":{"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true}}},"rename":{"prepareSupport":false},"publishDiagnostics":{}},"workspace":{"configuration":true}}"#;
     let init = format!(
         r#"{{"processId":{},"rootUri":{},"capabilities":{caps},"workspaceFolders":[{{"uri":{},"name":"progetto"}}],"clientInfo":{{"name":"LoneCode"}}}}"#,
         std::process::id(),
@@ -504,7 +504,45 @@ fn hover_text(c: &Json) -> String {
     }
 }
 
-/// `lsp_query`: kind = definition | references | hover | completion | rename | diagnostics.
+/// SignatureHelp → {"label","params":[..],"active","doc"} (vuoto se il server non sa nulla).
+pub fn signature_json(r: &Json) -> String {
+    let sigs = r.get("signatures").and_then(Json::as_array).unwrap_or(&[]);
+    let i = num(r.get("activeSignature")) as usize;
+    let Some(sig) = sigs.get(i).or_else(|| sigs.first()) else {
+        return r#"{"label":"","params":[],"active":0,"doc":""}"#.into();
+    };
+    let label = sig.get("label").and_then(Json::as_str).unwrap_or("");
+    let chars: Vec<u16> = label.encode_utf16().collect();
+    let params: Vec<String> = sig
+        .get("parameters")
+        .and_then(Json::as_array)
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|p| match p.get("label")? {
+            Json::Str(s) => Some(s.clone()),
+            Json::Arr(a) if a.len() == 2 => {
+                let (s, e) = (a[0].as_f64()? as usize, a[1].as_f64()? as usize);
+                String::from_utf16(chars.get(s..e.min(chars.len()))?).ok()
+            }
+            _ => None,
+        })
+        .map(|p| json_str(&p))
+        .collect();
+    let active = sig
+        .get("activeParameter")
+        .or_else(|| r.get("activeParameter"))
+        .map(|v| num(Some(v)))
+        .unwrap_or(0);
+    let doc = sig.get("documentation").map(hover_text).unwrap_or_default();
+    format!(
+        r#"{{"label":{},"params":[{}],"active":{active},"doc":{}}}"#,
+        json_str(label),
+        params.join(","),
+        json_str(doc.trim())
+    )
+}
+
+/// `lsp_query`: kind = definition | references | hover | completion | signature | rename | diagnostics.
 /// `line` e `col` partono da 0 e contano come JavaScript (unità UTF-16), come vuole LSP.
 pub fn query(p: &Params) -> Res {
     let path = arg(p, "path")?;
@@ -556,6 +594,14 @@ pub fn query(p: &Params) -> Res {
             )?;
             let t = r.get("contents").map(hover_text).unwrap_or_default();
             format!(r#"{{"text":{}}}"#, json_str(t.trim()))
+        }
+        "signature" => {
+            let r = srv.request(
+                "textDocument/signatureHelp",
+                &format!("{{{td},\"position\":{at}}}"),
+                wait,
+            )?;
+            signature_json(&r)
         }
         "completion" => {
             let r = srv.request(
@@ -821,5 +867,27 @@ mod tests {
         assert_eq!(n, 3, "rinomina semantica: 3 occorrenze reali");
         stop_all();
         let _ = fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod signature_tests {
+    use super::*;
+
+    #[test]
+    fn signature_help_with_string_and_offset_labels() {
+        let r = json::parse(r#"{"signatures":[{"label":"saluta(nome: str, volte: int) -> str","parameters":[{"label":[7,16]},{"label":"volte: int"}],"documentation":{"kind":"plaintext","value":"Saluta qualcuno"}}],"activeSignature":0,"activeParameter":1}"#).unwrap();
+        let j = json::parse(&signature_json(&r)).unwrap();
+        assert_eq!(
+            j.get("label").unwrap().as_str(),
+            Some("saluta(nome: str, volte: int) -> str")
+        );
+        let ps = j.get("params").unwrap();
+        assert_eq!(ps.idx(0).unwrap().as_str(), Some("nome: str"));
+        assert_eq!(ps.idx(1).unwrap().as_str(), Some("volte: int"));
+        assert_eq!(j.get("active").unwrap().as_f64(), Some(1.0));
+        assert_eq!(j.get("doc").unwrap().as_str(), Some("Saluta qualcuno"));
+        let empty = json::parse(&signature_json(&json::parse("{}").unwrap())).unwrap();
+        assert_eq!(empty.get("label").unwrap().as_str(), Some(""));
     }
 }

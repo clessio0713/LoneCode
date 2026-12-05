@@ -197,44 +197,155 @@ const txt = (ph, v) => el("input", {type: "text", spellcheck: false, placeholder
 const fileDefault = () => (curTab() ? curTab().path : "");
 function needCwd() { if (!cwd) { showOut("Imposta prima una cartella di lavoro (campo in alto a sinistra, poi «Vai»).", true); return false; } return true; }
 
+const SRCH = {q: "", inc: "", exc: "", ci: false, ww: false, re: false, running: false, at: 0, dirty: false};
 function formSearch(f) {
-  const q = txt("Testo da cercare"), d = txt("(cartella aperta)", cwd);
-  const [ci, ciL] = chk("Ignora maiuscole"), [ww, wwL] = chk("Solo parola intera");
-  f.appendChild(labelOf("Cartella", d)); f.appendChild(labelOf("Testo da cercare", q)); f.appendChild(ciL); f.appendChild(wwL);
+  const q = txt("Testo da cercare", SRCH.q), d = txt("(cartella aperta)", cwd);
+  const inc = txt("es. *.py, src/", SRCH.inc), exc = txt("es. tests/, *.min.js", SRCH.exc);
+  const [ci, ciL] = chk("Ignora maiuscole"), [ww, wwL] = chk("Solo parola intera"), [re, reL] = chk("Espressione regolare");
+  ci.checked = SRCH.ci; ww.checked = SRCH.ww; re.checked = SRCH.re;
+  f.appendChild(labelOf("Cartella", d)); f.appendChild(labelOf("Testo da cercare", q));
+  f.appendChild(el("div", {className: "row"}, [ciL, wwL, reL]));
+  f.appendChild(el("details", {}, [el("summary", {textContent: "Filtri (file da includere/escludere)"}), labelOf("Includi solo", inc), labelOf("Escludi", exc),
+    el("div", {className: "note", textContent: "Schemi separati da virgola: *.py (per nome), src/ (cartella), src/**/*.rs (percorso). Cartelle generate (target, node_modules, .git, __pycache__, .venv) sono sempre escluse."})]));
+  const stop = el("button", {className: "btn", textContent: "Ferma", disabled: true, onclick: () => { call("search_cancel").catch(() => {}); }});
   const go = async () => {
-    if (!q.value) return; const dir = d.value.trim() || cwd; if (!dir) { showOut("Imposta una cartella.", true); return; }
-    showOut("Cerco…", false);
-    const dirs = dir === cwd && typeof WS !== "undefined" ? wsFolders() : [dir]; const j = {total: 0, files: 0, shown: 0, results: []};
-    for (const dd of dirs) {
-      const r = await api("search2", {dir: dd, q: q.value, ci: ci.checked ? "1" : "", ww: ww.checked ? "1" : ""}); doneMsg(r);
-      if (!r.ok) { showOut(r.error, true); return; }
-      const x = JSON.parse(r.text); j.total += x.total; j.files += x.files; j.shown += x.shown; j.results = j.results.concat(x.results);
-    }
-    const o = $("out"); o.textContent = "";
-    o.appendChild(el("div", {className: "grp", textContent: (j.total === 0 ? "Nessun risultato trovato." : j.total + " risultati in " + j.files + " file") + (j.shown < j.total ? " (mostro i primi " + j.shown + ")" : "")}));
-    let lastF = "";
-    j.results.forEach((h) => {
-      if (h.path !== lastF) { lastF = h.path; o.appendChild(el("div", {className: "grp", textContent: h.path.startsWith(dir) ? h.path.slice(dir.length).replace(/^[\\/]/, "") : h.path})); }
-      const row = el("div", {className: "row2"}, [el("span", {className: "pv", textContent: h.line + ":" + h.col}), el("span", {className: "path hit", textContent: h.preview.trim() || "(riga vuota)", onclick: () => openFile(h.path, h.line)})]);
-      o.appendChild(row);
-    });
+    if (!q.value || SRCH.running) return; const dir = d.value.trim() || cwd; if (!dir) { showOut("Imposta una cartella.", true); return; }
+    Object.assign(SRCH, {q: q.value, inc: inc.value, exc: exc.value, ci: ci.checked, ww: ww.checked, re: re.checked, running: true});
+    showOut("Cerco…", false); stop.disabled = false;
+    const dirs = dir === cwd && typeof WS !== "undefined" ? wsFolders() : [dir];
+    const j = {total: 0, files: 0, shown: 0, scanned: 0, big: 0, binary: 0, unreadable: 0, legacy: 0, cancelled: false, results: []};
+    try {
+      for (const dd of dirs) {
+        const r = await api("search2", {dir: dd, q: q.value, ci: ci.checked ? "1" : "", ww: ww.checked ? "1" : "", re: re.checked ? "1" : "", inc: inc.value, exc: exc.value});
+        if (!r.ok) { showOut(r.error, true); return; }
+        const x = JSON.parse(r.text);
+        ["total", "files", "shown", "scanned", "big", "binary", "unreadable", "legacy"].forEach((k) => { j[k] += x[k]; });
+        j.results = j.results.concat(x.results); if (x.cancelled) { j.cancelled = true; break; }
+      }
+    } finally { SRCH.running = false; stop.disabled = true; }
+    SRCH.at = Date.now(); SRCH.dirty = false; SRCH.last = {dir, j};
+    renderSearch();
+    setMsg(j.total + " risultati.");
   };
   q.onkeydown = (e) => { if (e.key === "Enter") go(); };
-  if (SEARCH_PRESET) { q.value = SEARCH_PRESET.q; ww.checked = !!SEARCH_PRESET.ww; ci.checked = false; SEARCH_PRESET = null; setTimeout(go, 0); }
-  f.appendChild(el("button", {className: "btn primary", textContent: "Cerca nei file", onclick: go}));
-  f.appendChild(el("div", {className: "note", textContent: "Clic su un risultato: apre il file a quella riga. Qui non si sostituisce niente: per sostituire usa Ctrl+H nel file aperto."}));
+  if (SEARCH_PRESET) { q.value = SEARCH_PRESET.q; ww.checked = !!SEARCH_PRESET.ww; ci.checked = false; re.checked = false; SEARCH_PRESET = null; setTimeout(go, 0); }
+  f.appendChild(el("div", {className: "row"}, [el("button", {className: "btn primary", textContent: "Cerca nei file", onclick: go}), stop]));
+  f.appendChild(el("div", {className: "note", textContent: "Clic su un risultato: apre il file a quella riga. Nel file aperto: Ctrl+F cerca, Ctrl+H sostituisce (annullabile con Ctrl+Z)."}));
+  if (SRCH.last) renderSearch();
   setTimeout(() => q.focus(), 0);
 }
-function formDiff(f) {
-  const a = txt("File vecchio (percorso)"), b = txt("File nuovo (percorso)", fileDefault());
-  f.appendChild(labelOf("File vecchio (percorso)", a)); f.appendChild(labelOf("File nuovo (percorso, vuoto = file aperto)", b));
-  f.appendChild(el("button", {className: "btn primary", textContent: "Confronta due file", onclick: async () => {
-    showOut("...", false); const r = await api("diff", {a: a.value.trim(), b: b.value.trim() || fileDefault()}); doneMsg(r);
-    if (!r.ok) { showOut(r.error, true); return; } $("out").textContent = ""; $("out").appendChild(diffNode(r.text));
-  }}));
-  f.appendChild(el("button", {className: "btn", textContent: "File aperto ↔ disco", onclick: () => { const t = curTab(); if (!t) { toast("Nessun file aperto."); return; } diffWithDisk(t); }}));
-  f.appendChild(el("div", {className: "note", textContent: "«−» righe del file vecchio, «+» righe del nuovo. Non modifica nessun file."}));
+function renderSearch() {
+  const {dir, j} = SRCH.last, o = $("out"); o.textContent = ""; o.classList.remove("secout");
+  const head = (j.total === 0 ? "Nessun risultato trovato." : j.total + " risultati in " + j.files + " file") + (j.shown < j.total ? " (mostro i primi " + j.shown + ")" : "") + (j.cancelled ? " — RICERCA FERMATA: risultati parziali" : "");
+  o.appendChild(el("div", {className: "grp", textContent: head}));
+  const skipped = [];
+  if (j.big) skipped.push(j.big + " troppo grandi (>4 MB)"); if (j.binary) skipped.push(j.binary + " binari"); if (j.unreadable) skipped.push(j.unreadable + " non leggibili");
+  o.appendChild(el("div", {className: "pv", textContent: j.scanned + " file letti" + (skipped.length ? "; saltati: " + skipped.join(", ") : "") + (j.legacy ? "; " + j.legacy + " non UTF-8 letti come Windows-1252" : "") + "."}));
+  if (SRCH.dirty) o.appendChild(el("div", {className: "err", textContent: "Hai salvato dei file dopo la ricerca: i risultati potrebbero non essere aggiornati. Premi «Cerca nei file» per aggiornarli."}));
+  let lastF = "";
+  j.results.forEach((h) => {
+    if (h.path !== lastF) { lastF = h.path; o.appendChild(el("div", {className: "grp", textContent: h.path.startsWith(dir) ? h.path.slice(dir.length).replace(/^[\\/]/, "") : h.path})); }
+    const chars = Array.from(h.preview), a = h.col - 1, b = a + (h.len || 0);
+    const pv = el("span", {className: "path hit", title: "Apri a riga " + h.line, onclick: () => openSearchHit(h)}, [
+      document.createTextNode(chars.slice(0, a).join("").trimStart()), el("mark", {textContent: chars.slice(a, b).join("")}), document.createTextNode(chars.slice(b).join(""))]);
+    o.appendChild(el("div", {className: "row2"}, [el("span", {className: "pv", textContent: h.line + ":" + h.col}), pv]));
+  });
 }
+async function openSearchHit(h) {
+  const t = await openFile(h.path, h.line);
+  if (!t || h.len == null) return;
+  const line = (t.text || "").split("\n")[h.line - 1] || "";
+  const want = Array.from(h.preview).slice(h.col - 1, h.col - 1 + h.len).join("");
+  if (want && !line.includes(want)) toast("Questo risultato non è più valido: il file è cambiato. Ripeti la ricerca.");
+}
+/* ---------- Confronta: affiancato, con statistiche e navigazione tra le differenze ---------- */
+const CMP = {mode: "files", view: "side"};
+function diffView(j, labels) {
+  const box = el("div", {className: "dview"});
+  const head = j.identical ? "Nessuna differenza: i contenuti sono uguali riga per riga." : "+" + j.added + " aggiunte · −" + j.deleted + " rimosse · ~" + j.changed + " modificate · " + j.equal + " uguali · " + j.hunks + " blocchi di differenze";
+  box.appendChild(el("div", {className: "grp", textContent: head}));
+  const notes = [];
+  if (j.eol[0] && j.eol[1] && j.eol[0] !== j.eol[1]) notes.push("Terminazioni di riga diverse (" + j.eol[0] + " / " + j.eol[1] + "): non contano come differenze.");
+  if (j.enc[0] !== j.enc[1] && j.enc[0] !== "testo" && j.enc[1] !== "testo") notes.push("Codifiche diverse (" + j.enc[0] + " / " + j.enc[1] + "): il testo è stato decodificato prima del confronto.");
+  if (j.cut) notes.push("File molto lunghi: mostrate le prime 20.000 righe.");
+  notes.forEach((n) => box.appendChild(el("div", {className: "pv", textContent: n})));
+  if (j.identical) return box;
+  const hunks = []; const tbl = el("div", {className: "dtbl" + (CMP.view === "side" ? " side" : " uni")});
+  let prevEq = true;
+  const cell = (c, cls) => el("div", {className: "dc " + cls}, [el("span", {className: "ln", textContent: c ? c[0] : ""}), el("span", {className: "tx", textContent: c ? c[1] : ""})]);
+  j.rows.forEach((r) => {
+    let rowEl;
+    if (CMP.view === "side") {
+      rowEl = el("div", {className: "dr k-" + r.k}, [cell(r.l, r.k === "insert" ? "empty" : "left"), cell(r.r, r.k === "delete" ? "empty" : "right")]);
+      tbl.appendChild(rowEl);
+    } else {
+      if (r.k === "equal") { rowEl = el("div", {className: "dr k-equal"}, [cell(r.l, "left")]); tbl.appendChild(rowEl); }
+      else {
+        rowEl = null;
+        if (r.l) { const x = el("div", {className: "dr k-delete"}, [cell(r.l, "left")]); tbl.appendChild(x); rowEl = rowEl || x; }
+        if (r.r) { const x = el("div", {className: "dr k-insert"}, [cell(r.r, "right")]); tbl.appendChild(x); rowEl = rowEl || x; }
+      }
+    }
+    if (r.k !== "equal" && prevEq) hunks.push(rowEl);
+    prevEq = r.k === "equal";
+  });
+  let cur = -1;
+  const pos = el("span", {className: "pv", textContent: ""});
+  const go = (d) => { if (!hunks.length) return; cur = (cur + d + hunks.length) % hunks.length; hunks.forEach((h) => h.classList.remove("cur")); hunks[cur].classList.add("cur"); hunks[cur].scrollIntoView({block: "center"}); pos.textContent = "Differenza " + (cur + 1) + " di " + hunks.length; };
+  const bar = el("div", {className: "row2"}, [
+    el("button", {className: "btn sm", textContent: "◀ Precedente", onclick: () => go(-1)}), el("button", {className: "btn sm", textContent: "Successiva ▶", onclick: () => go(1)}), pos,
+    el("button", {className: "btn sm", textContent: CMP.view === "side" ? "Vista unificata" : "Vista affiancata", onclick: () => { CMP.view = CMP.view === "side" ? "uni" : "side"; box.replaceWith(diffView(j, labels)); }})]);
+  box.appendChild(bar);
+  if (labels && CMP.view === "side") box.appendChild(el("div", {className: "dr hdr"}, [el("div", {className: "dc", textContent: labels[0]}), el("div", {className: "dc", textContent: labels[1]})]));
+  box.appendChild(tbl);
+  return box;
+}
+async function runDiff(params, labels) {
+  const o = $("out"); o.textContent = ""; o.classList.add("secout"); o.appendChild(el("div", {className: "pv", textContent: "Confronto…"}));
+  try { const j = await callJ("diff2", params); o.textContent = ""; o.appendChild(diffView(j, labels)); setMsg(j.identical ? "Nessuna differenza." : (j.added + j.deleted + j.changed) + " righe diverse."); }
+  catch (e) { showOut(e.message, true); }
+}
+function tabSelect(def) {
+  const s = el("select");
+  tabs.forEach((t, i) => s.appendChild(el("option", {value: String(i), textContent: baseName(t.path) + (isDirty(t) ? " ●" : ""), selected: t === def})));
+  return s;
+}
+async function formDiff(f) {
+  const modes = [["files", "Due file"], ["tabs", "Due schede aperte"], ["disk", "Scheda ↔ disco"], ["snap", "Snapshot ↔ file attuale"]];
+  const seg = el("div", {className: "seg"});
+  modes.forEach(([id, label]) => seg.appendChild(el("button", {className: "btn sm" + (CMP.mode === id ? " on" : ""), textContent: label, onclick: () => { CMP.mode = id; buildForm(); }})));
+  f.appendChild(seg);
+  if (CMP.mode === "files") {
+    const a = txt("File vecchio (percorso)"), b = txt("File nuovo (percorso)", fileDefault());
+    f.appendChild(labelOf("File vecchio (percorso)", a)); f.appendChild(labelOf("File nuovo (percorso, vuoto = file aperto)", b));
+    f.appendChild(el("button", {className: "btn primary", textContent: "Confronta", onclick: () => { const bb = b.value.trim() || fileDefault(); if (!a.value.trim() || !bb) { toast("Servono due percorsi."); return; } runDiff({a: a.value.trim(), b: bb}, [baseName(a.value.trim()), baseName(bb)]); }}));
+  } else if (CMP.mode === "tabs") {
+    if (tabs.length < 2) { f.appendChild(el("div", {className: "note", textContent: "Apri almeno due file nell'editor."})); return; }
+    const a = tabSelect(tabs[0]), b = tabSelect(curTab() !== tabs[0] ? curTab() : tabs[1]);
+    f.appendChild(labelOf("Sinistra", a)); f.appendChild(labelOf("Destra", b));
+    f.appendChild(el("button", {className: "btn primary", textContent: "Confronta le schede", onclick: () => { const ta = tabs[+a.value], tb = tabs[+b.value]; if (!ta || !tb) return; runDiff({at: tabText(ta), bt: tabText(tb)}, [baseName(ta.path), baseName(tb.path)]); }}));
+    f.appendChild(el("div", {className: "note", textContent: "Usa il contenuto attuale delle schede, anche se non salvato."}));
+  } else if (CMP.mode === "disk") {
+    const t = curTab();
+    if (!t) { f.appendChild(el("div", {className: "note", textContent: "Apri un file nell'editor."})); return; }
+    f.appendChild(el("div", {textContent: baseName(t.path) + (isDirty(t) ? " (modifiche non salvate)" : " (salvato)")}));
+    f.appendChild(el("button", {className: "btn primary", textContent: "Disco ↔ editor", onclick: () => runDiff({a: t.path, bt: tabText(t)}, ["Sul disco", "Nell'editor"])}));
+  } else {
+    if (!cwd) { f.appendChild(el("div", {className: "note", textContent: "Imposta una cartella di lavoro."})); return; }
+    let list = []; try { list = (await callJ("snap_list", {dir: cwd})).filter((s) => s.valid); } catch (e) { /* nessuno */ }
+    if (tool.id !== "diff" || CMP.mode !== "snap") return;
+    if (!list.length) { f.appendChild(el("div", {className: "note", textContent: "Nessuno snapshot valido in questo progetto (scheda Snapshot)."})); return; }
+    const s = el("select"); list.slice().reverse().forEach((x) => s.appendChild(el("option", {value: x.id, textContent: (x.name || x.id) + (x.ms ? " · " + fmtTime(x.ms) : "")})));
+    const t = curTab(); const rel = txt("percorso relativo, es. src/main.py", t && cwd && t.path.startsWith(cwd) ? t.path.slice(cwd.length).replace(/^[\\/]/, "").replace(/\\/g, "/") : "");
+    f.appendChild(labelOf("Snapshot", s)); f.appendChild(labelOf("File", rel));
+    f.appendChild(el("button", {className: "btn primary", textContent: "Confronta con il file attuale", onclick: async () => {
+      try { const old = await callJ("snap_file", {dir: cwd, id: s.value, rel: rel.value.trim()}); const p = join(cwd, rel.value.trim().replace(/\//g, sepOf(cwd))); const open = tabs.find((x) => x.path === p);
+        runDiff(open ? {at: old.text, bt: tabText(open)} : {at: old.text, b: p}, ["Snapshot «" + s.value + "»", open ? "Editor" : "Disco"]); } catch (e) { showOut(e.message, true); }
+    }}));
+  }
+  f.appendChild(el("div", {className: "note", textContent: "Il confronto non modifica nessun file. Righe: verde = aggiunte, rosso = rimosse, giallo = modificate."}));
+}
+function tabText(t) { return t.ta ? t.ta.value : t.text; }
 
 /* ---------- Git ---------- */
 const GIT = {state: null};
@@ -304,29 +415,88 @@ async function reloadTab(t, silent) {
 }
 
 /* ---------- Snapshot ---------- */
+const SNAPUI = {q: "", sort: "new"};
+const relToPath = (rel) => join(cwd, rel.replace(/\//g, sepOf(cwd)));
 async function formSnap(f) {
   f.textContent = "";
   if (!cwd) { f.appendChild(el("div", {className: "note", textContent: "Imposta una cartella di lavoro."})); return; }
-  const name = txt("Nome (es. prima-del-refactoring)");
-  f.appendChild(labelOf("Nuovo snapshot del progetto", name));
+  const name = txt("Nome (es. prima-del-refactoring)"), desc = txt("Descrizione (facoltativa)");
+  f.appendChild(labelOf("Nuovo snapshot del progetto", name)); f.appendChild(desc);
   f.appendChild(el("button", {className: "btn primary", textContent: "Crea snapshot", onclick: async () => {
-    const id = name.value.trim() || "snap-" + Date.now();
-    showOut("Creo lo snapshot…", false); const r = await api("snap_create", {dir: cwd, id}); doneMsg(r); showOut(r.ok ? r.text : r.error, !r.ok); if (r.ok) formSnap(f);
+    const label = name.value.trim();
+    const id = (label.replace(/[^\w.-]+/g, "-").replace(/^[-.]+|-+$/g, "").slice(0, 60) || "snap") + "-" + new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    showOut("Creo lo snapshot…", false);
+    const r = await api("snap_create", {dir: cwd, id}); doneMsg(r);
+    if (r.ok && (label || desc.value.trim())) { try { await call("snap_meta", {dir: cwd, id, name: label, desc: desc.value.trim()}); } catch (e) { /* il nome resta l'id */ } }
+    showOut(r.ok ? "Snapshot creato: " + (label || id) : r.error, !r.ok); if (r.ok) formSnap(f);
   }}));
-  f.appendChild(el("div", {className: "note", textContent: "Gli snapshot stanno in .lonecode-snapshots dentro il progetto. Ripristinare chiede conferma e salva prima lo stato attuale in uno snapshot di sicurezza."}));
+  const q = txt("Cerca per nome o descrizione", SNAPUI.q);
+  const sort = el("select", {}, [["new", "Più recenti prima"], ["old", "Più vecchi prima"], ["name", "Per nome"], ["size", "Per dimensione"]].map(([v, l]) => el("option", {value: v, textContent: l, selected: SNAPUI.sort === v})));
+  f.appendChild(labelOf("Elenco", q)); f.appendChild(sort);
+  f.appendChild(el("div", {className: "note", textContent: "Gli snapshot stanno in .lonecode-snapshots dentro il progetto. Ripristinare chiede conferma e salva prima lo stato attuale in uno snapshot di sicurezza; se qualcosa va storto a metà, LoneCode rimette i file com'erano. Nessuno snapshot viene eliminato automaticamente."}));
   let list = [];
   try { list = await callJ("snap_list", {dir: cwd}); } catch (e) { showOut(e.message, true); return; }
   if (tool.id !== "snap") return;
-  const o = $("out"); o.textContent = "";
-  o.appendChild(el("div", {className: "grp", textContent: list.length ? list.length + " snapshot" : "Nessuno snapshot: creane uno a sinistra."}));
-  list.slice().reverse().forEach((s) => {
-    const row = el("div", {className: "row2"});
-    row.appendChild(el("span", {className: "path", textContent: s.id + "  ·  " + s.files + " file" + (s.ms ? "  ·  " + fmtTime(s.ms) : ""), title: s.id}));
-    row.appendChild(el("button", {className: "btn sm", textContent: "Confronta", onclick: () => snapCompare(s.id)}));
-    row.appendChild(el("button", {className: "btn sm", textContent: "Verifica", onclick: async () => { const r = await api("snap_verify", {dir: cwd, id: s.id}); doneMsg(r); showOut(r.ok ? r.text : r.error, !r.ok); }}));
-    row.appendChild(el("button", {className: "btn sm danger", textContent: "Ripristina…", onclick: () => snapRestore(s.id, f)}));
-    o.appendChild(row);
+  const draw = () => {
+    SNAPUI.q = q.value; SNAPUI.sort = sort.value;
+    const needle = q.value.trim().toLowerCase();
+    let l = list.filter((s) => !needle || (s.id + " " + s.name + " " + s.desc).toLowerCase().includes(needle));
+    const by = {new: (a, b) => b.ms - a.ms, old: (a, b) => a.ms - b.ms, name: (a, b) => (a.name || a.id).localeCompare(b.name || b.id), size: (a, b) => b.bytes - a.bytes}[sort.value];
+    l.sort(by);
+    const o = $("out"); o.textContent = ""; o.classList.add("secout");
+    const total = list.reduce((n, s) => n + s.bytes, 0);
+    o.appendChild(el("div", {className: "grp", textContent: list.length ? list.length + " snapshot · spazio occupato " + fmtSize(total) : "Nessuno snapshot: creane uno a sinistra."}));
+    l.forEach((s) => o.appendChild(snapRow(s, list, f)));
+  };
+  q.oninput = draw; sort.onchange = draw; draw();
+}
+function snapRow(s, list, f) {
+  const card = el("div", {className: "secissue"});
+  if (!s.valid) {
+    card.appendChild(el("div", {className: "row2"}, [el("span", {className: "sev sev-High", textContent: "non valido"}), el("b", {textContent: s.id}), el("span", {className: "pv", textContent: fmtSize(s.bytes)})]));
+    card.appendChild(el("div", {textContent: "Snapshot interrotto o danneggiato (manca o è illeggibile l'elenco dei file): non si può usare per ripristinare."}));
+    card.appendChild(el("button", {className: "btn sm danger", textContent: "Elimina…", onclick: () => snapDelete(s, f)}));
+    return card;
+  }
+  card.appendChild(el("div", {className: "row2"}, [el("b", {textContent: s.name || s.id}), el("span", {className: "pv", textContent: (s.ms ? fmtTime(s.ms) + " · " : "") + s.files + " file · " + fmtSize(s.bytes) + (s.name ? " · id " + s.id : "")})]));
+  if (s.desc) card.appendChild(el("div", {className: "pv", textContent: s.desc}));
+  const others = list.filter((x) => x.valid && x.id !== s.id);
+  const btns = el("div", {className: "row"}, [
+    el("button", {className: "btn sm", textContent: "Dettagli / confronta con ora", onclick: () => snapCompare(s.id)}),
+    others.length ? el("button", {className: "btn sm", textContent: "Confronta con altro snapshot…", onclick: () => snapCompareTwo(s, others)}) : "",
+    el("button", {className: "btn sm", textContent: "Rinomina…", onclick: () => snapRename(s, f)}),
+    el("button", {className: "btn sm", textContent: "Verifica", onclick: async () => { const r = await api("snap_verify", {dir: cwd, id: s.id}); doneMsg(r); toast(r.ok ? r.text : r.error); }}),
+    el("button", {className: "btn sm danger", textContent: "Ripristina…", onclick: () => snapRestore(s.id, f)}),
+    el("button", {className: "btn sm danger", textContent: "Elimina…", onclick: () => snapDelete(s, f)})].filter(Boolean));
+  card.appendChild(btns);
+  return card;
+}
+async function snapRename(s, f) {
+  const n = txt("Nome", s.name || s.id), d = txt("Descrizione", s.desc);
+  const v = await dialog("Rinomina snapshot", [labelOf("Nome", n), labelOf("Descrizione", d), el("div", {className: "note", textContent: "Cambia solo il nome mostrato: il contenuto e l'identificativo (" + s.id + ") restano uguali."})], [{label: "Annulla", value: null}, {label: "Salva", cls: "primary", value: true}]);
+  if (!v) return;
+  try { await call("snap_meta", {dir: cwd, id: s.id, name: n.value.trim(), desc: d.value.trim()}); formSnap(f); } catch (e) { showMsg(e.message); }
+}
+async function snapDelete(s, f) {
+  if (!(await confirmBox("Eliminare lo snapshot?", "«" + (s.name || s.id) + "» (" + fmtSize(s.bytes) + ") verrà eliminato definitivamente dal disco. I file del progetto non vengono toccati.", "Elimina", true))) return;
+  try { toast(await call("snap_delete", {dir: cwd, id: s.id, confirm: "1"})); formSnap(f); } catch (e) { showMsg(e.message); }
+}
+async function snapCompareTwo(s, others) {
+  const sel = el("select", {}, others.map((x) => el("option", {value: x.id, textContent: (x.name || x.id) + (x.ms ? " · " + fmtTime(x.ms) : "")})));
+  const v = await dialog("Confronta «" + (s.name || s.id) + "» con…", [labelOf("Altro snapshot (più recente)", sel)], [{label: "Annulla", value: null}, {label: "Confronta", cls: "primary", value: true}]);
+  if (!v) return;
+  let ch; try { ch = await callJ("snap_compare2", {dir: cwd, a: s.id, b: sel.value}); } catch (e) { showMsg(e.message); return; }
+  const lab = {added: "aggiunto", removed: "rimosso", modified: "modificato"};
+  const box = el("div", {className: "plist"});
+  if (!ch.length) box.appendChild(el("div", {textContent: "I due snapshot hanno gli stessi file con lo stesso contenuto."}));
+  ch.forEach((c) => {
+    const row = el("div", {}, [el("span", {textContent: c.path}), el("small", {textContent: lab[c.kind]})]);
+    if (c.kind === "modified") row.onclick = async () => {
+      try { const a = await callJ("snap_file", {dir: cwd, id: s.id, rel: c.path}), b = await callJ("snap_file", {dir: cwd, id: sel.value, rel: c.path}); closeModal && closeModal(null); openTool("diff"); runDiff({at: a.text, bt: b.text}, ["«" + s.id + "»", "«" + sel.value + "»"]); } catch (e) { showMsg(e.message); }
+    };
+    box.appendChild(row);
   });
+  await dialog("Snapshot «" + s.id + "» → «" + sel.value + "»", [box, el("div", {className: "note", textContent: "Clic su un file «modificato» per il confronto riga per riga."})], [{label: "Chiudi", cls: "primary", value: true}], {wide: true});
 }
 async function snapCompare(id) {
   let ch; try { ch = await callJ("snap_compare", {dir: cwd, id}); } catch (e) { showMsg(e.message); return; }
@@ -337,14 +507,14 @@ async function snapCompare(id) {
     const row = el("div", {}, [el("span", {textContent: c.path}), el("small", {textContent: lab[c.kind]})]);
     if (c.kind === "modified") row.onclick = async () => {
       try {
-        const old = await callJ("snap_file", {dir: cwd, id, rel: c.path}), now = await callJ("open", {path: join(cwd, c.path)});
-        const d = await call("diff_text", {a: old.text, b: now.text});
-        await dialog("Snapshot ↔ ora: " + c.path, [el("p", {className: "note", textContent: "«−» = come nello snapshot, «+» = come adesso."}), diffNode(d)], [{label: "Chiudi", cls: "primary", value: true}], {wide: true});
+        const old = await callJ("snap_file", {dir: cwd, id, rel: c.path}); const p = relToPath(c.path); const open = tabs.find((x) => x.path === p);
+        closeModal && closeModal(null); openTool("diff");
+        runDiff(open ? {at: old.text, bt: tabText(open)} : {at: old.text, b: p}, ["Snapshot «" + id + "»", open ? "Editor" : "Disco"]);
       } catch (e) { showMsg(e.message); }
     };
     box.appendChild(row);
   });
-  await dialog("Snapshot «" + id + "» ↔ progetto adesso", [box, el("div", {className: "note", textContent: "Clic su un file «modificato» per vedere le righe cambiate."})], [{label: "Chiudi", cls: "primary", value: true}], {wide: true});
+  await dialog("Snapshot «" + id + "» ↔ progetto adesso", [box, el("div", {className: "note", textContent: "Clic su un file «modificato» per vedere le righe cambiate (scheda Confronta)."})], [{label: "Chiudi", cls: "primary", value: true}], {wide: true});
 }
 async function snapRestore(id, f) {
   let ch = []; try { ch = await callJ("snap_compare", {dir: cwd, id}); } catch (e) { showMsg(e.message); return; }

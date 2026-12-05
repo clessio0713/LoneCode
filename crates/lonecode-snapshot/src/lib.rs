@@ -16,6 +16,8 @@ use std::path::{Component, Path, PathBuf};
 const SKIP_DIRS: [&str; 3] = ["target", ".git", "node_modules"];
 const MANIFEST: &str = "MANIFEST";
 const FILES_DIR: &str = "files";
+const META: &str = "META";
+const TMP_PREFIX: &str = ".tmp-";
 
 #[derive(Debug)]
 pub enum SnapshotError {
@@ -79,8 +81,20 @@ pub fn create(project: &Path, store: &Path, id: &str) -> Result<String, Snapshot
             "snapshot già esistente: {id}"
         )));
     }
-    fs::create_dir_all(dest.join(FILES_DIR))?;
+    // Si costruisce in una cartella temporanea e si rinomina alla fine: uno
+    // snapshot interrotto non sembra mai valido (resta «.tmp-…», eliminabile).
+    let tmp = store.join(format!("{TMP_PREFIX}{id}"));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(tmp.join(FILES_DIR))?;
+    let r = build_into(project, store, &tmp)
+        .and_then(|_| fs::rename(&tmp, &dest).map_err(SnapshotError::from));
+    if r.is_err() {
+        let _ = fs::remove_dir_all(&tmp);
+    }
+    r.map(|_| id.to_string())
+}
 
+fn build_into(project: &Path, store: &Path, dest: &Path) -> Result<(), SnapshotError> {
     let mut manifest = String::new();
     for rel in collect(project, store)? {
         let data = fs::read(project.join(&rel))?;
@@ -100,7 +114,7 @@ pub fn create(project: &Path, store: &Path, id: &str) -> Result<String, Snapshot
         manifest.push_str(&format!("{}\t{}\n", to_hex(&sha256(&data)), rel_str));
     }
     fs::write(dest.join(MANIFEST), manifest)?;
-    Ok(id.to_string())
+    Ok(())
 }
 
 fn read_manifest(snap: &Path) -> Result<Vec<(String, PathBuf)>, SnapshotError> {
@@ -163,7 +177,16 @@ pub fn restore(
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::copy(snap.join(FILES_DIR).join(rel), &target)?;
+        // copia in un file temporaneo e poi rinomina: mai un file scritto a metà
+        let mut tmp = target.as_os_str().to_owned();
+        tmp.push(".lonecode-restore");
+        let tmp = PathBuf::from(tmp);
+        if let Err(e) =
+            fs::copy(snap.join(FILES_DIR).join(rel), &tmp).and_then(|_| fs::rename(&tmp, &target))
+        {
+            let _ = fs::remove_file(&tmp);
+            return Err(e.into());
+        }
     }
     Ok(entries.len())
 }
@@ -256,9 +279,179 @@ pub fn list(store: &Path) -> io::Result<Vec<String>> {
     Ok(ids)
 }
 
+fn safe_id(id: &str) -> Result<(), SnapshotError> {
+    if is_safe_relative(Path::new(id)) && !id.contains('/') && !id.contains('\\') {
+        Ok(())
+    } else {
+        Err(SnapshotError::BadManifest(format!("id non valido: {id:?}")))
+    }
+}
+
+/// Nome visibile e descrizione (facoltativi). L'id (cartella) non cambia mai.
+pub fn meta(store: &Path, id: &str) -> (String, String) {
+    let t = fs::read_to_string(store.join(id).join(META)).unwrap_or_default();
+    let get = |k: &str| {
+        t.lines()
+            .find_map(|l| l.strip_prefix(k))
+            .unwrap_or("")
+            .to_string()
+    };
+    (get("name="), get("desc="))
+}
+
+/// Imposta nome e descrizione. Non tocca i file dello snapshot.
+pub fn set_meta(store: &Path, id: &str, name: &str, desc: &str) -> Result<(), SnapshotError> {
+    safe_id(id)?;
+    let snap = store.join(id);
+    if !snap.join(MANIFEST).is_file() {
+        return Err(SnapshotError::NotFound(id.to_string()));
+    }
+    let clean = |s: &str| {
+        s.replace(['\n', '\r'], " ")
+            .chars()
+            .take(300)
+            .collect::<String>()
+    };
+    fs::write(
+        snap.join(META),
+        format!("name={}\ndesc={}\n", clean(name), clean(desc)),
+    )?;
+    Ok(())
+}
+
+/// Spazio occupato da uno snapshot (byte).
+pub fn size(store: &Path, id: &str) -> u64 {
+    fn walk(p: &Path) -> u64 {
+        let Ok(rd) = fs::read_dir(p) else { return 0 };
+        rd.flatten()
+            .map(|e| match e.file_type() {
+                Ok(t) if t.is_dir() => walk(&e.path()),
+                Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
+                _ => 0,
+            })
+            .sum()
+    }
+    walk(&store.join(id))
+}
+
+/// Tutte le voci della cartella degli snapshot: (id, valido). Una voce non valida
+/// è uno snapshot interrotto (`.tmp-…`) o senza manifesto: si può solo eliminare.
+pub fn list_all(store: &Path) -> io::Result<Vec<(String, bool)>> {
+    if !store.exists() {
+        return Ok(Vec::new());
+    }
+    let mut v: Vec<(String, bool)> = fs::read_dir(store)?
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| {
+            e.file_name().into_string().ok().map(|n| {
+                let ok = !n.starts_with(TMP_PREFIX)
+                    && e.path().join(MANIFEST).is_file()
+                    && read_manifest(&e.path()).is_ok();
+                (n, ok)
+            })
+        })
+        .collect();
+    v.sort();
+    Ok(v)
+}
+
+/// Elimina uno snapshot (anche interrotto o danneggiato). Solo dentro `store`.
+pub fn delete(store: &Path, id: &str) -> Result<(), SnapshotError> {
+    safe_id(id)?;
+    let p = store.join(id);
+    if !p.is_dir() {
+        return Err(SnapshotError::NotFound(id.to_string()));
+    }
+    fs::remove_dir_all(p)?;
+    Ok(())
+}
+
+/// Differenze tra due snapshot (`a` = prima, `b` = dopo), dai manifesti.
+pub fn compare_snapshots(
+    store: &Path,
+    a: &str,
+    b: &str,
+) -> Result<Vec<(String, ChangeKind)>, SnapshotError> {
+    safe_id(a)?;
+    safe_id(b)?;
+    let ma = read_manifest(&store.join(a))?;
+    let mb = read_manifest(&store.join(b))?;
+    let slash = |p: &Path| {
+        p.components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/")
+    };
+    let ha: std::collections::HashMap<&PathBuf, &String> = ma.iter().map(|(h, p)| (p, h)).collect();
+    let hb: std::collections::HashMap<&PathBuf, &String> = mb.iter().map(|(h, p)| (p, h)).collect();
+    let mut out = Vec::new();
+    for (h, p) in &ma {
+        match hb.get(p) {
+            None => out.push((slash(p), ChangeKind::Removed)),
+            Some(h2) if *h2 != h => out.push((slash(p), ChangeKind::Modified)),
+            _ => {}
+        }
+    }
+    for (_, p) in &mb {
+        if !ha.contains_key(p) {
+            out.push((slash(p), ChangeKind::Added));
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meta_rename_delete_size_and_compare_two_snapshots() {
+        let (proj, store) = project("meta");
+        fs::write(proj.join("a.txt"), "originale").unwrap();
+        create(&proj, &store, "s1").unwrap();
+        fs::write(proj.join("a.txt"), "cambiato").unwrap();
+        fs::write(proj.join("nuovo.txt"), "n").unwrap();
+        create(&proj, &store, "s2").unwrap();
+        set_meta(
+            &store,
+            "s1",
+            "Prima versione",
+            "prima del refactoring\nseconda riga",
+        )
+        .unwrap();
+        assert_eq!(
+            meta(&store, "s1"),
+            (
+                "Prima versione".to_string(),
+                "prima del refactoring seconda riga".to_string()
+            )
+        );
+        assert!(
+            verify(&store, "s1").is_ok(),
+            "i metadati non alterano l'integrità"
+        );
+        let d = compare_snapshots(&store, "s1", "s2").unwrap();
+        assert!(
+            d.contains(&("a.txt".to_string(), ChangeKind::Modified))
+                && d.contains(&("nuovo.txt".to_string(), ChangeKind::Added)),
+            "{d:?}"
+        );
+        assert!(size(&store, "s1") > 0);
+        // snapshot interrotto: visibile come non valido ed eliminabile
+        fs::create_dir_all(store.join(".tmp-rotto/files")).unwrap();
+        let all = list_all(&store).unwrap();
+        assert!(
+            all.contains(&(".tmp-rotto".to_string(), false))
+                && all.contains(&("s1".to_string(), true))
+        );
+        assert!(!list(&store).unwrap().contains(&".tmp-rotto".to_string()));
+        delete(&store, ".tmp-rotto").unwrap();
+        delete(&store, "s2").unwrap();
+        assert!(delete(&store, "../x").is_err() && set_meta(&store, "../x", "a", "b").is_err());
+        assert_eq!(list(&store).unwrap(), vec!["s1".to_string()]);
+    }
 
     fn temp(tag: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("lc_snap_{tag}_{}", std::process::id()));

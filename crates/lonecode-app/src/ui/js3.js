@@ -124,7 +124,7 @@ function onEdited(t) {
   clearTimeout(rtimer); if (!$("rside").hidden && rtab === "func") rtimer = setTimeout(renderRight, 700);
   clearTimeout(t.dTimer); t.dTimer = setTimeout(() => { if (isDirty(t)) api("draft_save", {path: t.path, content: t.text}).catch(() => {}); }, 2500);
 }
-function onSaved(t) { clearTimeout(t.dTimer); api("draft_clear", {path: t.path}).catch(() => {}); if (!$("rside").hidden) renderRight(); if (tool.id === "git") buildForm(); }
+function onSaved(t) { if (typeof SRCH !== "undefined" && SRCH.last) SRCH.dirty = true; clearTimeout(t.dTimer); api("draft_clear", {path: t.path}).catch(() => {}); if (!$("rside").hidden) renderRight(); if (tool.id === "git") buildForm(); }
 function onCwd() { loadTasks(); projectLoad(); renderRight(); if (tool.id === "git" || tool.id === "snap" || tool.id === "cat" || tool.id === "scan" || tool.id === "search") buildForm(); }
 
 /* ---------- controllo modifiche esterne ---------- */
@@ -279,7 +279,7 @@ $("rtog").onclick = () => showRight($("rside").hidden); $("rtog").onkeydown = (e
 $("save").onclick = save; $("run").onclick = runCurrent; $("pal").onclick = paletteOpen;
 $("nf").onclick = () => newItem("file"); $("nd").onclick = () => newItem("dir"); $("rn").onclick = renameCurrent; $("clr").onclick = clearCode; $("opn").onclick = openDialog;
 $("go").onclick = () => setCwd($("cwd").value.trim()); $("cwd").onkeydown = (e) => { if (e.key === "Enter") setCwd($("cwd").value.trim()); };
-$("fq").oninput = () => { findCount(); }; $("fcs").onchange = findCount; $("fww").onchange = findCount;
+$("fq").oninput = () => { findCount(); }; $("fcs").onchange = findCount; $("fww").onchange = findCount; $("fre").onchange = findCount;
 $("fq").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); } else if (e.key === "Escape") closeFind(); };
 $("fr").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); findReplaceOne(); } else if (e.key === "Escape") closeFind(); };
 $("fprev").onclick = () => findStep(-1); $("fnext").onclick = () => findStep(1); $("frep").onclick = findReplaceOne; $("fall").onclick = findReplaceAll; $("fclose").onclick = closeFind;

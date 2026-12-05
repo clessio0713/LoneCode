@@ -580,7 +580,7 @@ function updateOv() {
   }
   const fq = $("find").hidden ? "" : $("fq").value;
   if (fq) {
-    findAll(text, fq, $("fcs").checked, $("fww").checked).slice(0, 5000).forEach((p) => marks.push({s: p, e: p + fq.length, c: "fm"}));
+    findMatches(text).slice(0, 5000).forEach((m) => marks.push({s: m.s, e: m.e, c: "fm"}));
   } else if (S.occ) {
     let w = null;
     if (ss === se) w = wordAt(text, ss); else if (!/\s/.test(text.slice(ss, se)) && isW(text[ss]) && isW(text[se - 1]) && !isW(text[ss - 1]) && !isW(text[se])) w = [ss, se];
@@ -789,38 +789,64 @@ function acAccept() {
 }
 
 /* ---------- cerca e sostituisci nel file ---------- */
+// Corrispondenze {s, e} nel testo secondo il pannello di ricerca (testo o espressione regolare).
+function findRegex(global) {
+  const q = $("fq").value; if (!q || !$("fre").checked) return null;
+  const src = $("fww").checked ? "\\b(?:" + q + ")\\b" : q;
+  return new RegExp(src, (global ? "g" : "") + ($("fcs").checked ? "" : "i") + "mu");
+}
+function findMatches(text) {
+  const q = $("fq").value; if (!q) return [];
+  if (!$("fre").checked) return findAll(text, q, $("fcs").checked, $("fww").checked).map((p) => ({s: p, e: p + q.length}));
+  let re; try { re = findRegex(true); } catch (e) { FIND_ERR = String(e.message || e); return []; }
+  FIND_ERR = "";
+  const out = []; let m, guard = 0;
+  while ((m = re.exec(text)) && out.length < 100000 && guard++ < 200000) {
+    if (m[0].length === 0) { re.lastIndex++; continue; }
+    out.push({s: m.index, e: m.index + m[0].length});
+  }
+  return out;
+}
+let FIND_ERR = "";
 function findCount() {
   const a = edTa(); if (!a) { $("fcnt").textContent = ""; return []; }
-  const pos = findAll(a.value, $("fq").value, $("fcs").checked, $("fww").checked);
-  $("fcnt").textContent = $("fq").value ? pos.length + " trovati" : "";
-  updateOv(); return pos;
+  FIND_ERR = "";
+  const ms = findMatches(a.value);
+  $("fcnt").textContent = FIND_ERR ? "espressione non valida" : $("fq").value ? ms.length + " trovati" : "";
+  $("fcnt").title = FIND_ERR;
+  updateOv(); return ms;
 }
 function findStep(dir) {
-  const pos = findCount(), a = edTa(); if (!pos.length || !a) return;
-  const len = $("fq").value.length;
+  const ms = findCount(), a = edTa(); if (!ms.length || !a) return;
   let k;
-  if (dir > 0) { k = pos.findIndex((p) => p >= a.selectionEnd); if (k < 0) k = 0; }
-  else { k = -1; for (let i = pos.length - 1; i >= 0; i--) if (pos[i] < a.selectionStart) { k = i; break; } if (k < 0) k = pos.length - 1; }
-  a.setSelectionRange(pos[k], pos[k] + len);
-  const line = lineOf(a.value, pos[k]);
+  if (dir > 0) { k = ms.findIndex((m) => m.s >= a.selectionEnd); if (k < 0) k = 0; }
+  else { k = -1; for (let i = ms.length - 1; i >= 0; i--) if (ms[i].s < a.selectionStart) { k = i; break; } if (k < 0) k = ms.length - 1; }
+  a.setSelectionRange(ms[k].s, ms[k].e);
+  const line = lineOf(a.value, ms[k].s);
   if (line * E.lh < a.scrollTop || line * E.lh > a.scrollTop + a.clientHeight - 60) a.scrollTop = Math.max(0, (line - 4) * E.lh);
-  $("fcnt").textContent = (k + 1) + " di " + pos.length; syncScroll();
+  $("fcnt").textContent = (k + 1) + " di " + ms.length; syncScroll();
+}
+// Testo che sostituisce una corrispondenza: con le espressioni regolari valgono $1, $2…
+function replacementFor(matched) {
+  const rep = $("fr").value;
+  if (!$("fre").checked) return rep;
+  try { return matched.replace(findRegex(false), rep); } catch (e) { return rep; }
 }
 function findReplaceOne() {
   const a = edTa(), q = $("fq").value; if (!a || !q) return;
-  const sel = a.value.slice(a.selectionStart, a.selectionEnd);
-  const same = $("fcs").checked ? sel === q : sel.toLowerCase() === q.toLowerCase();
-  if (same) { replaceRange(a, a.selectionStart, a.selectionEnd, $("fr").value); $("fq").focus(); }
+  const ms = findMatches(a.value);
+  const cur = ms.find((m) => m.s === a.selectionStart && m.e === a.selectionEnd);
+  if (cur) { replaceRange(a, cur.s, cur.e, replacementFor(a.value.slice(cur.s, cur.e))); $("fq").focus(); }
   findStep(1);
 }
 function findReplaceAll() {
   const a = edTa(), q = $("fq").value; if (!a || !q) return;
-  const pos = findAll(a.value, q, $("fcs").checked, $("fww").checked); if (!pos.length) { $("fcnt").textContent = "nessuna"; return; }
-  const rep = $("fr").value; let out = "", last = 0;
-  pos.forEach((p) => { out += a.value.slice(last, p) + rep; last = p + q.length; });
+  const ms = findMatches(a.value); if (!ms.length) { $("fcnt").textContent = FIND_ERR ? "espressione non valida" : "nessuna"; return; }
+  let out = "", last = 0;
+  ms.forEach((m) => { out += a.value.slice(last, m.s) + replacementFor(a.value.slice(m.s, m.e)); last = m.e; });
   out += a.value.slice(last);
-  replaceRange(a, 0, a.value.length, out);
-  $("fcnt").textContent = pos.length + " sostituiti"; $("fq").focus();
+  replaceRange(a, 0, a.value.length, out);   // un solo passo: Ctrl+Z annulla tutto
+  $("fcnt").textContent = ms.length + " sostituiti"; $("fq").focus();
 }
 function openFind(withReplace) {
   const a = edTa(); if (!a) return;

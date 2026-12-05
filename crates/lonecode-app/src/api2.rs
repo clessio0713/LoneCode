@@ -92,6 +92,10 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "snap_compare" => snap_compare(p),
         "snap_file" => snap_file(p),
         "snap_restore" => snap_restore(p),
+        "snap_meta" => snap_meta(p),
+        "snap_delete" => snap_delete(p),
+        "snap_compare2" => snap_compare2(p),
+        "diff2" => diff2(p),
         "git_state" => git_state(p),
         "git_init" => git_init(p),
         "git_stage" => git_paths(p, true),
@@ -150,6 +154,10 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
             })
         })(),
         "search2" => search2(p),
+        "search_cancel" => {
+            SEARCH_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+            ok("")
+        }
         "diff_text" => diff_text(p),
         "ext_list" => ext_list(),
         _ => return None,
@@ -384,15 +392,133 @@ fn snap_err(e: lonecode_snapshot::SnapshotError) -> String {
 fn snap_list(p: &Params) -> Res {
     let dir = arg(p, "dir")?;
     let st = store_of(dir);
-    let ids = lonecode_snapshot::list(&st).map_err(|e| e.to_string())?;
+    let ids = lonecode_snapshot::list_all(&st).map_err(|e| e.to_string())?;
     let l: Vec<String> = ids
         .iter()
-        .map(|id| {
-            let (n, ms) = lonecode_snapshot::info(&st, id).unwrap_or((0, 0));
-            format!(r#"{{"id":{},"files":{n},"ms":{ms}}}"#, json_str(id))
+        .map(|(id, valid)| {
+            let (n, ms) = if *valid { lonecode_snapshot::info(&st, id).unwrap_or((0, 0)) } else { (0, 0) };
+            let (name, desc) = lonecode_snapshot::meta(&st, id);
+            format!(
+                r#"{{"id":{},"files":{n},"ms":{ms},"valid":{valid},"name":{},"desc":{},"bytes":{}}}"#,
+                json_str(id),
+                json_str(&name),
+                json_str(&desc),
+                lonecode_snapshot::size(&st, id)
+            )
         })
         .collect();
     ok(format!("[{}]", l.join(",")))
+}
+
+fn snap_meta(p: &Params) -> Res {
+    let dir = arg(p, "dir")?;
+    lonecode_snapshot::set_meta(
+        &store_of(dir),
+        arg(p, "id")?,
+        p.get("name").map(String::as_str).unwrap_or(""),
+        p.get("desc").map(String::as_str).unwrap_or(""),
+    )
+    .map_err(snap_err)?;
+    ok("")
+}
+
+fn snap_delete(p: &Params) -> Res {
+    if !flag(p, "confirm") {
+        return Err("serve la tua conferma per eliminare uno snapshot".into());
+    }
+    let dir = arg(p, "dir")?;
+    let id = arg(p, "id")?;
+    lonecode_snapshot::delete(&store_of(dir), id).map_err(snap_err)?;
+    ok(format!("Snapshot «{id}» eliminato."))
+}
+
+fn snap_compare2(p: &Params) -> Res {
+    let dir = arg(p, "dir")?;
+    let st = store_of(dir);
+    let (a, b) = (arg(p, "a")?, arg(p, "b")?);
+    lonecode_snapshot::verify(&st, a).map_err(snap_err)?;
+    lonecode_snapshot::verify(&st, b).map_err(snap_err)?;
+    let ch = lonecode_snapshot::compare_snapshots(&st, a, b).map_err(snap_err)?;
+    let l: Vec<String> = ch
+        .iter()
+        .map(|(path, k)| {
+            let k = match k {
+                ChangeKind::Added => "added",
+                ChangeKind::Removed => "removed",
+                ChangeKind::Modified => "modified",
+            };
+            format!(r#"{{"path":{},"kind":"{k}"}}"#, json_str(path))
+        })
+        .collect();
+    ok(format!("[{}]", l.join(",")))
+}
+
+/// Confronto affiancato. Ogni lato è un percorso (`a`/`b`) oppure un testo (`at`/`bt`,
+/// es. il contenuto non salvato dell'editor o un file di uno snapshot). Non modifica nulla.
+fn diff2(p: &Params) -> Res {
+    let side = |path_k: &str, text_k: &str| -> Result<(String, String, String), String> {
+        if let Some(t) = p.get(text_k) {
+            return Ok((t.clone(), String::new(), "testo".into()));
+        }
+        let path = arg(p, path_k)?;
+        let meta = fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
+        if !meta.is_file() {
+            return Err(format!("{path}: non è un file"));
+        }
+        if meta.len() > 20 * 1024 * 1024 {
+            return Err(format!(
+                "{path}: file troppo grande per il confronto (oltre 20 MB)"
+            ));
+        }
+        let bytes = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+        if bytes.iter().take(8192).any(|&b| b == 0)
+            && !bytes.starts_with(&[0xFF, 0xFE])
+            && !bytes.starts_with(&[0xFE, 0xFF])
+        {
+            return Err(format!(
+                "{path}: è un file binario, non si confronta riga per riga"
+            ));
+        }
+        let o = fileio::decode(&bytes)?;
+        Ok((o.text, o.eol.to_string(), o.enc.to_string()))
+    };
+    let (ta, eola, enca) = side("a", "at")?;
+    let (tb, eolb, encb) = side("b", "bt")?;
+    let ops = lonecode_diff::diff_lines(&ta, &tb);
+    let rows = lonecode_diff::side_by_side(&ops);
+    let (add, del, chg, eq, hunks) = lonecode_diff::stats(&rows);
+    const MAX_ROWS: usize = 20_000;
+    let cell = |c: Option<(usize, &str)>| {
+        c.map_or("null".to_string(), |(n, t)| {
+            format!(
+                "[{n},{}]",
+                json_str(&t.chars().take(2000).collect::<String>())
+            )
+        })
+    };
+    let out: Vec<String> = rows
+        .iter()
+        .take(MAX_ROWS)
+        .map(|r| {
+            format!(
+                r#"{{"k":"{}","l":{},"r":{}}}"#,
+                r.kind,
+                cell(r.left),
+                cell(r.right)
+            )
+        })
+        .collect();
+    ok(format!(
+        r#"{{"identical":{},"added":{add},"deleted":{del},"changed":{chg},"equal":{eq},"hunks":{hunks},"rows":[{}],"cut":{},"eol":[{},{}],"enc":[{},{}],"same_bytes_text":{}}}"#,
+        add + del + chg == 0,
+        out.join(","),
+        rows.len() > MAX_ROWS,
+        json_str(&eola),
+        json_str(&eolb),
+        json_str(&enca),
+        json_str(&encb),
+        ta == tb
+    ))
 }
 
 fn snap_compare(p: &Params) -> Res {
@@ -447,7 +573,23 @@ fn snap_restore(p: &Params) -> Res {
             snap_err(e)
         )
     })?;
-    let n = lonecode_snapshot::restore(project, &st, id, flag(p, "extra")).map_err(snap_err)?;
+    let n = match lonecode_snapshot::restore(project, &st, id, flag(p, "extra")) {
+        Ok(n) => n,
+        Err(e) => {
+            // errore a metà: si torna allo stato salvato poco fa
+            let back = lonecode_snapshot::restore(project, &st, &safety, true);
+            return Err(match back {
+                Ok(_) => format!("ripristino non riuscito ({}): ho rimesso i file com'erano prima (snapshot «{safety}»)", snap_err(e)),
+                Err(e2) => format!("ripristino non riuscito ({}) e anche il ritorno allo stato precedente ({}): i tuoi file di prima sono nello snapshot «{safety}»", snap_err(e), snap_err(e2)),
+            });
+        }
+    };
+    let _ = lonecode_snapshot::set_meta(
+        &st,
+        &safety,
+        &format!("Prima del ripristino di «{id}»"),
+        "creato automaticamente da LoneCode",
+    );
     ok(format!("Ripristinati {n} file da «{id}». Lo stato di prima è salvato nello snapshot «{safety}»: puoi tornare indietro ripristinando quello."))
 }
 
@@ -767,43 +909,73 @@ fn git_show(p: &Params) -> Res {
 
 // ------------------------------------------------------------------ ricerca e confronto
 
+static SEARCH_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Ricerca nei file: testo o espressione regolare, filtri includi/escludi,
+/// interruzione con `search_cancel`, statistiche dei file saltati.
 fn search2(p: &Params) -> Res {
+    use lonecode_search::{regex::Regex, Filters, Options, Pattern};
     let dir = arg(p, "dir")?;
     let q = arg(p, "q")?;
     if !Path::new(dir).is_dir() {
         return Err(format!("{dir}: cartella non trovata"));
     }
-    let opts = lonecode_search::Options {
-        case_sensitive: !flag(p, "ci"),
-        whole_word: flag(p, "ww"),
+    let ci = flag(p, "ci");
+    let pat = if flag(p, "re") {
+        let src = if flag(p, "ww") {
+            format!(r"\b(?:{q})\b")
+        } else {
+            q.to_string()
+        };
+        Pattern::Regex(Regex::new(&src, ci).map_err(|e| e.to_string())?, ci)
+    } else {
+        Pattern::Text(
+            q.to_string(),
+            Options {
+                case_sensitive: !ci,
+                whole_word: flag(p, "ww"),
+            },
+        )
     };
-    let hits = lonecode_search::search_dir(Path::new(dir), q, opts).map_err(|e| e.to_string())?;
-    const MAX_RESULTS: usize = 2000;
-    let mut out: Vec<String> = Vec::new();
-    let (mut total, mut files) = (0usize, 0usize);
-    for h in &hits {
-        files += 1;
-        let text = fs::read_to_string(&h.path).unwrap_or_default();
-        let lines: Vec<&str> = text.lines().collect();
-        for m in &h.matches {
-            total += 1;
-            if out.len() < MAX_RESULTS {
-                let prev: String = lines
-                    .get(m.line.saturating_sub(1))
-                    .map_or(String::new(), |l| l.trim().chars().take(160).collect());
-                out.push(format!(
-                    r#"{{"path":{},"line":{},"col":{},"preview":{}}}"#,
-                    json_str(&h.path.display().to_string()),
-                    m.line,
-                    m.column,
-                    json_str(&prev)
-                ));
-            }
-        }
-    }
+    let f = Filters {
+        include: Filters::parse_list(p.get("inc").map(String::as_str).unwrap_or("")),
+        exclude: Filters::parse_list(p.get("exc").map(String::as_str).unwrap_or("")),
+        skip_dirs: vec![
+            ".lonecode-snapshots".into(),
+            "__pycache__".into(),
+            ".venv".into(),
+        ],
+    };
+    SEARCH_CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
+    let t0 = std::time::Instant::now();
+    let (hits, total, st) =
+        lonecode_search::search_dir_ex(Path::new(dir), &pat, &f, &SEARCH_CANCEL, 2000)?;
+    let mut files: Vec<&std::path::Path> = hits.iter().map(|h| h.path.as_path()).collect();
+    files.dedup();
+    let out: Vec<String> = hits
+        .iter()
+        .map(|h| {
+            format!(
+                r#"{{"path":{},"line":{},"col":{},"len":{},"preview":{}}}"#,
+                json_str(&h.path.display().to_string()),
+                h.line,
+                h.column,
+                h.len,
+                json_str(&h.preview)
+            )
+        })
+        .collect();
     ok(format!(
-        r#"{{"total":{total},"files":{files},"shown":{},"results":[{}]}}"#,
+        r#"{{"total":{total},"files":{},"shown":{},"scanned":{},"big":{},"binary":{},"unreadable":{},"legacy":{},"cancelled":{},"ms":{},"results":[{}]}}"#,
+        files.len(),
         out.len(),
+        st.files_scanned,
+        st.skipped_big,
+        st.skipped_binary,
+        st.skipped_unreadable,
+        st.legacy_encoding,
+        st.cancelled,
+        t0.elapsed().as_millis(),
         out.join(",")
     ))
 }
@@ -1297,6 +1469,148 @@ mod tests {
         assert!(t("git_merge_abort", &[("dir", pd)]).is_err());
         t("git_merge_abort", &[("dir", pd), ("confirm", "1")]).unwrap();
         assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "terzo\n");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn search_regex_filters_and_invalid_regex() {
+        let (_g, d) = sandbox("srch");
+        fs::create_dir_all(d.join("src")).unwrap();
+        fs::write(d.join("src/a.py"), "x = foo_bar\n").unwrap();
+        fs::write(d.join("src/b.js"), "foo_baz()\n").unwrap();
+        let pd = d.to_str().unwrap();
+        let j = call(
+            "search2",
+            &[("dir", pd), ("q", r"foo_\w+"), ("re", "1"), ("inc", "*.py")],
+        )
+        .unwrap();
+        assert_eq!(j.get("total").and_then(|x| x.as_f64()), Some(1.0));
+        let r = j.get("results").unwrap().idx(0).unwrap();
+        assert_eq!(
+            (
+                r.get("col").and_then(|x| x.as_f64()),
+                r.get("len").and_then(|x| x.as_f64())
+            ),
+            (Some(5.0), Some(7.0))
+        );
+        assert!(call("search2", &[("dir", pd), ("q", "foo_("), ("re", "1")])
+            .unwrap_err()
+            .contains("non valida"));
+        let j = call("search2", &[("dir", pd), ("q", "foo"), ("exc", "src/")]).unwrap();
+        assert_eq!(j.get("total").and_then(|x| x.as_f64()), Some(0.0));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn diff2_side_by_side_from_files_and_unsaved_text_without_touching_files() {
+        let (_g, d) = sandbox("diff2");
+        fs::write(d.join("a.txt"), "uno\r\ndue\r\ntre\r\n").unwrap();
+        fs::write(d.join("b.txt"), "uno\nDUE\ntre\nquattro\n").unwrap();
+        fs::write(d.join("bin.dat"), [0u8, 1, 2]).unwrap();
+        let (a, b) = (d.join("a.txt"), d.join("b.txt"));
+        let j = call(
+            "diff2",
+            &[("a", a.to_str().unwrap()), ("b", b.to_str().unwrap())],
+        )
+        .unwrap();
+        let n = |k: &str| j.get(k).and_then(|x| x.as_f64()).unwrap();
+        assert_eq!(
+            (
+                n("added"),
+                n("deleted"),
+                n("changed"),
+                n("equal"),
+                n("hunks")
+            ),
+            (1.0, 0.0, 1.0, 2.0, 2.0)
+        );
+        assert_eq!(j.get("eol").unwrap().idx(0).unwrap().as_str(), Some("CRLF"));
+        let j = call(
+            "diff2",
+            &[("a", a.to_str().unwrap()), ("bt", "uno\ndue\ntre")],
+        )
+        .unwrap();
+        assert_eq!(
+            j.get("identical"),
+            Some(&json::Json::Bool(true)),
+            "CRLF e LF: stesse righe"
+        );
+        assert!(call(
+            "diff2",
+            &[("a", d.join("bin.dat").to_str().unwrap()), ("bt", "x")]
+        )
+        .unwrap_err()
+        .contains("binario"));
+        assert!(call(
+            "diff2",
+            &[("a", d.join("manca.txt").to_str().unwrap()), ("bt", "x")]
+        )
+        .is_err());
+        assert_eq!(
+            fs::read(&a).unwrap(),
+            b"uno\r\ndue\r\ntre\r\n",
+            "originale intatto"
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn snapshot_rename_delete_compare_two_and_list_invalid() {
+        let (_g, d) = sandbox("snap2");
+        let proj = d.join("p");
+        fs::create_dir_all(&proj).unwrap();
+        fs::write(proj.join("a.txt"), "1").unwrap();
+        let pd = proj.to_str().unwrap();
+        let mk = |id: &str| {
+            crate::actions::dispatch("snap_create", &params(&[("dir", pd), ("id", id)])).unwrap()
+        };
+        mk("s1");
+        fs::write(proj.join("a.txt"), "2").unwrap();
+        mk("s2");
+        call(
+            "snap_meta",
+            &[
+                ("dir", pd),
+                ("id", "s1"),
+                ("name", "Primo"),
+                ("desc", "base"),
+            ],
+        )
+        .unwrap();
+        fs::create_dir_all(proj.join(".lonecode-snapshots/.tmp-rotto")).unwrap();
+        let l = call("snap_list", &[("dir", pd)]).unwrap();
+        let items: Vec<(String, bool, String)> = (0..3)
+            .map(|i| {
+                let x = l.idx(i).unwrap();
+                (
+                    s(x, "id"),
+                    x.get("valid") == Some(&json::Json::Bool(true)),
+                    s(x, "name"),
+                )
+            })
+            .collect();
+        assert!(
+            items.contains(&("s1".into(), true, "Primo".into()))
+                && items.contains(&(".tmp-rotto".into(), false, String::new())),
+            "{items:?}"
+        );
+        let c = call("snap_compare2", &[("dir", pd), ("a", "s1"), ("b", "s2")]).unwrap();
+        assert_eq!(s(c.idx(0).unwrap(), "kind"), "modified");
+        assert!(
+            call("snap_delete", &[("dir", pd), ("id", "s2")]).is_err(),
+            "serve conferma"
+        );
+        call(
+            "snap_delete",
+            &[("dir", pd), ("id", "s2"), ("confirm", "1")],
+        )
+        .unwrap_or(json::Json::Null);
+        assert!(!proj.join(".lonecode-snapshots/s2").exists());
+        assert_eq!(
+            fs::read_to_string(proj.join("a.txt")).unwrap(),
+            "2",
+            "eliminare uno snapshot non tocca il progetto"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 

@@ -125,6 +125,17 @@ header .lgm{width:30px;height:30px}
 #out .row2 .path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 #out .row2 .path:hover{color:var(--red2)}
 #out .pv{color:var(--muted)}
+#out .dtbl{font:12.5px/1.45 Consolas,"Cascadia Mono",monospace;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+#out .dr{display:grid;grid-template-columns:1fr}#out .dtbl.side .dr,#out .dr.hdr{grid-template-columns:1fr 1fr}
+#out .dr.hdr .dc{font-weight:600;color:var(--silver);padding:2px 6px}
+#out .dc{display:flex;gap:8px;min-width:0;white-space:pre-wrap;word-break:break-all;padding:0 6px}
+#out .dc .ln{color:var(--muted);min-width:38px;text-align:right;user-select:none;flex:none}
+#out .k-insert .right,#out .dtbl.uni .k-insert .dc{background:rgba(56,227,86,.12)}
+#out .k-delete .left,#out .dtbl.uni .k-delete .dc{background:rgba(255,70,80,.14)}
+#out .k-change .left{background:rgba(255,70,80,.10)}#out .k-change .right{background:rgba(253,212,5,.12)}
+#out .dc.empty{background:repeating-linear-gradient(45deg,transparent 0 6px,rgba(255,255,255,.03) 6px 12px)}
+#out .dr.cur{outline:1px solid var(--red2)}
+#out mark{background:rgba(253,212,5,.25);color:var(--text);border-radius:2px}
 #out.secout{font:13px/1.45 inherit;font-family:inherit;white-space:normal;word-break:normal}
 #out .secscore{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);margin-bottom:6px}
 #out .secscore .big{font-size:22px;font-weight:700;color:var(--red2)}
@@ -215,7 +226,7 @@ header .name{background:linear-gradient(90deg,#FA160B,#FD8201,#FDD405,#38E356,#1
         <input type="text" id="fr" placeholder="Sostituisci con" spellcheck="false" aria-label="Sostituisci con">
         <button class="btn" id="fprev" title="Precedente (Maiusc+Invio)">&#8593;</button><button class="btn" id="fnext" title="Successivo (Invio)">&#8595;</button>
         <button class="btn" id="frep">Sostituisci</button><button class="btn" id="fall">Sostituisci tutto</button>
-        <label><input type="checkbox" id="fcs"> Maiuscole</label><label><input type="checkbox" id="fww"> Parola intera</label><span class="cnt" id="fcnt"></span>
+        <label><input type="checkbox" id="fcs"> Maiuscole</label><label><input type="checkbox" id="fww"> Parola intera</label><label title="Espressione regolare JavaScript; nella sostituzione $1, $2… sono i gruppi"><input type="checkbox" id="fre"> Regex</label><span class="cnt" id="fcnt"></span>
         <button class="btn" id="fclose" title="Chiudi (Esc)">&times;</button>
       </div>
       <div id="editwrap">

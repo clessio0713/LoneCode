@@ -651,6 +651,12 @@ mod page_tests {
             "ogni file JS incluso una volta sola"
         );
         assert_eq!(PAGE.matches("function cloneDialog").count(), 1);
+        assert_eq!(
+            PAGE.matches("onclick: cloneDialog").count()
+                + PAGE.matches("onclick: () => cloneDialog()").count(),
+            1,
+            "«Clona repository…» compare solo nel gruppo Repository di Utili"
+        );
         assert!(
             PAGE.contains("Repository recenti…") && PAGE.contains("function utiliRepoGroup"),
             "Clona/Recenti vivono in Utili"

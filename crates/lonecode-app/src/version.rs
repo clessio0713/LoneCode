@@ -87,7 +87,10 @@ mod tests {
     #[test]
     fn window_crate_has_the_same_version_as_the_workspace() {
         let w = include_str!("../../../window/Cargo.toml");
-        assert!(w.contains(&format!("version = \"{}\"", crate::VERSION)), "window/Cargo.toml va allineato alla versione del workspace");
+        assert!(
+            w.contains(&format!("version = \"{}\"", crate::VERSION)),
+            "window/Cargo.toml va allineato alla versione del workspace"
+        );
     }
 
     #[test]

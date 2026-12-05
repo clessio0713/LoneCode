@@ -209,11 +209,8 @@ function gitExtras(f, st, dir) {
       try { toast(await call("git_merge", {dir, name: sel.value, author: a.name, email: a.email, confirm: "1"})); } catch (e) { await showText("Merge", e.message, false); } refresh();
     }}));
   }
-  f.appendChild(el("div", {className: "row2"}, [
-    el("button", {className: "btn", textContent: "Cronologia…", onclick: () => gitHistory(dir)}),
-    el("button", {className: "btn", textContent: "Clona repository…", onclick: cloneDialog}),
-    el("button", {className: "btn", textContent: "Recenti…", onclick: recentReposDialog})
-  ]));
+  // Clona e Recenti stanno nel gruppo «Repository» in cima alla scheda Utili
+  f.appendChild(el("div", {className: "row2"}, [el("button", {className: "btn", textContent: "Cronologia…", onclick: () => gitHistory(dir)})]));
 }
 /* pulsanti per un file in conflitto */
 function gitConflictButtons(row, dir, path, st, f) {
@@ -266,6 +263,8 @@ function utiliRepoGroup(f) {
   f.appendChild(el("button", {className: "btn", textContent: "Clona repository…", title: "Scarica una repository Git (GitHub, GitLab, Bitbucket…)", onclick: () => cloneDialog()}));
   f.appendChild(el("button", {className: "btn", textContent: "Repository recenti…", onclick: () => recentReposDialog()}));
   f.appendChild(el("button", {className: "btn", textContent: "Apri repository locale…", onclick: () => openRepoLocal()}));
-  f.appendChild(el("div", {className: "grp", textContent: "Altri strumenti", style: "margin:6px 0 2px"}));
-  f.appendChild(el("button", {className: "btn", textContent: "Aggiornamenti…", title: "Controlla, scarica e installa nuove versioni di LoneCode (solo quando lo chiedi)", onclick: () => updateDialog()}));
+  // «Altri strumenti» sta sempre in fondo (order nel contenitore flex), dopo «Gestione Git»
+  f.appendChild(el("div", {style: "order:99;display:flex;flex-direction:column;gap:7px"}, [
+    el("div", {className: "grp", textContent: "Altri strumenti", style: "margin:6px 0 2px"}),
+    el("button", {className: "btn", textContent: "Aggiornamenti…", title: "Controlla, scarica e installa nuove versioni di LoneCode (solo quando lo chiedi)", onclick: () => updateDialog()})]));
 }

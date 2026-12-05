@@ -16,6 +16,12 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 pub const LIST_NAME: &str = "file_installati.txt";
+
+/// Programmi incorporati nell'installatore al momento della compilazione
+/// (vuoto se compilato senza LONECODE_PAYLOAD_DIR: allora si copia dalla cartella).
+pub mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/payload.rs"));
+}
 pub const UNINSTALLER: &str = "Uninstall.exe";
 
 /// File che l'installatore copia dalla cartella in cui si trova (se esistono).
@@ -228,10 +234,23 @@ pub fn install_files(
     self_exe: &Path,
     version: &str,
 ) -> Result<List, InstallError> {
-    if !src.join("LoneCode-App.exe").is_file() && !src.join("LoneCode-IDE.exe").is_file() {
+    install_files_with(embedded::FILES, src, dir, self_exe, version)
+}
+
+/// Come `install_files`, con i programmi incorporati passati esplicitamente (test).
+pub fn install_files_with(
+    emb: &[(&str, &[u8])],
+    src: &Path,
+    dir: &Path,
+    self_exe: &Path,
+    version: &str,
+) -> Result<List, InstallError> {
+    let has_app =
+        |n: &str| emb.iter().any(|(e, _)| *e == n) || (emb.is_empty() && src.join(n).is_file());
+    if !has_app("LoneCode-App.exe") && !has_app("LoneCode-IDE.exe") {
         return Err(InstallError::Other(format!("nella cartella «{}» non trovo LoneCode-App.exe: esegui prima build-windows.bat e avvia l'installatore da lì", src.display())));
     }
-    if lower(src) == lower(dir) {
+    if emb.is_empty() && lower(src) == lower(dir) {
         return Err(InstallError::Other("la cartella di installazione è la stessa da cui parte l'installatore: scegline un'altra".into()));
     }
     if let Err(e) = fs::create_dir_all(dir) {
@@ -254,29 +273,47 @@ pub fn install_files(
     let mut list = read_list(dir).unwrap_or_default();
     list.version = version.to_string();
     list.dir = dir.to_path_buf();
-    let mut copies: Vec<(PathBuf, PathBuf)> = PAYLOAD
-        .iter()
-        .map(|n| (src.join(n), dir.join(n)))
-        .filter(|(s, _)| s.is_file())
-        .collect();
-    copies.push((self_exe.to_path_buf(), dir.join(UNINSTALLER)));
+    // origine di ogni file: incorporato nell'installatore oppure dalla cartella
+    enum Src<'a> {
+        Disk(PathBuf),
+        Bytes(&'a [u8]),
+    }
+    let mut copies: Vec<(Src, PathBuf)> = if emb.is_empty() {
+        PAYLOAD
+            .iter()
+            .map(|n| (src.join(n), dir.join(n)))
+            .filter(|(s, _)| s.is_file())
+            .map(|(s, d)| (Src::Disk(s), d))
+            .collect()
+    } else {
+        emb.iter()
+            .filter(|(n, _)| PAYLOAD.contains(n))
+            .map(|(n, b)| (Src::Bytes(b), dir.join(n)))
+            .collect()
+    };
+    copies.push((Src::Disk(self_exe.to_path_buf()), dir.join(UNINSTALLER)));
     for (s, d) in copies {
         list.add_file(d.clone());
         write_list(dir, &list)
             .map_err(|e| InstallError::Other(format!("non riesco a scrivere {LIST_NAME}: {e}")))?;
         let tmp = d.with_extension("lonecode-new");
-        fs::copy(&s, &tmp).and_then(|_| {
-            let _ = fs::remove_file(&d);
-            fs::rename(&tmp, &d)
-        })
-        .map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            if e.kind() == io::ErrorKind::PermissionDenied {
-                InstallError::Other(format!("non riesco a sostituire «{}»: forse LoneCode è aperto. Chiudilo e riprova.", d.display()))
-            } else {
-                InstallError::Other(format!("copia di «{}»: {e}", d.display()))
-            }
-        })?;
+        let written = match &s {
+            Src::Disk(p) => fs::copy(p, &tmp).map(|_| ()),
+            Src::Bytes(b) => fs::write(&tmp, b),
+        };
+        written
+            .and_then(|_| {
+                let _ = fs::remove_file(&d);
+                fs::rename(&tmp, &d)
+            })
+            .map_err(|e| {
+                let _ = fs::remove_file(&tmp);
+                if e.kind() == io::ErrorKind::PermissionDenied {
+                    InstallError::Other(format!("non riesco a sostituire «{}»: forse LoneCode è aperto. Chiudilo e riprova.", d.display()))
+                } else {
+                    InstallError::Other(format!("copia di «{}»: {e}", d.display()))
+                }
+            })?;
     }
     Ok(list)
 }
@@ -495,6 +532,29 @@ mod tests {
             matches!(install_files(&empty, &d.join("X"), &setup, "0.1.16"), Err(InstallError::Other(e)) if e.contains("build-windows"))
         );
         assert!(!d.join("X").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn all_in_one_installer_writes_embedded_programs() {
+        let d = tmp("emb");
+        let setup = d.join("LoneCode-Setup.exe");
+        fs::write(&setup, "setup con dentro tutto").unwrap();
+        let emb: &[(&str, &[u8])] = &[
+            ("LoneCode-App.exe", b"APP"),
+            ("lonecode.exe", b"CLI"),
+            ("altro.dll", b"no"),
+        ];
+        // nessuna cartella di origine: basta l'installatore
+        let dest = d.join("LoneCode");
+        let l = install_files_with(emb, &d.join("non-esiste"), &dest, &setup, "0.1.16").unwrap();
+        assert_eq!(fs::read(dest.join("LoneCode-App.exe")).unwrap(), b"APP");
+        assert_eq!(fs::read(dest.join("lonecode.exe")).unwrap(), b"CLI");
+        assert!(
+            !dest.join("altro.dll").exists(),
+            "solo i nomi del pacchetto"
+        );
+        assert_eq!(l.files.len(), 3, "App, CLI e Uninstall.exe");
         let _ = fs::remove_dir_all(&d);
     }
 

@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.21
+# LoneCode v.0.1.22
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.21» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.22» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -64,6 +64,13 @@ Scheda **Catalogo** in basso: oltre 70 linguaggi divisi in categorie, che si pos
 - gli strumenti necessari, ciascuno con ✓ (trovato) o ✗ (manca) e la voce di «Compilatori e interpreti» da cui installarlo.
 
 Tutto viene dalle stesse tabelle che usano le funzioni vere. Clic sul nome = nuovo file di quel linguaggio. Dalla barra in basso (nome del linguaggio) si cambia il linguaggio di una scheda. Tutte le estensioni del Catalogo hanno i colori della sintassi, tranne i formati di solo testo (CSV, reStructuredText, AsciiDoc).
+
+## Funzioni in stile Notepad++ (punto 7 del Prompt Master)
+
+- **Sostituisci nei file trovati** (scheda Cerca): usa gli stessi criteri della ricerca (maiuscole, parola intera, espressione regolare con $1, $2…). Prima di cambiare qualcosa mostra l'anteprima: i file, il numero di sostituzioni e le differenze. I file chiusi vengono salvati e la versione precedente resta nella Cronologia del file. I file aperti cambiano solo nell'editor (Ctrl+Z annulla). Un file cambiato nel frattempo da un altro programma non viene toccato.
+- **Operazioni sulle righe** (palette dei comandi; sulle righe selezionate o su tutto il file): ordina A→Z e Z→A, rimuovi le righe doppie, rimuovi le righe vuote, togli gli spazi a fine riga, unisci le righe (Ctrl+J), MAIUSCOLE (Ctrl+Maiusc+U), minuscole (Ctrl+U), Iniziali Maiuscole. Si annullano con Ctrl+Z.
+- **Segnalibri:** Ctrl+F2 mette o toglie il segnalibro (segno azzurro nel margine); Alt+F2 porta al successivo, Alt+Maiusc+F2 al precedente; dalla palette anche l'elenco e «togli tutti».
+- **Schede:** si riordinano anche trascinandole.
 
 ## Crea programma (da distribuire)
 

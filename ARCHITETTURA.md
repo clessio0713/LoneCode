@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.21». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.22». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -300,4 +300,12 @@ Prepara `dist\Nome` accanto al progetto con il programma in versione Release e i
 - «Pulisci codice»: agisce solo sulla scheda attiva, chiede conferma e non tocca il file sul disco. Si annulla con Ctrl+Z o con «Annulla» nel messaggio. Prima di svuotare salva una copia nella bozza di recupero. **Corretto:** con il salvataggio automatico acceso, l'editor vuoto veniva salvato sul disco dopo pochi secondi. Adesso aspetta (`t.clearHold`) finché non riprendi a scrivere o salvi tu.
 - Palette: aggiunti «Vista: cambia tema…» e «Vista: pannello Debug», chiesti dal punto 8.1. Il comando dei parametri spiega cosa fare se il cursore non è dentro una chiamata.
 - Doppioni voluti: nelle Impostazioni ci sono collegamenti a Catalogo, Compilatori e Aggiornamenti, che fanno da menu. La palette elenca tutti i comandi.
+
+### 9.18 Punto 7 del Prompt Master: Notepad++
+
+Già presenti prima: ricerca nel file e nei file, selezione multipla e a colonna, macro, Confronta, codifiche, fine riga, caratteri speciali, temi e personalizzazione, schede (menu col tasto destro, riapri l'ultima chiusa, chiudi le altre), file grandi (fino a 16 MB; oltre 200 KB i colori si spengono e lo dice la barra in basso).
+Aggiunto in `js_p7.js`:
+- `replaceInFiles` usa la regex costruita da `SRCH`. Legge i file chiusi con `open` e li scrive con `save` (controllo `mtime` + cronologia locale). Per i file aperti attiva la loro scheda e fa `replaceRange` (un passo di annulla). Si rifiuta se la ricerca è parziale o vecchia.
+- `linesOp` lavora sulle righe e conserva l'a capo finale. Segnalibri in `t.marks` (`bmGutter` nel margine). Schede trascinabili (`tabDragInstall`).
+- Plugin: le estensioni sono elencate e controllate, ma non vengono eseguite. Manca il motore isolato (WebAssembly), che non c'è senza rete e senza dipendenze nuove. Resta un limite dichiarato.
 

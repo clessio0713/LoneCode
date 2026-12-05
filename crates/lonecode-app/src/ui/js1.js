@@ -317,6 +317,7 @@ function renderTabs() {
     d.appendChild(x); d.onclick = () => activate(i);
     d.onauxclick = (e) => { if (e.button === 1) closeTab(i); };
     d.oncontextmenu = (e) => { e.preventDefault(); tabMenu(i, e); };
+    if (typeof tabDragInstall === "function") tabDragInstall(d, i);
     bar.appendChild(d);
   });
   const t = curTab();
@@ -559,7 +560,8 @@ function gutter() {
   const nums = t.vmap || null, n = nums ? nums.length : t.text.split("\n").length;
   const key = nums ? nums.join(",") : n;
   if (key !== gutN) { gutN = key; const a = new Array(n); for (let i = 0; i < n; i++) a[i] = nums ? nums[i] : i + 1; gt.textContent = a.join("\n"); }
-  g.querySelectorAll(".bp,.arrow,.fold,.pm").forEach((x) => x.remove());
+  g.querySelectorAll(".bp,.arrow,.fold,.pm,.bm").forEach((x) => x.remove());
+  if (typeof bmGutter === "function") bmGutter(g, t);
   if (typeof probGutter === "function") probGutter(g, t);
   t.bps.forEach((ln) => { const r = lineToRow(t, ln); if (r >= 0 && r < n) g.appendChild(el("div", {className: "bp", style: "top:" + (E.padT + r * E.lh) + "px", title: "Breakpoint alla riga " + ln})); });
   if (typeof dbgMark === "function") dbgMark(g, t);

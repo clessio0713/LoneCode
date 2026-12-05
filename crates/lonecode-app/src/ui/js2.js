@@ -305,7 +305,7 @@ function formSearch(f) {
   };
   q.onkeydown = (e) => { if (e.key === "Enter") go(); };
   if (SEARCH_PRESET) { q.value = SEARCH_PRESET.q; ww.checked = !!SEARCH_PRESET.ww; ci.checked = false; re.checked = false; SEARCH_PRESET = null; setTimeout(go, 0); }
-  f.appendChild(el("div", {className: "row"}, [el("button", {className: "btn primary", textContent: "Cerca nei file", onclick: go}), stop]));
+  f.appendChild(el("div", {className: "row"}, [el("button", {className: "btn primary", textContent: "Cerca nei file", onclick: go}), stop, el("button", {className: "btn", textContent: "Sostituisci nei file trovati…", title: "Sostituisce il testo cercato in tutti i file trovati, con anteprima e conferma", onclick: () => replaceInFiles()})]));
   f.appendChild(el("div", {className: "note", textContent: "Clic su un risultato: apre il file a quella riga. Nel file aperto: Ctrl+F cerca, Ctrl+H sostituisce (annullabile con Ctrl+Z)."}));
   if (SRCH.last) renderSearch();
   setTimeout(() => q.focus(), 0);

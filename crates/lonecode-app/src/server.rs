@@ -34,6 +34,7 @@ const PAGE: &str = concat!(
     include_str!("ui/js_p8.js"),
     include_str!("ui/js_p9.js"),
     include_str!("ui/js_p12.js"),
+    include_str!("ui/js_p13.js"),
     include_str!("ui/js_sec.js"),
     include_str!("ui/js_edit.js"),
     include_str!("ui/js_lsp.js"),
@@ -717,6 +718,20 @@ mod page_tests {
             "{out}{}",
             String::from_utf8_lossy(&o.stderr)
         );
+    }
+
+    /// Il JavaScript sta in un solo <script>: un «</script>» dentro una stringa lo
+    /// chiuderebbe a metà e fermerebbe tutta l'interfaccia (va scritto «<\/script>»).
+    #[test]
+    fn javascript_never_closes_the_script_tag_early() {
+        assert_eq!(PAGE.matches("</script>").count(), 1);
+        let open = PAGE.find("<script").unwrap();
+        let close = PAGE.find("</script>").unwrap();
+        assert!(
+            PAGE.len() - close < 40,
+            "</script> deve essere solo alla fine"
+        );
+        assert!(open < close);
     }
 
     /// Punto 6: un solo pulsante Esegui (accanto a Salva ed Esci) e «Pulisci codice»

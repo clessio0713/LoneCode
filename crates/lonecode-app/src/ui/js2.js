@@ -251,7 +251,7 @@ let tool = TOOLS[0];
 function openTool(id) { const t = TOOLS.find((x) => x.id === id); if (!t) return; tool = t; buildTabs(); buildForm(); }
 function buildTabs() {
   const bar = $("ttabs"); bar.textContent = "";
-  TOOLS.forEach((t) => bar.appendChild(el("div", {className: "tt" + (t === tool ? " on" : ""), textContent: t.label, onclick: () => { tool = t; buildTabs(); buildForm(); }})));
+  TOOLS.filter((t) => typeof toolVisible !== "function" || toolVisible(t.id)).forEach((t) => bar.appendChild(el("div", {className: "tt" + (t === tool ? " on" : ""), textContent: t.label, onclick: () => { tool = t; buildTabs(); buildForm(); }})));
 }
 function buildForm() {
   const f = $("tform"); f.textContent = ""; $("out").classList.remove("secout");
@@ -426,6 +426,7 @@ function tabText(t) { return t.ta ? t.ta.value : t.text; }
 /* ---------- Git ---------- */
 const GIT = {state: null};
 async function formGit(f) {
+  if (typeof modeNow === "function" && modeNow() === "beginner") { utiliBeginner(f); return; }
   const dir = cwd; f.textContent = "";
   utiliRepoGroup(f);
   if (!dir) { f.appendChild(el("div", {className: "note", textContent: "Imposta una cartella di lavoro per usare la gestione Git."})); return; }

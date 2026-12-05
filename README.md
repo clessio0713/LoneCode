@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.27
+# LoneCode v.0.1.28
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.27» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.28» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -97,6 +97,14 @@ Tutto viene dalle stesse tabelle che usano le funzioni vere. Clic sul nome = nuo
 - **Riferimenti rapidi:** Python, JavaScript, C, Rust, Git, SQL, espressioni regolari.
 
 «Prendi dall'editor» usa il testo selezionato (o tutto il file); «Inserisci nell'editor» rimette il risultato al suo posto (Ctrl+Z annulla).
+
+## Tre modalità: Developer, Education, Beginner (punto 13 del Prompt Master)
+
+La modalità si cambia con un clic sull'etichetta accanto alla versione, in alto a sinistra (anche dalla palette o dalle Impostazioni). Il programma è lo stesso: cambiano solo cosa si vede e quanto aiuto arriva. I file, i progetti e le impostazioni restano uguali.
+- **Developer** (predefinita): tutto, come prima. Le spiegazioni degli errori si possono accendere nelle Impostazioni.
+- **Education:** tutto, più le spiegazioni in italiano degli errori nel pannello Problemi, gli esempi commentati, i riferimenti rapidi e la guida «Primi passi».
+- **Beginner:** interfaccia semplificata. Restano Cerca, Utili e Catalogo in basso; Funzioni, Cronologia, Problemi e Anteprima a destra; Git, sicurezza, snapshot, debugger e test sono nascosti. Ci sono la guida «Primi passi» (si apre la prima volta), gli esempi commentati (Python, JavaScript, C, C++, Java, C#, Rust, HTML), le spiegazioni degli errori e un suggerimento su cosa fare dopo (salva → esegui → guarda l'errore).
+- **Nuovo progetto da modello** (per tutte le modalità): Python, Python con test, pagina web, C, C++, Java, Node.js, Rust (Cargo).
 
 ## Crea programma (da distribuire)
 

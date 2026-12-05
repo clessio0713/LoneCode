@@ -7,7 +7,8 @@ function renderRight() {
   if ($("rside").hidden) return;
   $("rside").classList.toggle("wide", rtab === "prev");
   const bar = $("rtabs"); bar.textContent = "";
-  RT.forEach(([id, l]) => bar.appendChild(el("div", {className: "rt" + (id === rtab ? " on" : ""), textContent: l, onclick: () => { rtab = id; renderRight(); }})));
+  if (typeof rightVisible === "function" && !rightVisible(rtab)) rtab = "func";
+  RT.filter(([id]) => typeof rightVisible !== "function" || rightVisible(id)).forEach(([id, l]) => bar.appendChild(el("div", {className: "rt" + (id === rtab ? " on" : ""), textContent: l, onclick: () => { rtab = id; renderRight(); }})));
   const b = $("rbody"); b.textContent = "";
   ({func: rFunc, hist: rHist, task: rTask, dbg: rDbg2, ext: rExt, prob: rProb, test: rTest, prev: rPrev}[rtab])(b);
 }
@@ -123,10 +124,11 @@ async function rExt(b) {
 function onTabShown() { renderRight(); clearTimeout(rtimer); }
 function onEdited(t) {
   previewEdited(t);
+  if (isDirty(t) && !t._bhDirty) { t._bhDirty = true; beginnerHint("dirty"); }
   clearTimeout(rtimer); if (!$("rside").hidden && rtab === "func") rtimer = setTimeout(renderRight, 700);
   clearTimeout(t.dTimer); t.dTimer = setTimeout(() => { if (isDirty(t)) api("draft_save", {path: t.path, content: t.text}).catch(() => {}); }, 2500);
 }
-function onSaved(t) { if (typeof SRCH !== "undefined" && SRCH.last) SRCH.dirty = true; clearTimeout(t.dTimer); api("draft_clear", {path: t.path}).catch(() => {}); if (!$("rside").hidden) renderRight(); if (tool.id === "git") buildForm(); }
+function onSaved(t) { t._bhDirty = false; beginnerHint("saved"); if (typeof SRCH !== "undefined" && SRCH.last) SRCH.dirty = true; clearTimeout(t.dTimer); api("draft_clear", {path: t.path}).catch(() => {}); if (!$("rside").hidden) renderRight(); if (tool.id === "git") buildForm(); }
 function onCwd() { loadTasks(); projectLoad(); renderRight(); if (tool.id === "git" || tool.id === "snap" || tool.id === "cat" || tool.id === "scan" || tool.id === "search") buildForm(); }
 
 /* ---------- controllo modifiche esterne ---------- */
@@ -175,6 +177,7 @@ const CMDS = [
   ["probnext", "Vai al problema successivo nel file", "F8", () => probGo(1)], ["probprev", "Vai al problema precedente nel file", "Shift+F8", () => probGo(-1)],
   ["msnext", "Modifica: selezione multipla — aggiungi la prossima occorrenza", "Ctrl+D", () => msNext(false)], ["msall", "Modifica: selezione multipla — tutte le occorrenze", "Ctrl+Shift+L", () => msNext(true)],
   ["undo", "Modifica: annulla", "", () => { const a = edTa(); if (a) { a.focus(); document.execCommand("undo"); } }], ["redo", "Modifica: ripeti", "", () => { const a = edTa(); if (a) { a.focus(); document.execCommand("redo"); } }],
+  ["mode", "Modalità di utilizzo (Developer / Education / Beginner)…", "", modeDialog], ["guide", "Aiuto: Primi passi (guida per chi inizia)", "", guideDialog], ["examples", "Aiuto: esempi commentati…", "", examplesDialog],
   ["tools", "Strumenti per sviluppatori…", "", () => toolsDialog()], ["calc", "Strumenti: calcolatrice", "", () => toolsDialog("Calcolatrice")], ["units", "Strumenti: convertitore di unità", "", () => toolsDialog("Unità")],
   ["jsontool", "Strumenti: JSON (controlla, formatta, CSV)", "", () => toolsDialog("JSON")], ["xmltool", "Strumenti: XML (controlla, formatta)", "", () => toolsDialog("XML")], ["sqltool", "Strumenti: SQL (formatta)", "", () => toolsDialog("SQL")],
   ["enctool", "Strumenti: Base64, URL, HTML, hash, UUID, maiuscole/minuscole", "", () => toolsDialog("Testo e codifiche")], ["gentool", "Strumenti: generatore di classi/strutture", "", () => toolsDialog("Generatore di codice")], ["quickref", "Aiuto: riferimenti rapidi (Python, JS, C, Rust, Git, SQL, regex)", "", () => toolsDialog("Riferimenti rapidi")],
@@ -270,6 +273,8 @@ async function settingsDialog() {
     el("div", {className: "note", textContent: "Argomenti, cartella e variabili si impostano per singolo file e restano salvati nel progetto."})]);
   section("Catalogo linguaggi e compilatori", [el("div", {className: "row"}, [link("Catalogo linguaggi", () => openTool("cat")), link("Compilatori e interpreti…", compilersDialog)]),
     el("div", {className: "note", textContent: "Il Catalogo mostra quali compilatori e interpreti sono installati (✓ = trovato nel PATH). LoneCode non installa nulla da solo."})]);
+  section("Modalità di utilizzo", [el("div", {className: "row"}, [el("span", {textContent: "Adesso: " + MODES[modeNow()].label}), link("Cambia modalità…", modeDialog), link("Primi passi", guideDialog)]), bool("explainErrors", "Spiega gli errori in italiano anche in modalità Developer"),
+    el("div", {className: "note", textContent: "Developer: tutto. Education: tutto + spiegazioni ed esempi. Beginner: interfaccia semplificata con guida e suggerimenti."})]);
   section("Comportamento generale", [bool("reopenLast", "All'avvio riapri l'ultima cartella di lavoro"), bool("restoreTabs", "All'avvio riapri le schede della sessione precedente"),
     text("defaultDir", "Cartella di lavoro predefinita (vuoto = cartella personale)", "es. C:\\Users\\Nome\\Progetti"),
     el("div", {className: "note", textContent: "Le bozze non salvate vengono comunque recuperate dopo una chiusura imprevista. Il salvataggio automatico si sceglie nella sezione dell'editor (spento, dopo alcuni secondi o quando cambi finestra)."})]);
@@ -338,7 +343,8 @@ async function openStartupFiles() {
 }
 async function newProjectDialog() {
   const parent = txt("Cartella in cui crearlo", SET().defaultDir || (cwd ? dirOf(cwd) : "")), name = txt("Nome del progetto");
-  const v = await dialog("Nuovo progetto", [labelOf("Dove", parent), labelOf("Nome", name), el("div", {className: "note", textContent: "Crea una cartella nuova (mai sovrascritta se esiste già) e la apre come cartella di lavoro. Le impostazioni del progetto (configurazioni di esecuzione, breakpoint) restano in .lonecode/project.json."})],
+  const tpl = el("select", {}, Object.keys(PROJECT_TEMPLATES).map((k) => el("option", {value: k, textContent: k})));
+  const v = await dialog("Nuovo progetto", [labelOf("Dove", parent), labelOf("Nome", name), labelOf("Modello", tpl), el("div", {className: "note", textContent: "Crea una cartella nuova (mai sovrascritta se esiste già) e la apre come cartella di lavoro. Le impostazioni del progetto (configurazioni di esecuzione, breakpoint) restano in .lonecode/project.json."})],
     [{label: "Annulla", value: null}, {label: "Crea", cls: "primary", value: true, check: async () => { if (!parent.value.trim() || !/^[^\\/:*?"<>|]+$/.test(name.value.trim())) { toast("Servono la cartella e un nome valido (senza \\ / : * ? \" < > |)."); return false; } return true; }}]);
   if (!v) return;
   if (tabs.some(isDirty) && !(await confirmBox("Modifiche non salvate", "Ci sono file con modifiche non salvate. Restano aperti nelle schede: salvali quando vuoi.", "Continua"))) return;
@@ -346,8 +352,10 @@ async function newProjectDialog() {
   try {
     await call("create", {dir: parent.value.trim(), name: name.value.trim(), kind: "dir"});
     await setCwd(dir);
-    await call("proj_set", {dir, name: "project", data: JSON.stringify({name: name.value.trim(), created: Date.now()})});
-    toast("Progetto «" + name.value.trim() + "» creato."); renderSide();
+    await call("proj_set", {dir, name: "project", data: JSON.stringify({name: name.value.trim(), created: Date.now(), template: tpl.value})});
+    const first = await writeTemplate(dir, PROJECT_TEMPLATES[tpl.value] || {});
+    if (first) await openFile(first);
+    toast("Progetto «" + name.value.trim() + "» creato" + (first ? " dal modello «" + tpl.value + "»" : "") + "."); renderSide();
   } catch (e) { showMsg(e.message); }
 }
 // Diagnostica locale: errori interni dell'interfaccia e stato dei componenti. Niente esce dal PC.

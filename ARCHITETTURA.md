@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.27». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.28». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -350,4 +350,11 @@ Aggiunto:
 - `QUICKREF` contiene i riferimenti rapidi.
 
 Test: `tests_js/strumenti.test.js` (eseguito con Node.js dal test Rust `developer_tools_functions_pass_their_js_tests`, se Node.js c'è) + prova sull'interfaccia vera (XML formattato e rimesso nell'editor, SHA-256 di «abc», calcolatrice).
+
+### 9.24 Punto 13 del Prompt Master: tre modalità
+
+- `js_p13.js`: l'impostazione `mode` sta nel profilo attivo e vale `developer` di default. `applyMode`, chiamato da `applySettings`, imposta `body[data-mode]` e l'etichetta `#modeb`, e ricostruisce le schede in basso (`toolVisible`) e quelle a destra (`rightVisible`). In Beginner Utili mostra `utiliBeginner`. Lo stato e il codice che lavora sono gli stessi per tutte le modalità: cambia solo cosa si vede.
+- Aiuti: `guideDialog` (passi con azioni vere), `examplesDialog` (crea un file nuovo, mai sovrascrive), `PROJECT_TEMPLATES` + `writeTemplate` in «Nuovo progetto», `explainError` (tabella `ERRX` con circa 40 messaggi comuni di Python, JS, C/C++, Java, C#, Rust, Go) mostrato nel pannello Problemi quando `modeExplains()`, `beginnerHint` (prossimo passo).
+- **Errore trovato e corretto:** la stringa «</script>» dentro il modello della pagina web chiudeva il tag `<script>` della pagina e fermava tutta l'interfaccia. Ora è scritta «<\/script>», e il test `javascript_never_closes_the_script_tag_early` lo impedisce per il futuro.
+- Il laboratorio didattico (esercizi, verifiche, strumenti per docenti) è il punto 14: per ora Education non mostra pulsanti per funzioni che ancora non esistono.
 

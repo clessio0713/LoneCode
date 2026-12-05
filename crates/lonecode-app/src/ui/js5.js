@@ -29,6 +29,7 @@ function probSet(src, file, items) {
 // Errore di Esegui (output del programma o della compilazione) → problemi con file e riga.
 function probFromRun(file, text, ok) {
   const ext = (file.split(".").pop() || "").toLowerCase();
+  if (typeof beginnerHint === "function") beginnerHint(ok ? "ok" : "error");
   if (ok) { probSet("Esegui", file, []); return; }
   let items = parseDiag(text, ext, dirOf(file));
   if (ext === "py" && !items.length) {   // traceback: l'ultimo «File …, line N»
@@ -118,6 +119,8 @@ function rProb(b) {
     const row = el("div", {className: "item", title: p.msg}, [el("span", {textContent: (p.level === "error" ? "✖ " : p.level === "warning" ? "⚠ " : "ℹ ") + baseName(p.path) + ":" + p.line + (p.col ? ":" + p.col : "") + "  " + p.msg.slice(0, 70) + "  · " + (p.src || "Diagnostica"), onclick: () => openProblem(p), style: "flex:1"})]);
     if (p.fixes && p.fixes.length) row.appendChild(el("button", {className: "btn sm", textContent: "Correggi", title: "Applica la correzione proposta dal compilatore (con anteprima)", onclick: () => applyRustFix(p)}));
     b.appendChild(row);
+    const ex = typeof modeExplains === "function" && modeExplains() ? explainError(p.msg) : null;
+    if (ex) b.appendChild(el("div", {className: "note", style: "margin:-2px 0 6px 18px;color:var(--silver)", textContent: "💡 " + ex}));
   });
   if (PROB.resolved.length) {
     const d = el("details", {}, [el("summary", {textContent: "Risolti di recente (" + PROB.resolved.length + ")"})]);

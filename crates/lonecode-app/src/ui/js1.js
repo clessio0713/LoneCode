@@ -149,6 +149,7 @@ function applySettings() {
   let st = $("dyn"); if (!st) { st = el("style", {id: "dyn"}); document.head.appendChild(st); }
   st.textContent = "#code pre,#code textarea{tab-size:" + s.tab + "}";
   if (typeof applyTheme === "function") applyTheme(); measure(); refreshView(); if (typeof buildKeymap === "function") buildKeymap();
+  if (typeof applyMode === "function") applyMode();
 }
 
 /* ---------- misure dell'editor ---------- */

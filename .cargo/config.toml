@@ -1,0 +1,5 @@
+# Su Windows (MSVC) il runtime C viene incluso dentro gli .exe: cosi LoneCode
+# parte anche sui PC senza "Microsoft Visual C++ Redistributable" installato.
+# Vale anche per window\ quando si compila dalla cartella principale.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

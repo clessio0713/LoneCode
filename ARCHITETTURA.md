@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.22». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.23». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -308,4 +308,11 @@ Aggiunto in `js_p7.js`:
 - `replaceInFiles` usa la regex costruita da `SRCH`. Legge i file chiusi con `open` e li scrive con `save` (controllo `mtime` + cronologia locale). Per i file aperti attiva la loro scheda e fa `replaceRange` (un passo di annulla). Si rifiuta se la ricerca è parziale o vecchia.
 - `linesOp` lavora sulle righe e conserva l'a capo finale. Segnalibri in `t.marks` (`bmGutter` nel margine). Schede trascinabili (`tabDragInstall`).
 - Plugin: le estensioni sono elencate e controllate, ma non vengono eseguite. Manca il motore isolato (WebAssembly), che non c'è senza rete e senza dipendenze nuove. Resta un limite dichiarato.
+
+### 9.19 Punto 8 del Prompt Master: VS Code
+
+Già presenti prima: palette (Ctrl+Maiusc+P), completamento testuale e LSP, informazioni (hover), suggerimento parametri, diagnostica, vai alla definizione/dichiarazione, riferimenti, rinomina, ricerca globale, vai alla riga, F8 tra gli errori, Confronta, terminale integrato (cartella, interruzione, input), attività, debugger, Git, Test Explorer, workspace a più cartelle, Timeline (scheda Cronologia: cronologia locale + snapshot + commit Git), temi e impostazioni. Le estensioni sono elencate ma non vengono eseguite.
+Aggiunto:
+- API `list_files` (`api2.rs`): elenco dei file del progetto. Salta le cartelle generate, si ferma a 20.000 file e a 12 livelli, rifiuta la cartella personale e le cartelle di sistema.
+- `js_p8.js`: `quickPick` è un elenco con filtro «a lettere sparse» (`fuzzyScore`) e frecce. Lo usano `quickOpen` (Ctrl+P, cache di 30 s per cartella) e `gotoSymbol` (Ctrl+Maiusc+O nel file, Ctrl+T nei file aperti, da `symbolsOf`). `localSymbolInfo` è il ripiego dell'hover senza server dei linguaggi.
 

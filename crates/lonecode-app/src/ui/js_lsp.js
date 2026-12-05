@@ -54,7 +54,7 @@ async function lspReferences() {
   return true;
 }
 async function lspHover() {
-  const r = await lspAsk("hover"); if (!r) { toast("Per questo tipo di file non c'è un server dei linguaggi installato."); return; }
+  const r = await lspAsk("hover"); if (!r) { localSymbolInfo(); return; }
   if (r.error) return;
   const t = r.data.text; if (!t) { toast(r.server + ": nessuna informazione per questo simbolo."); return; }
   showText("Informazioni (" + r.server + ")", t, false);

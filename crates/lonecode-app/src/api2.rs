@@ -84,6 +84,7 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "proj_get" => proj_get(p),
         "proj_set" => proj_set(p),
         "cat_list" => cat_list(),
+        "list_files" => list_files(p),
         "cat_info" => (|| crate::catinfo::api(arg(p, "name")?).map(|text| Reply { text }))(),
         "cat_add" => cat_edit(|pr| pr.add_category(arg(p, "label")?).map(|_| ())),
         "cat_rename" => cat_edit(|pr| pr.rename_category(arg(p, "id")?, arg(p, "label")?)),
@@ -918,6 +919,74 @@ fn git_show(p: &Params) -> Res {
     ok(format!(r#"{{"text":{}}}"#, json_str(&o.text)))
 }
 
+// ------------------------------------------------------------------ «Vai al file» (Ctrl+P)
+
+const LIST_SKIP: [&str; 10] = [
+    "target",
+    "node_modules",
+    ".git",
+    ".lonecode-snapshots",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    ".idea",
+];
+const LIST_MAX: usize = 20_000;
+
+/// Elenco dei file del progetto (percorsi relativi con «/»), per aprirli per nome.
+/// Salta le cartelle generate; si ferma a 20.000 file; rifiuta dischi interi,
+/// cartelle di sistema e la cartella personale (troppo grande).
+fn list_files(p: &Params) -> Res {
+    let dir = PathBuf::from(arg(p, "dir")?);
+    if !dir.is_dir() {
+        return Err(format!("{}: cartella non trovata", dir.display()));
+    }
+    match crate::guard::classify(&dir) {
+        crate::guard::Risk::System => return Err(crate::guard::system_refusal(&dir, "l'elenco dei file")),
+        crate::guard::Risk::Home => return Err("La cartella di lavoro è la tua cartella personale: è troppo grande per l'elenco dei file. Apri la cartella del progetto.".into()),
+        crate::guard::Risk::Ok => {}
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut stack = vec![(dir.clone(), 0usize)];
+    let mut truncated = false;
+    while let Some((d, depth)) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&d) else { continue };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                if depth < 12 && !LIST_SKIP.iter().any(|s| name == *s) {
+                    stack.push((e.path(), depth + 1));
+                }
+            } else if ft.is_file() {
+                if out.len() >= LIST_MAX {
+                    truncated = true;
+                    break;
+                }
+                let rel = e
+                    .path()
+                    .strip_prefix(&dir)
+                    .map(|r| r.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_default();
+                out.push(json_str(&rel));
+            }
+        }
+        if truncated {
+            break;
+        }
+    }
+    ok(format!(
+        r#"{{"dir":{},"files":[{}],"truncated":{}}}"#,
+        json_str(&dir.to_string_lossy()),
+        out.join(","),
+        b(truncated)
+    ))
+}
+
 // ------------------------------------------------------------------ ricerca e confronto
 
 static SEARCH_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1487,6 +1556,28 @@ mod tests {
         assert!(t("git_merge_abort", &[("dir", pd)]).is_err());
         t("git_merge_abort", &[("dir", pd), ("confirm", "1")]).unwrap();
         assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "terzo\n");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn list_files_skips_generated_folders_and_refuses_system_dirs() {
+        let (_g, d) = sandbox("listf");
+        fs::create_dir_all(d.join("p/src/deep")).unwrap();
+        fs::create_dir_all(d.join("p/node_modules/x")).unwrap();
+        fs::create_dir_all(d.join("p/target/debug")).unwrap();
+        fs::write(d.join("p/main.py"), "").unwrap();
+        fs::write(d.join("p/src/deep/a b.rs"), "").unwrap();
+        fs::write(d.join("p/node_modules/x/i.js"), "").unwrap();
+        fs::write(d.join("p/target/debug/x"), "").unwrap();
+        let j = call("list_files", &[("dir", d.join("p").to_str().unwrap())]).unwrap();
+        let fl = j.get("files").unwrap();
+        let mut got: Vec<String> = (0..10)
+            .filter_map(|i| fl.idx(i).and_then(|x| x.as_str()).map(str::to_string))
+            .collect();
+        got.sort();
+        assert_eq!(got, vec!["main.py", "src/deep/a b.rs"]);
+        let root = if cfg!(windows) { "C:\\" } else { "/" };
+        assert!(call("list_files", &[("dir", root)]).is_err());
         let _ = fs::remove_dir_all(&d);
     }
 

@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.22
+# LoneCode v.0.1.23
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.22» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.23» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -71,6 +71,13 @@ Tutto viene dalle stesse tabelle che usano le funzioni vere. Clic sul nome = nuo
 - **Operazioni sulle righe** (palette dei comandi; sulle righe selezionate o su tutto il file): ordina A→Z e Z→A, rimuovi le righe doppie, rimuovi le righe vuote, togli gli spazi a fine riga, unisci le righe (Ctrl+J), MAIUSCOLE (Ctrl+Maiusc+U), minuscole (Ctrl+U), Iniziali Maiuscole. Si annullano con Ctrl+Z.
 - **Segnalibri:** Ctrl+F2 mette o toglie il segnalibro (segno azzurro nel margine); Alt+F2 porta al successivo, Alt+Maiusc+F2 al precedente; dalla palette anche l'elenco e «togli tutti».
 - **Schede:** si riordinano anche trascinandole.
+
+## Navigazione in stile VS Code (punto 8 del Prompt Master)
+
+- **Ctrl+P — Vai al file:** si scrive parte del nome (anche a lettere sparse, es. «hlp» trova helpers.js) e si apre il file del progetto. Le cartelle generate sono escluse.
+- **Ctrl+Maiusc+O — Vai al simbolo nel file** (funzioni, classi, variabili); **Ctrl+T** fa lo stesso in tutti i file aperti. Frecce e Invio per scegliere.
+- **Informazioni sul simbolo** (Ctrl+Alt+I): con il server dei linguaggi la risposta è completa; senza, LoneCode mostra la definizione e il commento di documentazione dai file aperti, oppure la descrizione della libreria standard.
+- La **Timeline** è la scheda «Cronologia» del pannello a destra: versioni salvate, snapshot e commit Git del file, ciascuno confrontabile con l'editor.
 
 ## Crea programma (da distribuire)
 

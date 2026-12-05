@@ -1089,7 +1089,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lonecode-app"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "lonecode-audit",
  "lonecode-core",
@@ -1105,37 +1105,37 @@ dependencies = [
 
 [[package]]
 name = "lonecode-audit"
-version = "0.1.22"
+version = "0.1.23"
 
 [[package]]
 name = "lonecode-core"
-version = "0.1.22"
+version = "0.1.23"
 
 [[package]]
 name = "lonecode-diff"
-version = "0.1.22"
+version = "0.1.23"
 
 [[package]]
 name = "lonecode-git"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "lonecode-run",
 ]
 
 [[package]]
 name = "lonecode-plugins"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "lonecode-core",
 ]
 
 [[package]]
 name = "lonecode-run"
-version = "0.1.22"
+version = "0.1.23"
 
 [[package]]
 name = "lonecode-sandbox"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "lonecode-core",
  "lonecode-run",
@@ -1143,22 +1143,22 @@ dependencies = [
 
 [[package]]
 name = "lonecode-search"
-version = "0.1.22"
+version = "0.1.23"
 
 [[package]]
 name = "lonecode-security"
-version = "0.1.22"
+version = "0.1.23"
 
 [[package]]
 name = "lonecode-snapshot"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "lonecode-audit",
 ]
 
 [[package]]
 name = "lonecode-window"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "embed-resource",
  "lonecode-app",

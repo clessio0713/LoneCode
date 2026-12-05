@@ -33,6 +33,133 @@ pub enum Lang {
     Js,
     Java,
     CSharp,
+    /// Linguaggio compilato in un .exe nativo: indice in [`NATIVE`].
+    Native(u8),
+    Kotlin,
+    Scala,
+    VbNet,
+    FSharp,
+    TypeScript,
+    Ruby,
+    Perl,
+    Lua,
+    Php,
+    PowerShell,
+    Racket,
+}
+
+/// Altri linguaggi compilati in un .exe nativo (stesso trattamento di C/C++:
+/// compilazione Release e copia delle DLL che servono).
+pub struct NativeSpec {
+    pub label: &'static str,
+    pub exts: &'static [&'static str],
+    /// Compilatori accettati, in ordine di preferenza.
+    pub tools: &'static [&'static str],
+    pub hint: &'static str,
+}
+
+pub const NATIVE: &[NativeSpec] = &[
+    NativeSpec {
+        label: "Zig",
+        exts: &["zig"],
+        tools: &["zig"],
+        hint: "serve Zig (ziglang.org)",
+    },
+    NativeSpec {
+        label: "Haskell",
+        exts: &["hs"],
+        tools: &["ghc"],
+        hint: "serve GHC (ghcup, www.haskell.org/ghcup)",
+    },
+    NativeSpec {
+        label: "Dart",
+        exts: &["dart"],
+        tools: &["dart"],
+        hint: "serve l'SDK Dart (dart.dev)",
+    },
+    NativeSpec {
+        label: "Swift",
+        exts: &["swift"],
+        tools: &["swiftc"],
+        hint: "serve Swift per Windows (swift.org)",
+    },
+    NativeSpec {
+        label: "Pascal",
+        exts: &["pas", "pp"],
+        tools: &["fpc"],
+        hint: "serve Free Pascal (freepascal.org)",
+    },
+    NativeSpec {
+        label: "Ada",
+        exts: &["adb"],
+        tools: &["gnatmake"],
+        hint: "serve GNAT (per esempio con Alire, alire.ada.dev)",
+    },
+    NativeSpec {
+        label: "Fortran",
+        exts: &["f90", "f95", "f03", "for", "f"],
+        tools: &["gfortran"],
+        hint: "serve gfortran (incluso in MinGW-w64/WinLibs)",
+    },
+    NativeSpec {
+        label: "COBOL",
+        exts: &["cob", "cbl"],
+        tools: &["cobc"],
+        hint: "serve GnuCOBOL",
+    },
+    NativeSpec {
+        label: "D",
+        exts: &["d"],
+        tools: &["ldc2", "dmd"],
+        hint: "serve LDC o DMD (dlang.org)",
+    },
+    NativeSpec {
+        label: "Nim",
+        exts: &["nim"],
+        tools: &["nim"],
+        hint: "serve Nim (nim-lang.org) con MinGW",
+    },
+    NativeSpec {
+        label: "Crystal",
+        exts: &["cr"],
+        tools: &["crystal"],
+        hint: "serve Crystal (crystal-lang.org)",
+    },
+    NativeSpec {
+        label: "Odin",
+        exts: &["odin"],
+        tools: &["odin"],
+        hint: "serve Odin (odin-lang.org)",
+    },
+    NativeSpec {
+        label: "OCaml",
+        exts: &["ml"],
+        tools: &["ocamlfind", "ocamlopt"],
+        hint: "serve OCaml (ocaml.org, con opam)",
+    },
+];
+
+/// Linguaggi che LoneCode sa eseguire ma per cui non esiste un modo affidabile
+/// di creare un programma per Windows: il motivo e l'alternativa.
+pub fn unsupported_reason(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "bat" | "cmd" => "i file .bat e .cmd non vanno compilati: funzionano già su ogni Windows. Basta copiare il file.",
+        "sh" | "zsh" | "fish" => "gli script della shell Linux non diventano programmi per Windows: servirebbe bash (WSL o Git Bash) sul PC di arrivo.",
+        "r" => "R non ha uno strumento affidabile per creare un .exe: chi riceve il programma deve installare R.",
+        "jl" => "Julia richiede PackageCompiler.jl (da usare dentro Julia, molto pesante): non è gestito da LoneCode.",
+        "ex" | "exs" | "erl" => "Elixir ed Erlang si distribuiscono come «release» di un progetto mix/rebar3 (mix release): non da un singolo file.",
+        "clj" => "Clojure: crea un .jar con il suo strumento (per esempio uberjar) e poi usa jpackage.",
+        "groovy" => "Groovy: compila in un .jar con le librerie di Groovy e poi usa jpackage; non è gestito da LoneCode.",
+        "scm" | "ss" | "lisp" | "lsp" | "cl" => "per Scheme e Lisp ogni implementazione ha un suo modo (per esempio SBCL save-lisp-and-die): non è gestito da LoneCode.",
+        "tcl" | "awk" | "raku" | "wl" | "wls" => "per questo linguaggio non c'è uno strumento affidabile per creare un .exe: chi riceve il programma deve installare l'interprete.",
+        "coffee" => "CoffeeScript: compilalo in JavaScript (coffee -c) e usa «Crea programma» sul file .js.",
+        "mojo" => "Mojo non funziona su Windows.",
+        "vbs" => "gli script .vbs funzionano già su Windows: basta copiare il file.",
+        "ahk" => "AutoHotkey ha il suo compilatore Ahk2Exe (nel menu di AutoHotkey): usa quello.",
+        "kts" | "fsx" | "sc" => "gli script non diventano programmi: crea un progetto (.kt, .fs o .scala) e usa «Crea programma» su quello.",
+        "sql" | "scss" | "sass" | "less" | "css" | "html" | "json" | "md" | "txt" => "questo file non è un programma.",
+        _ => return None,
+    })
 }
 
 impl Lang {
@@ -46,11 +173,26 @@ impl Lang {
             Lang::Js => "JavaScript (Node.js)",
             Lang::Java => "Java",
             Lang::CSharp => "C#",
+            Lang::Native(i) => NATIVE.get(i as usize).map_or("?", |n| n.label),
+            Lang::Kotlin => "Kotlin",
+            Lang::Scala => "Scala",
+            Lang::VbNet => "Visual Basic .NET",
+            Lang::FSharp => "F#",
+            Lang::TypeScript => "TypeScript (Deno)",
+            Lang::Ruby => "Ruby",
+            Lang::Perl => "Perl",
+            Lang::Lua => "Lua",
+            Lang::Php => "PHP",
+            Lang::PowerShell => "PowerShell",
+            Lang::Racket => "Racket",
         }
     }
     /// Linguaggi che producono un .exe «nativo»: qui LoneCode cerca e copia le DLL.
     fn native(self) -> bool {
-        matches!(self, Lang::C | Lang::Cpp | Lang::Rust | Lang::Go)
+        matches!(
+            self,
+            Lang::C | Lang::Cpp | Lang::Rust | Lang::Go | Lang::Native(_)
+        )
     }
 }
 
@@ -65,7 +207,21 @@ pub fn lang_for(file: &Path) -> Option<Lang> {
         "js" | "mjs" | "cjs" => Lang::Js,
         "java" => Lang::Java,
         "cs" => Lang::CSharp,
-        _ => return None,
+        "kt" => Lang::Kotlin,
+        "scala" => Lang::Scala,
+        "vb" => Lang::VbNet,
+        "fs" => Lang::FSharp,
+        "ts" | "tsx" | "mts" | "cts" => Lang::TypeScript,
+        "rb" => Lang::Ruby,
+        "pl" => Lang::Perl,
+        "lua" => Lang::Lua,
+        "php" => Lang::Php,
+        "ps1" => Lang::PowerShell,
+        "rkt" => Lang::Racket,
+        e => {
+            let i = NATIVE.iter().position(|n| n.exts.contains(&e))?;
+            Lang::Native(i as u8)
+        }
     })
 }
 
@@ -212,7 +368,11 @@ pub fn check(file: &Path) -> Result<Check, String> {
     let file = fs::canonicalize(file).map_err(|e| e.to_string())?;
     let file = PathBuf::from(file.to_string_lossy().trim_start_matches(r"\\?\"));
     let lang = lang_for(&file).ok_or_else(|| {
-        "«Crea programma» funziona con file C, C++, Rust, Go, Python, JavaScript, Java e C#. Apri il file principale del programma (quello con main).".to_string()
+        let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        match unsupported_reason(&ext) {
+            Some(r) => format!("«Crea programma»: {r}"),
+            None => "«Crea programma» non riconosce questo tipo di file. Apri il file principale del programma (quello con main).".to_string(),
+        }
     })?;
     let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
     let stem = file
@@ -341,12 +501,98 @@ pub fn check(file: &Path) -> Result<Check, String> {
             }
             notes.push("jpackage mette dentro il programma anche Java: chi lo usa non deve installare nulla.".into());
         }
-        Lang::CSharp => {
+        Lang::Native(i) => {
+            let n = &NATIVE[i as usize];
+            tools.push(t(
+                &format!("compilatore {} ({})", n.label, n.tools.join(" o ")),
+                first(n.tools),
+                &format!("{}: {HINT_INSTALL}", n.hint),
+            ));
+            notes.push("Viene compilato questo file in versione Release; le DLL che servono vengono copiate accanto al programma.".into());
+        }
+        Lang::Kotlin | Lang::Scala => {
+            if lang == Lang::Kotlin {
+                tools.push(t(
+                    "kotlinc",
+                    find_working("kotlinc"),
+                    &format!("serve il compilatore Kotlin (kotlinlang.org): {HINT_INSTALL}"),
+                ));
+            } else {
+                tools.push(t("scala-cli", find_working("scala-cli"), "serve Scala CLI (scala-cli.virtuslab.org); la prima volta scarica i suoi componenti da internet"));
+            }
+            tools.push(t(
+                "jpackage",
+                java_tool("jpackage"),
+                &format!("serve un JDK 17 o più recente (per esempio Temurin): {HINT_INSTALL}"),
+            ));
+            notes.push("Viene creato un .jar con tutte le librerie e poi jpackage ci mette dentro anche Java.".into());
+        }
+        Lang::TypeScript => {
+            tools.push(t(
+                "deno",
+                find_working("deno"),
+                &format!("serve Deno (deno.com): {HINT_INSTALL}"),
+            ));
+            notes.push("Deno crea un unico .exe (circa 80-100 MB, contiene il motore JavaScript): è l'unico modo che ha.".into());
+            notes.push(
+                "Il programma parte senza permessi speciali, come quando lo esegui in LoneCode."
+                    .into(),
+            );
+        }
+        Lang::Ruby => {
+            tools.push(t("ocran", find_working("ocran"), "serve OCRAN: installalo una volta da un terminale con «gem install ocran» (serve internet)"));
+            notes.push("OCRAN crea un unico .exe con Ruby dentro. Le gem usate dal programma vanno indicate a mano (opzioni di ocran).".into());
+        }
+        Lang::Perl => {
+            tools.push(t("pp", find_working("pp"), "serve PAR::Packer: con Strawberry Perl installalo da un terminale con «cpanm PAR::Packer» (serve internet)"));
+            notes.push("pp crea un unico .exe con Perl e i moduli usati.".into());
+        }
+        Lang::Lua => {
+            tools.push(t(
+                "lua",
+                first(&["lua", "lua54", "luajit"]),
+                &format!("serve Lua: {HINT_INSTALL}"),
+            ));
+            notes.push("L'interprete Lua e le sue DLL vengono copiati nella cartella; il programma si avvia con Nome.cmd. I moduli usati con require vanno copiati nella cartella app.".into());
+        }
+        Lang::Php => {
+            tools.push(t(
+                "php",
+                find_working("php"),
+                &format!("serve PHP: {HINT_INSTALL}"),
+            ));
+            notes.push("Viene copiata la cartella di PHP (con le estensioni) e il programma si avvia con Nome.cmd.".into());
+        }
+        Lang::PowerShell => {
+            tools.push(t(
+                "PowerShell",
+                first(&["powershell", "pwsh"]),
+                "serve PowerShell (su Windows c'è già)",
+            ));
+            notes.push(
+                "PowerShell è già in ogni Windows: viene creato Nome.cmd che avvia lo script."
+                    .into(),
+            );
+        }
+        Lang::Racket => {
+            tools.push(t(
+                "raco",
+                find_working("raco"),
+                "serve Racket (racket-lang.org)",
+            ));
+            notes.push("raco exe + raco distribute: la cartella contiene il programma e le librerie di Racket.".into());
+        }
+        Lang::CSharp | Lang::VbNet | Lang::FSharp => {
+            let pext = match lang {
+                Lang::VbNet => "vbproj",
+                Lang::FSharp => "fsproj",
+                _ => "csproj",
+            };
             if let Some(p) = fs::read_dir(&dir).ok().and_then(|rd| {
                 rd.flatten().map(|e| e.path()).find(|p| {
                     p.extension()
                         .and_then(|e| e.to_str())
-                        .is_some_and(|e| e.eq_ignore_ascii_case("csproj"))
+                        .is_some_and(|e| e.eq_ignore_ascii_case(pext))
                 })
             }) {
                 default_name = p
@@ -355,7 +601,9 @@ pub fn check(file: &Path) -> Result<Check, String> {
                     .unwrap_or(&stem)
                     .to_string();
                 manifest = Some(p);
-                notes.push("C'è un file .csproj: viene pubblicato quel progetto.".into());
+                notes.push(format!(
+                    "C'è un file .{pext}: viene pubblicato quel progetto."
+                ));
             }
             tools.push(t(
                 "dotnet",
@@ -779,6 +1027,201 @@ pub struct Done {
     pub bytes: u64,
 }
 
+/// Argomenti di compilazione Release per i linguaggi di [`NATIVE`].
+pub fn native_args(tool: &str, src: &str, out: &str, work: &Path, windowed: bool) -> Vec<String> {
+    let w = |sub: &str| s(&work.join(sub));
+    let win = windowed && cfg!(windows);
+    let mut a: Vec<String> = match tool {
+        "zig" => vec![
+            "build-exe".into(),
+            src.into(),
+            "-O".into(),
+            "ReleaseSafe".into(),
+            format!("-femit-bin={out}"),
+            "--cache-dir".into(),
+            w("zig-cache"),
+        ],
+        "ghc" => vec![
+            "-O2".into(),
+            src.into(),
+            "-o".into(),
+            out.into(),
+            "-outputdir".into(),
+            w("hs"),
+        ],
+        "dart" => vec![
+            "compile".into(),
+            "exe".into(),
+            src.into(),
+            "-o".into(),
+            out.into(),
+        ],
+        "swiftc" => vec!["-O".into(), src.into(), "-o".into(), out.into()],
+        "fpc" => {
+            let dir = Path::new(out).parent().map(s).unwrap_or_default();
+            vec![
+                "-O2".into(),
+                format!("-FE{dir}"),
+                format!("-FU{}", w("fpc")),
+                format!("-o{out}"),
+                src.into(),
+            ]
+        }
+        "gnatmake" => vec![
+            "-O2".into(),
+            src.into(),
+            "-D".into(),
+            w("ada"),
+            "-o".into(),
+            out.into(),
+        ],
+        "gfortran" => {
+            let mut v: Vec<String> = vec![
+                src.into(),
+                "-O2".into(),
+                format!("-J{}", w("mod")),
+                "-o".into(),
+                out.into(),
+            ];
+            if cfg!(windows) {
+                v.extend(["-static-libgfortran".into(), "-static-libgcc".into()]);
+            }
+            v
+        }
+        "cobc" => vec![
+            "-x".into(),
+            "-O2".into(),
+            "-o".into(),
+            out.into(),
+            src.into(),
+        ],
+        "ldc2" | "dmd" => vec![
+            "-O".into(),
+            "-release".into(),
+            src.into(),
+            format!("-of={out}"),
+            format!("-od={}", w("d")),
+        ],
+        "nim" => vec![
+            "c".into(),
+            "-d:release".into(),
+            "--hints:off".into(),
+            format!("--nimcache:{}", w("nim")),
+            format!("--out:{out}"),
+            src.into(),
+        ],
+        "crystal" => vec![
+            "build".into(),
+            "--release".into(),
+            src.into(),
+            "-o".into(),
+            out.into(),
+        ],
+        "odin" => vec![
+            "build".into(),
+            src.into(),
+            "-file".into(),
+            "-o:speed".into(),
+            format!("-out:{out}"),
+        ],
+        "ocamlfind" => vec![
+            "ocamlopt".into(),
+            "-package".into(),
+            "str,unix".into(),
+            "-linkpkg".into(),
+            src.into(),
+            "-o".into(),
+            out.into(),
+        ],
+        "ocamlopt" => vec![src.into(), "-o".into(), out.into()],
+        _ => vec![src.into(), "-o".into(), out.into()],
+    };
+    if win {
+        match tool {
+            "zig" => a.extend(["--subsystem".into(), "windows".into()]),
+            "ghc" => a.push("-optl-mwindows".into()),
+            "fpc" => a.insert(0, "-WG".into()),
+            "gnatmake" => a.extend(["-largs".into(), "-mwindows".into()]),
+            "gfortran" => a.push("-mwindows".into()),
+            "nim" => a.insert(1, "--app:gui".into()),
+            "odin" => a.push("-subsystem:windows".into()),
+            _ => {}
+        }
+    }
+    a
+}
+
+/// File di progetto minimo per un singolo .fs con l'SDK .NET.
+pub fn fsproj_for(fs_file: &str, major: u32) -> String {
+    let esc = fs_file
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;");
+    format!("<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net{major}.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"{esc}\" /></ItemGroup></Project>")
+}
+
+/// Avviatore per i programmi «interprete + script»: `Nome.cmd` su Windows
+/// (`Nome.sh` altrove). `win` e `unix` sono la riga di comando, con
+/// `%~dp0` / `$d` per la cartella del programma.
+fn launcher(stage: &Path, name: &str, win: &str, unix: &str) -> Result<String, String> {
+    if cfg!(windows) {
+        fs::write(
+            stage.join(format!("{name}.cmd")),
+            format!("@echo off\r\n{win} %*\r\n"),
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(format!("{name}.cmd"))
+    } else {
+        let p = stage.join(format!("{name}.sh"));
+        fs::write(
+            &p,
+            format!("#!/bin/sh\nd=\"$(dirname \"$0\")\"\nexec {unix} \"$@\"\n"),
+        )
+        .map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&p, fs::Permissions::from_mode(0o755));
+        }
+        Ok(format!("{name}.sh"))
+    }
+}
+
+/// jpackage: da una cartella con `app.jar` a una cartella con il programma e Java dentro.
+fn jpackage_step(
+    log: &dyn Fn(&str),
+    jpackage: &Path,
+    name: &str,
+    jar_in: &Path,
+    main_class: Option<String>,
+    windowed: bool,
+    w: &Path,
+) -> Result<PathBuf, String> {
+    let mut a: Vec<String> = vec![
+        "--type".into(),
+        "app-image".into(),
+        "--name".into(),
+        name.into(),
+        "--input".into(),
+        s(jar_in),
+        "--main-jar".into(),
+        "app.jar".into(),
+    ];
+    if let Some(m) = main_class {
+        a.extend(["--main-class".into(), m]);
+    }
+    a.extend(["--dest".into(), s(&w.join("jp"))]);
+    if cfg!(windows) && !windowed {
+        a.push("--win-console".into());
+    }
+    step(log, jpackage, &a, w, &[])?;
+    let out = w.join("jp").join(name);
+    if !out.is_dir() {
+        return Err(format!("jpackage ha finito ma non trovo {}", out.display()));
+    }
+    Ok(out)
+}
+
 /// Crea il programma. `log` riceve i passaggi man mano.
 pub fn build(file: &Path, opt: &Options, log: &dyn Fn(&str)) -> Result<Done, String> {
     let c = check(file)?;
@@ -1018,6 +1461,215 @@ pub fn build(file: &Path, opt: &Options, log: &dyn Fn(&str)) -> Result<Done, Str
                     .into(),
             );
         }
+        Lang::Native(i) => {
+            let tool = c.tools[0].path.clone().unwrap_or_default();
+            let tname = tool
+                .file_stem()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let tname = NATIVE[i as usize]
+                .tools
+                .iter()
+                .find(|t| tname == **t || tname.starts_with(&format!("{t}.")))
+                .copied()
+                .unwrap_or(tname.as_str())
+                .to_string();
+            // OCaml scrive i file intermedi accanto al sorgente: si compila una copia
+            let src_used = if tname.starts_with("ocaml") {
+                let copy = w.join(c.file.file_name().unwrap_or_default());
+                fs::copy(&c.file, &copy).map_err(|e| e.to_string())?;
+                s(&copy)
+            } else {
+                src.clone()
+            };
+            let a = native_args(&tname, &src_used, &s(&exe), w, opt.windowed);
+            step(log, &tool, &a, w, &[])?;
+            compiler = Some(tool);
+        }
+        Lang::Kotlin | Lang::Scala => {
+            let jpackage = c.tool("jpackage")?;
+            let jar_in = w.join("jar");
+            fs::create_dir_all(&jar_in).map_err(|e| e.to_string())?;
+            let jar = s(&jar_in.join("app.jar"));
+            if c.lang == Lang::Kotlin {
+                step(
+                    log,
+                    &c.tool("kotlinc")?,
+                    &[src.clone(), "-include-runtime".into(), "-d".into(), jar],
+                    w,
+                    &[],
+                )?;
+            } else {
+                step(
+                    log,
+                    &c.tool("scala-cli")?,
+                    &[
+                        "--power".into(),
+                        "package".into(),
+                        src.clone(),
+                        "--assembly".into(),
+                        "--preamble=false".into(),
+                        "-o".into(),
+                        jar,
+                        "-f".into(),
+                    ],
+                    c.file.parent().unwrap_or(w),
+                    &[],
+                )?;
+            }
+            stage = jpackage_step(log, &jpackage, &name, &jar_in, None, opt.windowed, w)?;
+            requirements.push("Java è incluso nella cartella (sottocartella runtime): chi riceve il programma non deve installarlo.".into());
+        }
+        Lang::TypeScript => {
+            step(
+                log,
+                &c.tool("deno")?,
+                &["compile".into(), "--output".into(), s(&exe), src.clone()],
+                c.file.parent().unwrap_or(w),
+                &[],
+            )?;
+        }
+        Lang::Ruby => {
+            step(
+                log,
+                &c.tool("ocran")?,
+                &[
+                    src.clone(),
+                    "--no-dep-run".into(),
+                    "--add-all-core".into(),
+                    "--output".into(),
+                    s(&exe),
+                ],
+                c.file.parent().unwrap_or(w),
+                &[],
+            )?;
+            requirements.push("Ruby è incluso nel programma.".into());
+        }
+        Lang::Perl => {
+            step(
+                log,
+                &c.tool("pp")?,
+                &["-o".into(), s(&exe), src.clone()],
+                c.file.parent().unwrap_or(w),
+                &[],
+            )?;
+            requirements.push("Perl è incluso nel programma.".into());
+        }
+        Lang::Racket => {
+            let raco = c.tool("raco")?;
+            let rk = w.join("rk");
+            fs::create_dir_all(&rk).map_err(|e| e.to_string())?;
+            let tmp_exe = rk.join(exe_name(&name));
+            let mut a: Vec<String> = vec!["exe".into()];
+            if opt.windowed {
+                a.push("--gui".into());
+            }
+            a.extend(["-o".into(), s(&tmp_exe), src.clone()]);
+            step(log, &raco, &a, w, &[])?;
+            let dist = w.join("rkdist");
+            step(
+                log,
+                &raco,
+                &["distribute".into(), s(&dist), s(&tmp_exe)],
+                w,
+                &[],
+            )?;
+            stage = dist;
+            requirements.push("Racket è incluso nella cartella (sottocartella lib).".into());
+        }
+        Lang::Lua | Lang::Php | Lang::PowerShell => {
+            let script = c
+                .file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let app = stage.join("app");
+            fs::create_dir_all(&app).map_err(|e| e.to_string())?;
+            fs::copy(&c.file, app.join(&script)).map_err(|e| e.to_string())?;
+            match c.lang {
+                Lang::Lua => {
+                    let lua = c.tool("lua")?;
+                    let lname = lua
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "lua".into());
+                    fs::copy(&lua, stage.join(&lname)).map_err(|e| format!("copia di Lua: {e}"))?;
+                    log(&format!("+ {lname}"));
+                    let sc = bundle_dlls(
+                        &stage,
+                        &stage.join(&lname),
+                        &dll_search_dirs(Some(&lua)),
+                        log,
+                    );
+                    if !sc.missing.is_empty() {
+                        requirements
+                            .push(format!("DLL di Lua non trovate: {}", sc.missing.join(", ")));
+                    }
+                    start = launcher(
+                        &stage,
+                        &name,
+                        &format!("\"%~dp0{lname}\" \"%~dp0app\\{script}\""),
+                        &format!("\"$d/{lname}\" \"$d/app/{script}\""),
+                    )?;
+                    requirements.push("Lua è incluso nella cartella.".into());
+                }
+                Lang::Php => {
+                    let php = c.tool("php")?;
+                    let pdir = php.parent().unwrap_or(Path::new(".")).to_path_buf();
+                    let pname = php
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "php".into());
+                    let dest = stage.join("php");
+                    if pdir.join("ext").is_dir()
+                        && crate::guard::classify(&pdir) == crate::guard::Risk::Ok
+                    {
+                        let mut n = 0;
+                        copy_tree(&pdir, &dest, &[], &mut n)?;
+                        log(&format!("+ php\\ ({n} file da {})", pdir.display()));
+                    } else {
+                        fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+                        fs::copy(&php, dest.join(&pname)).map_err(|e| e.to_string())?;
+                        let sc = bundle_dlls(
+                            &dest,
+                            &dest.join(&pname),
+                            &dll_search_dirs(Some(&php)),
+                            log,
+                        );
+                        if !sc.missing.is_empty() {
+                            requirements
+                                .push(format!("DLL di PHP non trovate: {}", sc.missing.join(", ")));
+                        }
+                        requirements.push("È stato copiato solo l'eseguibile di PHP: le estensioni (php.ini, cartella ext) vanno aggiunte a mano se servono.".into());
+                    }
+                    start = launcher(
+                        &stage,
+                        &name,
+                        &format!("\"%~dp0php\\{pname}\" \"%~dp0app\\{script}\""),
+                        &format!("\"$d/php/{pname}\" \"$d/app/{script}\""),
+                    )?;
+                    requirements.push("PHP è incluso nella cartella.".into());
+                }
+                _ => {
+                    let ps = c.tool("PowerShell")?;
+                    let psn = ps
+                        .file_stem()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("powershell")
+                        .to_string();
+                    start = launcher(
+                        &stage,
+                        &name,
+                        &format!(
+                            "{psn} -NoProfile -ExecutionPolicy Bypass -File \"%~dp0app\\{script}\""
+                        ),
+                        &format!("{psn} -NoProfile -File \"$d/app/{script}\""),
+                    )?;
+                    requirements.push("Usa il PowerShell già presente in Windows (l'opzione Bypass vale solo per questo script, non cambia le impostazioni del PC).".into());
+                }
+            }
+        }
         Lang::Java => {
             let (javac, jar, jpackage) = (c.tool("javac")?, c.tool("jar")?, c.tool("jpackage")?);
             let text = fs::read_to_string(&c.file).unwrap_or_default();
@@ -1069,34 +1721,18 @@ pub fn build(file: &Path, opt: &Options, log: &dyn Fn(&str)) -> Result<Done, Str
                 w,
                 &[],
             )?;
-            let mut a: Vec<String> = vec![
-                "--type".into(),
-                "app-image".into(),
-                "--name".into(),
-                name.clone(),
-                "--input".into(),
-                s(&jar_in),
-                "--main-jar".into(),
-                "app.jar".into(),
-                "--main-class".into(),
-                main_class,
-                "--dest".into(),
-                s(&w.join("jp")),
-            ];
-            if cfg!(windows) && !opt.windowed {
-                a.push("--win-console".into());
-            }
-            step(log, &jpackage, &a, w, &[])?;
-            stage = w.join("jp").join(&name);
-            if !stage.is_dir() {
-                return Err(format!(
-                    "jpackage ha finito ma non trovo {}",
-                    stage.display()
-                ));
-            }
+            stage = jpackage_step(
+                log,
+                &jpackage,
+                &name,
+                &jar_in,
+                Some(main_class),
+                opt.windowed,
+                w,
+            )?;
             requirements.push("Java è incluso nella cartella (sottocartella runtime): chi riceve il programma non deve installarlo.".into());
         }
-        Lang::CSharp => {
+        Lang::CSharp | Lang::VbNet | Lang::FSharp => {
             let dotnet = c.tool("dotnet")?;
             let ver = run(
                 &s(&dotnet),
@@ -1118,9 +1754,13 @@ pub fn build(file: &Path, opt: &Options, log: &dyn Fn(&str)) -> Result<Done, Str
                 None => {
                     let d = w.join("proj");
                     fs::create_dir_all(&d).map_err(|e| e.to_string())?;
-                    let p = d.join("programma.csproj");
-                    fs::write(&p, crate::runner::csproj_for(&src, major))
-                        .map_err(|e| e.to_string())?;
+                    let (file_name, text) = match c.lang {
+                        Lang::VbNet => ("programma.vbproj", crate::runner::vbproj_for(&src, major)),
+                        Lang::FSharp => ("programma.fsproj", fsproj_for(&src, major)),
+                        _ => ("programma.csproj", crate::runner::csproj_for(&src, major)),
+                    };
+                    let p = d.join(file_name);
+                    fs::write(&p, text).map_err(|e| e.to_string())?;
                     p
                 }
             };
@@ -1446,7 +2086,9 @@ mod tests {
     fn check_reports_unsupported_files_and_finds_cargo_projects() {
         let d = tmp("check");
         fs::write(d.join("note.txt"), "x").unwrap();
-        assert!(check(&d.join("note.txt")).unwrap_err().contains("C, C++"));
+        assert!(check(&d.join("note.txt"))
+            .unwrap_err()
+            .contains("non è un programma"));
         assert!(check(&d.join("manca.c")).is_err());
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(
@@ -1651,6 +2293,125 @@ mod tests {
                 .output()
                 .unwrap();
             assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "ok x");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn every_language_lonecode_runs_is_either_packaged_or_explained() {
+        for (e, want) in [
+            ("zig", "Zig"),
+            ("hs", "Haskell"),
+            ("f90", "Fortran"),
+            ("pas", "Pascal"),
+            ("kt", "Kotlin"),
+            ("vb", "Visual Basic .NET"),
+            ("fs", "F#"),
+            ("ts", "TypeScript (Deno)"),
+            ("rb", "Ruby"),
+            ("ps1", "PowerShell"),
+            ("rkt", "Racket"),
+            ("ml", "OCaml"),
+        ] {
+            let l = lang_for(Path::new(&format!("x.{e}"))).unwrap_or_else(|| panic!("{e}"));
+            assert_eq!(l.label(), want);
+        }
+        for e in [
+            "bat", "sh", "r", "jl", "exs", "clj", "lisp", "coffee", "mojo", "ahk", "fsx",
+        ] {
+            assert!(lang_for(Path::new(&format!("x.{e}"))).is_none(), "{e}");
+            assert!(unsupported_reason(e).is_some(), "{e}");
+        }
+        // ogni linguaggio che il runner sa eseguire ha una risposta: pacchetto o motivo
+        for e in [
+            "py", "js", "ts", "go", "java", "rb", "php", "lua", "pl", "r", "jl", "exs", "dart",
+            "zig", "hs", "swift", "ps1", "sh", "bat", "cmd", "zsh", "fish", "tcl", "awk", "groovy",
+            "raku", "cs", "vb", "fs", "fsx", "scala", "sc", "ex", "erl", "ml", "clj", "rkt", "scm",
+            "ss", "lisp", "lsp", "cl", "coffee", "tsx", "mts", "cts", "mojo", "wl", "wls", "vbs",
+            "ahk", "kts", "kt", "pas", "pp", "adb", "f90", "f95", "f03", "for", "cob", "cbl", "d",
+            "nim", "cr", "odin", "rs", "c", "cpp", "cc", "cxx",
+        ] {
+            assert!(
+                lang_for(Path::new(&format!("x.{e}"))).is_some() || unsupported_reason(e).is_some(),
+                "{e}"
+            );
+        }
+    }
+
+    #[test]
+    fn native_compilers_get_release_flags() {
+        let w = Path::new("/w");
+        let a = native_args("nim", "p.nim", "/o/P", w, true);
+        assert!(a.contains(&"-d:release".to_string()) && a.contains(&"--out:/o/P".to_string()));
+        assert_eq!(a.contains(&"--app:gui".to_string()), cfg!(windows));
+        assert!(
+            native_args("zig", "p.zig", "/o/P", w, false).contains(&"-femit-bin=/o/P".to_string())
+        );
+        assert!(native_args("ghc", "p.hs", "/o/P", w, false).contains(&"-O2".to_string()));
+        assert!(native_args("fpc", "p.pas", "/o/P", w, false).contains(&"-FE/o".to_string()));
+        assert!(native_args("ldc2", "p.d", "/o/P", w, false).contains(&"-of=/o/P".to_string()));
+        assert!(
+            fsproj_for("C:\\a&b.fs", 8).contains("a&amp;b.fs")
+                && fsproj_for("x.fs", 8).contains("net8.0")
+        );
+    }
+
+    #[test]
+    fn builds_go_rust_java_and_php_when_their_tools_are_installed() {
+        let d = tmp("multi");
+        let quiet = |_: &str| {};
+        let opt = |n: &str| Options {
+            name: n.into(),
+            windowed: false,
+            zip: false,
+        };
+        let runs = |p: &Path| {
+            String::from_utf8_lossy(&std::process::Command::new(p).output().unwrap().stdout)
+                .trim()
+                .to_string()
+        };
+        if find_working("go").is_some() {
+            fs::create_dir_all(d.join("g")).unwrap();
+            fs::write(
+                d.join("g/main.go"),
+                "package main\nimport \"fmt\"\nfunc main(){ fmt.Println(\"go ok\") }\n",
+            )
+            .unwrap();
+            let r = build(&d.join("g/main.go"), &opt("G"), &quiet).unwrap();
+            assert_eq!(runs(&r.out.join(exe_name("G"))), "go ok");
+        }
+        if find_working("rustc").is_some() {
+            fs::create_dir_all(d.join("r")).unwrap();
+            fs::write(d.join("r/main.rs"), "fn main(){ println!(\"rust ok\"); }\n").unwrap();
+            let r = build(&d.join("r/main.rs"), &opt("R"), &quiet).unwrap();
+            assert_eq!(runs(&r.out.join(exe_name("R"))), "rust ok");
+        }
+        if ["javac", "jar", "jpackage"]
+            .iter()
+            .all(|t| java_tool(t).is_some())
+        {
+            fs::create_dir_all(d.join("j/it/prova")).unwrap();
+            fs::write(d.join("j/it/prova/Ciao.java"), "package it.prova;\npublic class Ciao { public static void main(String[] a){ System.out.println(\"java ok\"); } }\n").unwrap();
+            let log = std::cell::RefCell::new(String::new());
+            let r = build(&d.join("j/it/prova/Ciao.java"), &opt("J"), &|l| {
+                log.borrow_mut().push_str(l)
+            })
+            .unwrap_or_else(|e| panic!("{e}\n{}", log.borrow()));
+            let launcher = if cfg!(windows) {
+                r.out.join("J.exe")
+            } else {
+                r.out.join("bin/J")
+            };
+            assert_eq!(runs(&launcher), "java ok");
+            assert!(r.report.contains("Java è incluso"));
+        }
+        if find_working("php").is_some() {
+            fs::create_dir_all(d.join("p")).unwrap();
+            fs::write(d.join("p/x.php"), "<?php echo \"php ok\";\n").unwrap();
+            let r = build(&d.join("p/x.php"), &opt("P"), &quiet).unwrap();
+            assert!(r.out.join("app/x.php").is_file());
+            #[cfg(unix)]
+            assert_eq!(runs(&r.out.join("P.sh")), "php ok");
         }
         let _ = fs::remove_dir_all(&d);
     }

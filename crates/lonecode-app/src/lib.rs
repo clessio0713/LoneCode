@@ -6,6 +6,7 @@ pub mod api2;
 pub mod catalog;
 pub mod catinfo;
 pub mod cross;
+pub mod deplist;
 pub mod fileio;
 pub mod gitnet;
 pub mod json;

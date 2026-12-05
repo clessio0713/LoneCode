@@ -85,6 +85,7 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "proj_set" => proj_set(p),
         "cat_list" => cat_list(),
         "list_files" => list_files(p),
+        "deps_list" => crate::deplist::api(p).map(|text| Reply { text }),
         "cat_info" => (|| crate::catinfo::api(arg(p, "name")?).map(|text| Reply { text }))(),
         "cat_add" => cat_edit(|pr| pr.add_category(arg(p, "label")?).map(|_| ())),
         "cat_rename" => cat_edit(|pr| pr.rename_category(arg(p, "id")?, arg(p, "label")?)),

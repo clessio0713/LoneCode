@@ -266,6 +266,7 @@ function utiliRepoGroup(f) {
   // «Altri strumenti» sta sempre in fondo (order nel contenitore flex), dopo «Gestione Git»
   f.appendChild(el("div", {style: "order:99;display:flex;flex-direction:column;gap:7px"}, [
     el("div", {className: "grp", textContent: "Altri strumenti", style: "margin:6px 0 2px"}),
+    el("button", {className: "btn", textContent: "Dipendenze del progetto…", title: "Elenco dai file Cargo.toml, package.json, requirements.txt, go.mod, .csproj… e comandi per installarle o aggiornarle (con conferma)", onclick: () => depsDialog()}),
     el("button", {className: "btn", textContent: "Crea programma…", title: "Compila il file aperto in versione Release e prepara una cartella da distribuire, con le DLL necessarie", onclick: () => packageDialog()}),
     el("button", {className: "btn", textContent: "Aggiornamenti…", title: "Controlla, scarica e installa nuove versioni di LoneCode (solo quando lo chiedi)", onclick: () => updateDialog()})]));
 }

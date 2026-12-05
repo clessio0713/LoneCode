@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.23». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.24». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -315,4 +315,11 @@ Già presenti prima: palette (Ctrl+Maiusc+P), completamento testuale e LSP, info
 Aggiunto:
 - API `list_files` (`api2.rs`): elenco dei file del progetto. Salta le cartelle generate, si ferma a 20.000 file e a 12 livelli, rifiuta la cartella personale e le cartelle di sistema.
 - `js_p8.js`: `quickPick` è un elenco con filtro «a lettere sparse» (`fuzzyScore`) e frecce. Lo usano `quickOpen` (Ctrl+P, cache di 30 s per cartella) e `gotoSymbol` (Ctrl+Maiusc+O nel file, Ctrl+T nei file aperti, da `symbolsOf`). `localSymbolInfo` è il ripiego dell'hover senza server dei linguaggi.
+
+### 9.20 Punto 9 del Prompt Master: Visual Studio
+
+Già presenti prima: progetti (nuovo progetto, impostazioni di progetto, workspace), Compila Debug/Release, debugger con breakpoint, Watch e stack, Problemi con F8, Test Explorer, refactoring (rinomina semantica, correzioni rapide con anteprima), navigazione, analisi statica (Sicurezza: credenziali, codice, dipendenze, file; diagnostica dei compilatori e dei server dei linguaggi), configurazioni (per file: argomenti, cartella, variabili; Debug/Release), diagnostica interna.
+Aggiunto:
+- `deplist.rs` (API `deps_list`): legge i manifesti fino a 3 livelli, salta le cartelle generate e rifiuta la cartella personale e quelle di sistema. Per ogni ecosistema dà i comandi ufficiali (installa / aggiorna / aggiungi). `js_p9.js` li esegue con `task_start` solo dopo la conferma, e il nome del pacchetto è controllato.
+- Profiler: `python -m cProfile -s cumulative <file>` via `task_start` (percorso tra virgolette). Per gli altri linguaggi non c'è un profiler integrato: lo si dice e si indica lo strumento dell'ecosistema.
 

@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.23
+# LoneCode v.0.1.24
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.23» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.24» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -78,6 +78,11 @@ Tutto viene dalle stesse tabelle che usano le funzioni vere. Clic sul nome = nuo
 - **Ctrl+Maiusc+O — Vai al simbolo nel file** (funzioni, classi, variabili); **Ctrl+T** fa lo stesso in tutti i file aperti. Frecce e Invio per scegliere.
 - **Informazioni sul simbolo** (Ctrl+Alt+I): con il server dei linguaggi la risposta è completa; senza, LoneCode mostra la definizione e il commento di documentazione dai file aperti, oppure la descrizione della libreria standard.
 - La **Timeline** è la scheda «Cronologia» del pannello a destra: versioni salvate, snapshot e commit Git del file, ciascuno confrontabile con l'editor.
+
+## Strumenti in stile Visual Studio (punto 9 del Prompt Master)
+
+- **Dipendenze del progetto** (Utili → Altri strumenti, o dalla palette). Legge Cargo.toml, package.json, requirements.txt, pyproject.toml, go.mod e .csproj, anche nelle sottocartelle, e mostra nome, versione e tipo di ogni dipendenza. I pulsanti **Installa**, **Aggiorna** e **Aggiungi…** usano il comando ufficiale del gestore (cargo, npm, pip, go, dotnet): lo mostrano, chiedono conferma e lo eseguono nel terminale. Di solito questi comandi usano internet.
+- **Profiler** (palette: «Esegui con il profiler»): per Python usa cProfile, incluso in Python, e mostra nel terminale le funzioni ordinate per tempo totale. Per gli altri linguaggi indica lo strumento del loro ecosistema.
 
 ## Crea programma (da distribuire)
 

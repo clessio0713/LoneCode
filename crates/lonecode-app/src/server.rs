@@ -32,6 +32,7 @@ const PAGE: &str = concat!(
     include_str!("ui/js_p4.js"),
     include_str!("ui/js_p7.js"),
     include_str!("ui/js_p8.js"),
+    include_str!("ui/js_p9.js"),
     include_str!("ui/js_sec.js"),
     include_str!("ui/js_edit.js"),
     include_str!("ui/js_lsp.js"),

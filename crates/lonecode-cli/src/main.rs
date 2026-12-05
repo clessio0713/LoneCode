@@ -12,7 +12,7 @@ use std::process::ExitCode;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const USAGE: &str = "LoneCode v{VERSION}
+const USAGE: &str = "LoneCode v.{VERSION}
 
 Uso:
   lonecode --version                          mostra la versione
@@ -61,7 +61,7 @@ fn run(args: &[String]) -> Result<u8, String> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
         ["--version"] | ["-V"] | ["version"] => {
-            println!("LoneCode {VERSION}");
+            println!("LoneCode v.{VERSION}");
             Ok(0)
         }
         ["toolchains"] => {

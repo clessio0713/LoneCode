@@ -526,12 +526,14 @@ mod page_tests {
     #[test]
     fn page_has_no_leftover_removed_tools_and_has_required_ones() {
         let tabs = PAGE.split("const TOOLS = [").nth(1).and_then(|s| s.split("];").next()).unwrap_or("");
-        for want in ["Sicurezza", "Cerca", "Confronta", "Git", "Snapshot", "Catalogo"] {
+        for want in ["Sicurezza", "Cerca", "Confronta", "Utili", "Snapshot", "Catalogo"] {
             assert!(tabs.contains(want), "scheda mancante: {want}");
         }
-        for gone in ["Linguaggi", "Scarica linguaggi", "Esegui"] {
+        for gone in ["Linguaggi", "Scarica linguaggi", "Esegui", "label: \"Git\""] {
             assert!(!tabs.contains(gone), "scheda da rimuovere ancora presente: {gone}");
         }
+        assert!(PAGE.contains("Repository recenti…") && PAGE.contains("function utiliRepoGroup"), "Clona/Recenti vivono in Utili");
+        assert!(PAGE.contains("<span class=\"ver\" title=\"Versione installata\">v.{{VERSION}}") || PAGE.contains("v.{{VERSION}}"));
         assert!(PAGE.contains("Pulisci codice") && PAGE.contains("id=\"run\""));
         assert!(!PAGE.contains("confirm(") && !PAGE.contains("prompt("), "niente confirm/prompt del browser");
     }

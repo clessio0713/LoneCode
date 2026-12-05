@@ -16,4 +16,5 @@ pub mod store;
 pub mod setup;
 pub mod userlangs;
 
+pub mod version;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

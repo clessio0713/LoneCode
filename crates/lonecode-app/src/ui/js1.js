@@ -383,8 +383,6 @@ function renderSide() {
   s.appendChild(el("h4", {textContent: "Cartella di lavoro"}));
   s.appendChild(el("div", {textContent: cwd || "(nessuna)", title: cwd, style: "color:var(--text);word-break:break-all"}));
   if (typeof WS !== "undefined" && WS.folders.length) { s.appendChild(el("h4", {textContent: "Workspace (altre cartelle)"})); WS.folders.forEach((d) => s.appendChild(el("div", {className: "rec", textContent: d, title: d + " (clic: apri come cartella di lavoro)", onclick: () => setCwd(d)}))); }
-  s.appendChild(el("div", {className: "rec", textContent: "⎇ Clona repository…", title: "Scarica una repository Git (GitHub, GitLab, Bitbucket…)", onclick: () => cloneDialog()}));
-  s.appendChild(el("div", {className: "rec", textContent: "⎇ Repository recenti…", onclick: () => recentReposDialog()}));
   s.appendChild(el("h4", {textContent: "File aperti"}));
   if (!tabs.length) s.appendChild(el("div", {textContent: "Nessun file aperto."}));
   tabs.forEach((t, i) => s.appendChild(el("div", {className: "rec", textContent: (isDirty(t) ? "● " : "") + baseName(t.path), title: t.path, onclick: () => activate(i)})));

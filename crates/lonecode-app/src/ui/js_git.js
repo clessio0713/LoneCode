@@ -259,3 +259,11 @@ async function remoteManage(dir, f, st) {
   const v = await dialog("Server remoti", [box], [{label: "Chiudi", value: false}, {label: "Collega un altro…", cls: "primary", value: true}]);
   if (v) remoteAdd(dir, f);
 }
+
+/* ---------- gruppo «Repository» della scheda Utili (usa le stesse funzioni di prima) ---------- */
+function utiliRepoGroup(f) {
+  f.appendChild(el("div", {className: "grp", textContent: "Repository", style: "margin:2px 0"}));
+  f.appendChild(el("button", {className: "btn", textContent: "Clona repository…", title: "Scarica una repository Git (GitHub, GitLab, Bitbucket…)", onclick: () => cloneDialog()}));
+  f.appendChild(el("button", {className: "btn", textContent: "Repository recenti…", onclick: () => recentReposDialog()}));
+  f.appendChild(el("button", {className: "btn", textContent: "Apri repository locale…", onclick: () => openRepoLocal()}));
+}

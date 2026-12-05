@@ -51,7 +51,7 @@ fn main() {
     };
     lonecode_app::api2::set_startup(std::env::args().skip(1).collect());
     let url = app.url();
-    println!("LoneCode {} pronto su {url}", lonecode_app::VERSION);
+    println!("LoneCode v.{} pronto su {url}", lonecode_app::VERSION);
     let _ = std::fs::write(std::env::temp_dir().join("lonecode-url.txt"), &url);
 
     // Il server gira in un thread; quando finisce («Esci» o inattività) lo segnala.
@@ -72,7 +72,7 @@ fn main() {
     let event_loop = EventLoop::new();
     let icon = Icon::from_rgba(ICON_RGBA.to_vec(), ICON_SIZE, ICON_SIZE).ok();
     let window = match WindowBuilder::new()
-        .with_title("LoneCode")
+        .with_title(&lonecode_app::version::title())
         .with_window_icon(icon)
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
         .build(&event_loop)

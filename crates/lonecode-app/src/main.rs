@@ -79,7 +79,7 @@ fn main() {
     lonecode_app::api2::set_startup(std::env::args().skip(1).collect());
     let url = app.url();
     // Utile da terminale e per i test; in release su Windows non c'è console.
-    println!("LoneCode {} pronto su {url}", lonecode_app::VERSION);
+    println!("LoneCode v.{} pronto su {url}", lonecode_app::VERSION);
     // Copia dell'indirizzo, nel caso il browser non si apra da solo.
     let _ = std::fs::write(std::env::temp_dir().join("lonecode-url.txt"), &url);
 

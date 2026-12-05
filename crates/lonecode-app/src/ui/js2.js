@@ -168,10 +168,10 @@ function toggleBp(line) {
   if (DBG.id && DBG.path === t.path) dbgSend((t.bps.has(line) ? "break " : "clear ") + t.path + ":" + line, null);
 }
 
-/* ---------- schede in basso: Sicurezza, Cerca, Confronta, Git, Snapshot, Catalogo ---------- */
+/* ---------- schede in basso: Sicurezza, Cerca, Confronta, Utili (ex Git: repository e operazioni Git), Snapshot, Catalogo ---------- */
 const TOOLS = [
   {id: "scan", label: "Sicurezza"}, {id: "search", label: "Cerca"}, {id: "diff", label: "Confronta"},
-  {id: "git", label: "Git"}, {id: "snap", label: "Snapshot"}, {id: "cat", label: "Catalogo"}
+  {id: "git", label: "Utili"}, {id: "snap", label: "Snapshot"}, {id: "cat", label: "Catalogo"}
 ];
 let tool = TOOLS[0];
 function openTool(id) { const t = TOOLS.find((x) => x.id === id); if (!t) return; tool = t; buildTabs(); buildForm(); }
@@ -248,11 +248,12 @@ function formDiff(f) {
 const GIT = {state: null};
 async function formGit(f) {
   const dir = cwd; f.textContent = "";
-  if (!dir) { f.appendChild(el("div", {className: "note", textContent: "Imposta una cartella di lavoro."})); return; }
+  utiliRepoGroup(f);
+  if (!dir) { f.appendChild(el("div", {className: "note", textContent: "Imposta una cartella di lavoro per usare la gestione Git."})); return; }
   let st;
   try { st = await callJ("git_state", {dir}); } catch (e) { showOut(e.message, true); f.appendChild(el("div", {className: "note", textContent: e.message})); return; }
   if (tool.id !== "git") return;
-  GIT.state = st; f.textContent = "";
+  GIT.state = st; f.textContent = ""; utiliRepoGroup(f);
   if (!st.git) { f.appendChild(el("div", {className: "note", textContent: "Git non è installato (o non è nel PATH): senza non posso usare il pannello. Vedi Catalogo."})); $("gitb").textContent = ""; return; }
   if (!st.repo) {
     f.appendChild(el("div", {className: "note", textContent: "Questa cartella non è un repository Git."}));
@@ -261,6 +262,7 @@ async function formGit(f) {
   }
   $("gitb").textContent = "⎇ " + st.branch;
   const S = SET();
+  f.appendChild(el("div", {className: "grp", textContent: "Gestione Git", style: "margin:6px 0 2px"}));
   const sel = el("select", {}, (st.branches.length ? st.branches : [st.branch]).map((b) => el("option", {value: b, textContent: b}))); sel.value = st.branch;
   (st.remote_branches || []).map((r) => r.slice(r.indexOf("/") + 1)).filter((n, i, a) => a.indexOf(n) === i && !st.branches.includes(n)).forEach((n) => sel.appendChild(el("option", {value: n, textContent: "↓ " + n + " (dal server)"})));
   sel.value = st.branch;

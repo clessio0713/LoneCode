@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LoneCode</title>
+<title>LoneCode v.{{VERSION}}</title>
 <link rel="icon" href="/logo.png">
 <style>
 :root{--bg:#0a0a0c;--panel:#131316;--panel2:#18181c;--line:#26262c;--text:#e8e8ec;--muted:#8b8b95;--red:#FD8201;--red2:#FDD405;--acc:#FD8201;--acc2:#38E356;--vio:#F50276;--err:#e5202a;--err2:#ff4650;--silver:#c9ccd3;--ok:#4cc38a;--fs:13.5px}
@@ -14,7 +14,7 @@ button,input,textarea,select{font:inherit;color:inherit}
 header{display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line)}
 header img{width:30px;height:30px}
 header .name{font-weight:700;letter-spacing:.05em;background:linear-gradient(90deg,var(--silver),#fff 50%,var(--silver));-webkit-background-clip:text;background-clip:text;color:transparent}
-header .ver{color:var(--muted);font-size:12px}
+header .ver{color:var(--muted);font-size:11px;margin-left:6px;align-self:center;padding-bottom:1px;border-bottom:2px solid #FDD405;line-height:1.1}
 #msg{margin-left:12px;padding:4px 12px;border:1px solid var(--line);border-left:3px solid var(--red);border-radius:6px;background:var(--panel2);color:var(--silver);font-size:13px;max-width:50vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header .sp{flex:1}
 .btn{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer}
@@ -178,7 +178,7 @@ header .name{background:linear-gradient(90deg,#FA160B,#FD8201,#FDD405,#38E356,#1
 <div id="app">
   <header>
     <img class="lgimg" src="/logo.png" alt="">
-    <span class="name">LoneCode</span><span class="ver">v{{VERSION}}</span>
+    <span class="name">LoneCode</span><span class="ver" title="Versione installata">v.{{VERSION}}</span>
     <span id="msg">Ciao</span>
     <span class="sp"></span>
     <button class="btn" id="pal" title="Tutti i comandi (Ctrl+Maiusc+P)">Comandi</button>
@@ -227,7 +227,7 @@ header .name{background:linear-gradient(90deg,#FA160B,#FD8201,#FDD405,#38E356,#1
     <div id="ttabs"></div>
     <div id="tbody"><div id="tform"></div><pre id="out">Scegli uno strumento e premi il pulsante.</pre></div>
   </section>
-  <footer><span id="pos">Nessun file</span><span class="sp"></span><span id="macrec" style="color:var(--err2);font-weight:600;margin-right:12px"></span><span id="proc"></span><span id="gitb" class="lnk" title="Ramo Git: apri il pannello Git"></span><span id="slang"></span><span id="senc" class="lnk" role="button" tabindex="0" title="Codifica con cui verrà salvato il file"></span><span id="seol" class="lnk" role="button" tabindex="0" title="Fine riga con cui verrà salvato il file"></span><span id="rtog" class="lnk" role="button" tabindex="0" title="Pannello laterale: funzioni, cronologia, test, attività, debug">Pannello</span><span id="conn">connesso</span></footer>
+  <footer><span id="pos">Nessun file</span><span class="sp"></span><span id="macrec" style="color:var(--err2);font-weight:600;margin-right:12px"></span><span id="proc"></span><span id="gitb" class="lnk" title="Ramo Git: apri la scheda Utili"></span><span id="slang"></span><span id="senc" class="lnk" role="button" tabindex="0" title="Codifica con cui verrà salvato il file"></span><span id="seol" class="lnk" role="button" tabindex="0" title="Fine riga con cui verrà salvato il file"></span><span id="rtog" class="lnk" role="button" tabindex="0" title="Pannello laterale: funzioni, cronologia, test, attività, debug">Pannello</span><span id="conn">connesso</span></footer>
 </div>
 <div id="modal" hidden></div>
 <div id="toast" hidden></div>

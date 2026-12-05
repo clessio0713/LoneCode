@@ -1,8 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode
+# LoneCode v.0.1.16
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio.
+
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.16» accanto alla scritta LoneCode. Numerazione: dopo 0.1.50 viene 0.2.1.
 
 Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -17,16 +19,27 @@ Identità visiva: nuovo logo poligonale (verde, ciano, viola su nero). File: `as
 
 ## Come si usa (interfaccia)
 
-- **Esegui** è solo nella barra in alto (F5): salva, chiede conferma e avvia il file in un terminale interattivo (input da tastiera, Stop, «Fine input»).
+- **Esegui** è solo nella barra in alto (F5): chiede di salvare, chiede conferma e avvia il file in un terminale interattivo (output in tempo reale, errori in rosso, input da tastiera, Stop che chiude anche i processi figli, «Fine input»). Stato del processo (In esecuzione / Completato / Errore (codice) / Interrotto), **↻ Riesegui**, **Cronologia** delle esecuzioni (solo su questo PC, cancellabile), avviso se lo stesso file è già in esecuzione. **Configurazione di esecuzione** per file (palette: «Esegui: configurazione…»): argomenti (senza shell), cartella di lavoro, variabili d'ambiente; salvata nel progetto in `.lonecode/project.json`. Gli errori dell'esecuzione finiscono nel pannello Problemi.
 - **Barra laterale**: cartella di lavoro, *Nuovo file* (sceglie il linguaggio e mette l'estensione giusta), *+ Cartella*, *Rinomina*, **Pulisci codice** (svuota solo l'editor, con conferma e Annulla), *Apri file…*. Non c'è un albero di file.
-- **Schede in basso**: Sicurezza, Cerca, Confronta, Git, Snapshot, Catalogo (90 linguaggi, categorie personali).
+- **Schede in basso**: Sicurezza, Cerca, Confronta, **Utili**, Snapshot, Catalogo (90 linguaggi, categorie personali).
+  - **Sicurezza** (5 aree): *Scansione progetto* (credenziali esposte sempre oscurate, analisi statica per linguaggio con «confermato»/«da verificare», punteggio 0–100 calcolato solo dai controlli eseguiti), *Dipendenze* (Cargo, npm, pip/pyproject con i soli dati locali; vulnerabilità note solo su richiesta con `cargo audit`/`npm audit`/`pip-audit`), *Sandbox* (cosa è davvero protetto e cosa no), *Controllo file* (.env, chiavi, temporanei, eseguibili, file sensibili in Git o non esclusi dal .gitignore), *Registro sicurezza* (locale, con catena di hash). Non modifica né cancella mai file.
+  - **Cerca**: testo o espressione regolare (validata), maiuscole, parola intera, filtri includi/escludi (`*.py, src/`), Ferma, file saltati (grandi, binari, non leggibili), file non UTF-8 letti come Windows-1252, avviso se i risultati non sono più aggiornati. Nel file: Ctrl+F / Ctrl+H con Regex (`$1` nella sostituzione) e annullamento con Ctrl+Z.
+  - **Confronta**: due file, due schede aperte (anche non salvate), scheda ↔ disco, snapshot ↔ file; vista affiancata o unificata, conteggi, Precedente/Successiva tra le differenze. Non modifica mai i file.
+  - **Utili** (sostituisce la scheda Git): *Repository* (Clona, Recenti, Apri repository locale), *Gestione Git* (stato, commit, rami, merge, Fetch/Pull/Push, cronologia, remoti), *Altri strumenti* (Aggiornamenti).
+  - **Snapshot**: nome e descrizione, ricerca e ordinamento, spazio occupato, rinomina, elimina (con conferma), confronto con il progetto o con un altro snapshot, snapshot interrotti segnalati come non validi; ripristino verificato, con snapshot di sicurezza prima e ritorno automatico se qualcosa va storto a metà.
 - **Ctrl+Maiusc+P**: palette dei comandi (compilatori e interpreti, impostazioni, profili, scorciatoie, attività, workspace…).
-- Pannello destro (Ctrl+B): Funzioni, Cronologia locale + Git del file, Attività, Debug (Python/pdb), Estensioni (solo elenco).
+- Pannello destro (Ctrl+B): Funzioni, Cronologia locale + Git del file, **Problemi** (compilatore/interprete reale, LSP, errori di Esegui e test falliti; filtri per gravità e origine; «risolti di recente»), Test (anche «↻ Falliti»), Attività, Debug (Python/pdb; C, C++, Rust/gdb), Estensioni (solo elenco e verifica del manifesto).
+- **Impostazioni** (Ctrl+,): categorie Profilo, Editor, Aspetto, Esecuzione, Linguaggi, Comportamento generale (riapri ultima cartella, riapri schede, cartella predefinita), Aggiornamenti, Scorciatoie (ricerca, conflitti evidenziati, ripristino singolo o totale); ricerca tra le impostazioni.
+- **Progetto: nuovo…** (palette) crea la cartella e la apre; **Aiuto: diagnostica interna** mostra lo stato dei componenti e gli errori interni della sessione (solo locale).
 - Protezione dati: salvataggio atomico che conserva codifica e fine riga, cronologia locale prima di ogni sovrascrittura, bozze di recupero, controllo modifiche esterne, ripristino snapshot con confronto e snapshot di sicurezza automatico.
 
 Altro: ripiegamento codice, vista divisa, macro, modifica a colonna, vai alla definizione/riferimenti/rinomina, correzioni rapide (Ctrl+.), Problemi, Test Explorer, debug con variabili e call stack, workspace multi-cartella, profili con modelli, temi scuri.
 
 Rete spenta di default, nessuna telemetria. Limiti noti e parti incomplete: vedi ARCHITETTURA.md §9.
+
+## Aggiornamenti (Auto-Updater)
+
+Scheda **Utili → Aggiornamenti…**: scrivi una volta la repository GitHub delle release (`proprietario/nome`) e premi **Controlla aggiornamenti**. Nessuna connessione avviene se non lo chiedi (il controllo all'avvio è spento di default). Il pacchetto si installa solo se il suo SHA-256 coincide con quello pubblicato, dopo una copia di sicurezza; se la nuova versione non parte, LoneCode torna da solo alla precedente. I progetti e le impostazioni non vengono toccati. Come pubblicare una release: [GUIDA-AGGIORNAMENTI.md](GUIDA-AGGIORNAMENTI.md) e `crea-pacchetto-aggiornamento.bat`.
 
 ## Disinstallare
 

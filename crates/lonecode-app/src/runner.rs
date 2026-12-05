@@ -932,7 +932,7 @@ fn discover_cs() -> CsTools {
     }
     CsTools {
         csc,
-        mcs_mono: find_working("mcs").and_then(|m| find_working("mono").map(|mono| (m, mono))),
+        mcs_mono: find_working("mcs").zip(find_working("mono")),
         dotnet: find_working("dotnet"),
     }
 }

@@ -26,15 +26,15 @@ pub fn diff_lines<'a>(old: &'a str, new: &'a str) -> Vec<Op<'a>> {
         .take_while(|(x, y)| x == y)
         .count();
     let (am, bm) = (&a[pre..a.len() - suf], &b[pre..b.len() - suf]);
-    let mut ops: Vec<Op<'a>> = a[..pre].iter().map(|l| Op::Equal(*l)).collect();
+    let mut ops: Vec<Op<'a>> = a[..pre].iter().map(|l| Op::Equal(l)).collect();
     match myers(am, bm, 200 * 1024 * 1024) {
         Some(mid) => ops.extend(mid),
         None => {
-            ops.extend(am.iter().map(|l| Op::Delete(*l)));
-            ops.extend(bm.iter().map(|l| Op::Insert(*l)));
+            ops.extend(am.iter().map(|l| Op::Delete(l)));
+            ops.extend(bm.iter().map(|l| Op::Insert(l)));
         }
     }
-    ops.extend(a[a.len() - suf..].iter().map(|l| Op::Equal(*l)));
+    ops.extend(a[a.len() - suf..].iter().map(|l| Op::Equal(l)));
     ops
 }
 

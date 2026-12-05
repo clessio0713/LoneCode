@@ -128,7 +128,7 @@ fn token_after(
         let left_ok = line[..start]
             .chars()
             .next_back()
-            .map_or(true, |c| !c.is_ascii_alphanumeric());
+            .is_none_or(|c| !c.is_ascii_alphanumeric());
         if n >= min && left_ok {
             return Some(format!(
                 "{prefix}{}",

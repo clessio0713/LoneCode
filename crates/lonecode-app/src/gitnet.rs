@@ -179,7 +179,7 @@ pub fn build(p: &Params) -> Result<NetCmd, String> {
             let dest = parent.join(&name);
             if dest.exists() {
                 let empty_dir =
-                    dest.is_dir() && fs::read_dir(&dest).map_or(false, |mut d| d.next().is_none());
+                    dest.is_dir() && fs::read_dir(&dest).is_ok_and(|mut d| d.next().is_none());
                 if !empty_dir {
                     return Err(format!("{} esiste già: non lo sovrascrivo. Scegli un altro nome o un'altra cartella", dest.display()));
                 }

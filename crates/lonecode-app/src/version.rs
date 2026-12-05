@@ -85,6 +85,12 @@ mod tests {
     }
 
     #[test]
+    fn window_crate_has_the_same_version_as_the_workspace() {
+        let w = include_str!("../../../window/Cargo.toml");
+        assert!(w.contains(&format!("version = \"{}\"", crate::VERSION)), "window/Cargo.toml va allineato alla versione del workspace");
+    }
+
+    #[test]
     fn running_version_is_the_prompt_version_and_title_has_v_dot() {
         assert_eq!(crate::VERSION, "0.1.16");
         assert_eq!(title(), "LoneCode v.0.1.16");

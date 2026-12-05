@@ -688,7 +688,7 @@ impl Procs {
                     .filter(|c| c.err)
                     .flat_map(|c| c.text.lines())
                     .filter(|l| !l.trim().is_empty())
-                    .last()
+                    .next_back()
                     .unwrap_or("")
                     .to_string();
                 crate::runhist::record(

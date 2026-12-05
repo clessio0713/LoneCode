@@ -27,7 +27,7 @@ pub const ENCODINGS: [&str; 5] = ["UTF-8", "UTF-8 BOM", "UTF-16 LE", "UTF-16 BE"
 pub const EOLS: [&str; 3] = ["LF", "CRLF", "CR"];
 
 fn utf16(bytes: &[u8], le: bool) -> Result<String, String> {
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return Err("file UTF-16 troncato (lunghezza dispari)".into());
     }
     let units: Vec<u16> = bytes

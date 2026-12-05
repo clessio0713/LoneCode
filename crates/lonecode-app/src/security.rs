@@ -586,7 +586,7 @@ fn audit_tool(dir: &Path, eco: &str) -> Result<String, String> {
     let mut t = format!("$ {prog} {}\n", args.join(" "));
     t.push_str(&o.stdout);
     if !o.stderr.trim().is_empty() {
-        t.push_str("\n");
+        t.push('\n');
         t.push_str(&o.stderr);
     }
     if o.timed_out {

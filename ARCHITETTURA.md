@@ -102,7 +102,7 @@ Verificato con `cargo test --offline`: 127 test superati, 0 falliti.
 ## 8. Limiti noti
 
 - `lonecode-run` NON è una sandbox: applica timeout, limite di output, ambiente ripulito e uccisione del gruppo di processi (solo Unix). L'isolamento reale è lavoro della FASE 7.
-- `lonecode-search` non supporta le espressioni regolari.
+- `lonecode-search`: espressioni regolari essenziali (modulo `regex`, solo std, una riga alla volta, limite di passi contro le espressioni patologiche); niente lookaround, riferimenti all'indietro o ricerche su più righe.
 - `lonecode-security` riconosce solo alcuni formati (chiavi AWS, token GitHub e Slack, chiavi private, assegnazioni letterali): può avere falsi negativi e falsi positivi.
 - `lonecode-audit` rileva le manomissioni ma non le impedisce senza un'ancora esterna.
 - Bug corretto durante i test: un timeout uccideva solo il processo figlio e non i suoi discendenti, bloccando la lettura dell'output.
@@ -203,3 +203,32 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 - **LSP (`lsp.rs`, solo std):** usa i server veri se installati: pyright, rust-analyzer, gopls, typescript-language-server, clangd. Parte solo dopo conferma, gira con i permessi dell'utente e si ferma all'uscita. Offre definizione, riferimenti, informazioni sul simbolo (Ctrl+Alt+I), rinomina semantica con anteprima, diagnostica (nella lista Problemi, con l'origine) e suggerimenti (Ctrl+Spazio). Senza server resta la ricerca testuale, e i messaggi lo dicono. Provato con pyright reale; gli altri server non sono stati provati qui.
 - **Remoti Git:** «Collega server remoto…» e «Aggiungi/togli remoto…» (non contattano la rete; togliere chiede conferma).
 - **Indietro/avanti:** Alt+Sinistra / Alt+Destra dopo «vai alla definizione».
+
+
+### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
+
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).1». Titolo della finestra e intestazione: «LoneCode v.0.1.16». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+
+Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
+
+| Funzione | Stato |
+|---|---|
+| Versione unica e formato «v.X.Y.Z» | COMPLETATO E VERIFICATO (test + schermata) |
+| Scheda Git → Utili (Repository / Gestione Git / Altri strumenti) | COMPLETATO E VERIFICATO (interfaccia provata con Chromium) |
+| Sicurezza: credenziali, analisi statica, dipendenze locali, file, punteggio, registro, 5 aree | COMPLETATO E VERIFICATO su progetti di prova con credenziali FITTIZIE |
+| Sicurezza: vulnerabilità note delle dipendenze | IMPLEMENTATO MA NON COMPLETAMENTE VERIFICATO: lancia `cargo audit` / `npm audit` / `pip-audit` (rete, solo su richiesta); qui gli strumenti non sono installati |
+| Sicurezza: sandbox | PARZIALE (dichiarato nell'interfaccia): su Windows nessun isolamento di rete o filesystem e nessun limite di memoria/CPU; attivi: chiusura dell'albero dei processi, tempo massimo, ambiente ridotto, conferma |
+| Cerca: regex, filtri, interruzione, codifiche, file saltati | COMPLETATO E VERIFICATO (test + interfaccia) |
+| Confronta: affiancato/unificato, schede, disco, snapshot, navigazione | COMPLETATO E VERIFICATO; copiare una modifica da un lato all'altro: NON IMPLEMENTATO |
+| Snapshot: nome/descrizione, rinomina, elimina, confronto tra snapshot, non validi, ripristino con ritorno automatico | COMPLETATO E VERIFICATO (il ritorno automatico è provato solo con errori simulati nei test del crate) |
+| Esegui: configurazioni per file, stato, Riesegui, doppia istanza, cronologia, problemi dall'output | COMPLETATO E VERIFICATO su Linux (Python); sistema di compilazione/esecuzione NON riscritto |
+| Pannello Problemi unificato (diagnostica, LSP, Esegui, Test, filtri, risolti) | COMPLETATO E VERIFICATO per Esegui/Python; Test → Problemi IMPLEMENTATO MA NON COMPLETAMENTE VERIFICATO |
+| Impostazioni per categorie con ricerca; sessione e cartella predefinita | COMPLETATO E VERIFICATO (persistenza dopo il riavvio provata) |
+| Scorciatoie: ricerca, conflitti, ripristino | COMPLETATO (conflitti già impediti prima; ora anche evidenziati e ripristino totale) |
+| Nuovo progetto, diagnostica interna, pulizia temporanei rimasti | COMPLETATO E VERIFICATO |
+| Auto-Updater (GitHub Releases, SHA-256, backup, journal, rollback, conferma di avvio) | IMPLEMENTATO MA NON COMPLETAMENTE VERIFICATO: provato con pacchetti finti, errori simulati e reali, programmi di prova; NON provato con una release vera su GitHub né su Windows (qui `api.github.com` risponde 403 dal proxy) |
+| Estensioni: installazione, attivazione, aggiornamento | NON IMPLEMENTATO: esiste solo il manifesto con permessi (`lonecode-plugins`). Manca un ambiente isolato per eseguire codice di terzi (es. WebAssembly con wasmtime): senza, attivare estensioni vorrebbe dire eseguire codice non controllato |
+| Firma digitale degli aggiornamenti | NON IMPLEMENTATO: serve una chiave di firma del progetto e la sua verifica (es. minisign/ed25519) senza librerie esterne qui disponibili |
+| Word wrap, famiglia del carattere, salvataggio automatico | NON IMPLEMENTATO: l'editor attuale non va a capo (allineamento righe/colori) e il salvataggio automatico è stato evitato per non sovrascrivere file senza volontà dell'utente |
+
+Limiti dell'analisi statica: regole per linguaggio riga per riga (non flusso dei dati); i risultati «da verificare» possono essere falsi positivi, e possono sfuggire vulnerabilità scritte su più righe.

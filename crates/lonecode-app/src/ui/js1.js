@@ -1,4 +1,5 @@
 "use strict";
+const APP_TITLE = document.title || "LoneCode";   // «LoneCode v.X.Y.Z», fissato dal server
 /* ===================== LoneCode: nucleo, finestre, impostazioni, editor ===================== */
 const T = new URLSearchParams(location.search).get("t") || "";
 const $ = (id) => document.getElementById(id);
@@ -273,7 +274,7 @@ function showTab() {
     t.ta.focus({preventScroll: true});
   }
   acClose(); colExit(); refreshView(); status(); splitFill(); splitRefresh();
-  document.title = (t ? (isDirty(t) ? "● " : "") + baseName(t.path) + " — " : "") + "LoneCode";
+  document.title = (t ? (isDirty(t) ? "● " : "") + baseName(t.path) + " — " : "") + APP_TITLE;
   if (typeof onTabShown === "function") onTabShown();
 }
 function refreshView() { $("gut").hidden = !(SET().lineNums && cur >= 0); gutN = -1; schedulePaint(); }
@@ -291,7 +292,7 @@ function renderTabs() {
     bar.appendChild(d);
   });
   const t = curTab();
-  document.title = (t ? (isDirty(t) ? "● " : "") + baseName(t.path) + " — " : "") + "LoneCode";
+  document.title = (t ? (isDirty(t) ? "● " : "") + baseName(t.path) + " — " : "") + APP_TITLE;
   renderSide();
 }
 async function closeTab(i) {

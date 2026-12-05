@@ -1,0 +1,39 @@
+@echo off
+REM Crea il pacchetto di aggiornamento di LoneCode da pubblicare in una release GitHub.
+REM Prima esegui build-windows.bat. Risultato nella cartella "pacchetto-release":
+REM   LoneCode-windows-x64.zip          (i programmi + file VERSION)
+REM   LoneCode-windows-x64.zip.sha256   (impronta SHA-256 da pubblicare insieme)
+cd /d "%~dp0"
+if not exist LoneCode-App.exe goto manca
+if not exist lonecode.exe goto manca
+set "VER="
+for /f "tokens=2" %%v in ('lonecode.exe --version') do set "VER=%%v"
+if not defined VER goto manca
+set "VER=%VER:v.=%"
+echo Versione: %VER%
+if exist pacchetto-release rmdir /s /q pacchetto-release
+mkdir pacchetto-release\contenuto
+copy /Y LoneCode-App.exe pacchetto-release\contenuto\ >nul
+copy /Y lonecode.exe pacchetto-release\contenuto\ >nul
+if exist LoneCode-IDE.exe copy /Y LoneCode-IDE.exe pacchetto-release\contenuto\ >nul
+copy /Y apri-con-lonecode.bat pacchetto-release\contenuto\ >nul
+copy /Y uninstalla-lonecode.bat pacchetto-release\contenuto\ >nul
+copy /Y README.md pacchetto-release\contenuto\ >nul
+> pacchetto-release\contenuto\VERSION echo version=%VER%
+>> pacchetto-release\contenuto\VERSION echo platform=windows-x64
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path 'pacchetto-release\contenuto\*' -DestinationPath 'pacchetto-release\LoneCode-windows-x64.zip' -Force; $h=(Get-FileHash 'pacchetto-release\LoneCode-windows-x64.zip' -Algorithm SHA256).Hash.ToLower(); Set-Content -Path 'pacchetto-release\LoneCode-windows-x64.zip.sha256' -Value ($h + '  LoneCode-windows-x64.zip') -Encoding ascii; Write-Host ('SHA-256: ' + $h)"
+if errorlevel 1 goto errore
+rmdir /s /q pacchetto-release\contenuto
+echo.
+echo FATTO. Nella release GitHub "v.%VER%" carica i due file della cartella pacchetto-release.
+echo Guida completa: GUIDA-AGGIORNAMENTI.md
+pause
+exit /b 0
+:manca
+echo Mancano LoneCode-App.exe o lonecode.exe: esegui prima build-windows.bat.
+pause
+exit /b 1
+:errore
+echo Creazione del pacchetto non riuscita.
+pause
+exit /b 1

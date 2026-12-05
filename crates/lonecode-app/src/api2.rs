@@ -109,6 +109,8 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "git_push_preview" => crate::gitnet::push_preview(p).map(|text| Reply { text }),
         "repo_info" => (|| crate::gitnet::repo_info(arg(p, "dir")?).map(|text| Reply { text }))(),
         "startup_files" => ok(take_startup()),
+        "update_auto_due" => ok(crate::updater::auto_due_json()),
+        n if n.starts_with("update_") => return crate::updater::api(n, p).map(|r| r.map(|text| Reply { text })),
         "repo_recent_list" => ok(crate::gitnet::recent_list()),
         "repo_recent_add" => (|| crate::gitnet::recent_add(arg(p, "path")?).map(|_| Reply { text: String::new() }))(),
         "repo_recent_remove" => (|| crate::gitnet::recent_remove(arg(p, "path")?).map(|_| Reply { text: String::new() }))(),

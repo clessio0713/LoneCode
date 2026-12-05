@@ -6,6 +6,7 @@ version = 4
 name = "lonecode-app"
 version = "0.1.16"
 dependencies = [
+ "lonecode-audit",
  "lonecode-core",
  "lonecode-diff",
  "lonecode-git",

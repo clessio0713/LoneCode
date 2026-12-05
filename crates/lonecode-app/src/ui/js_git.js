@@ -266,4 +266,6 @@ function utiliRepoGroup(f) {
   f.appendChild(el("button", {className: "btn", textContent: "Clona repository…", title: "Scarica una repository Git (GitHub, GitLab, Bitbucket…)", onclick: () => cloneDialog()}));
   f.appendChild(el("button", {className: "btn", textContent: "Repository recenti…", onclick: () => recentReposDialog()}));
   f.appendChild(el("button", {className: "btn", textContent: "Apri repository locale…", onclick: () => openRepoLocal()}));
+  f.appendChild(el("div", {className: "grp", textContent: "Altri strumenti", style: "margin:6px 0 2px"}));
+  f.appendChild(el("button", {className: "btn", textContent: "Aggiornamenti…", title: "Controlla, scarica e installa nuove versioni di LoneCode (solo quando lo chiedi)", onclick: () => updateDialog()}));
 }

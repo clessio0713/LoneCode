@@ -76,6 +76,7 @@ fn main() {
     let Ok((listener, app)) = server::bind() else {
         return;
     };
+    lonecode_app::updater::boot();
     lonecode_app::api2::set_startup(std::env::args().skip(1).collect());
     let url = app.url();
     // Utile da terminale e per i test; in release su Windows non c'è console.

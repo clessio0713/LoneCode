@@ -168,6 +168,7 @@ const CMDS = [
   ["side", "Vista: pannello laterale", "Ctrl+B", () => showRight($("rside").hidden)], ["fn", "Vista: elenco funzioni", "", () => showRight(true, "func")], ["hist", "Vista: cronologia del file", "", () => showRight(true, "hist")], ["tasks", "Vista: attività", "", () => showRight(true, "task")], ["ext", "Vista: estensioni", "", () => showRight(true, "ext")],
   ["t_scan", "Strumenti: Sicurezza", "", () => openTool("scan")], ["t_search", "Strumenti: Cerca nei file", "Ctrl+Shift+F", () => openTool("search")], ["t_diff", "Strumenti: Confronta", "", () => openTool("diff")],
   ["t_git", "Strumenti: Utili (Git e repository)", "", () => openTool("git")], ["t_snap", "Strumenti: Snapshot", "", () => openTool("snap")], ["t_cat", "Strumenti: Catalogo linguaggi", "", () => openTool("cat")],
+  ["updates", "Aggiornamenti di LoneCode…", "", updateDialog],
   ["clone", "Git: Clona repository…", "", cloneDialog], ["recentrepos", "Git: Repository recenti…", "", recentReposDialog], ["openrepo", "Git: Apri repository locale…", "", openRepoLocal],
   ["compilers", "Compilatori e interpreti (rileva / installa)", "", compilersDialog],
   ["workspace", "Workspace: salva lo stato ora", "", async () => { wsSave(); toast("Stato dell'area di lavoro salvato (cartella e file aperti)."); }],
@@ -328,6 +329,8 @@ async function recoverDrafts() {
     } catch (e) { /* niente da aprire */ }
     await greet();   // per ultimo: l'apertura della cartella non deve coprire il saluto
     await recoverDrafts();
+    try { const u = await callJ("update_info"); if (u.message && u.phase === "idle") toast(u.message); } catch (e) { /* niente */ }
+    updateAutoCheck();   // solo se l'utente l'ha attivato (default spento)
   } catch (e) { setMsg("Non riesco a parlare con il programma. Riaprilo."); }
 })();
 </script>

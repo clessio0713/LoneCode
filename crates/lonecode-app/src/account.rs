@@ -107,6 +107,7 @@ pub fn detect() -> Account {
             return a;
         }
     }
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut a = from_env(&|k| std::env::var(k).ok());
     #[cfg(unix)]
     {

@@ -39,6 +39,10 @@ Altro: ripiegamento codice, vista divisa, macro, modifica a colonna, vai alla de
 
 Rete spenta di default, nessuna telemetria. Limiti noti e parti incomplete: vedi ARCHITETTURA.md §9.
 
+## Crea programma (da distribuire)
+
+Apri il file principale del programma e scegli **Utili → Crea programma…** (oppure nella palette dei comandi: «crea programma»). LoneCode compila in versione Release con i compilatori installati e crea la cartella `dist\Nome` accanto al progetto. Dentro ci sono il programma, le DLL che gli servono (tranne quelle di Windows) e `pacchetto-info.txt`, che spiega come avviarlo e cosa eventualmente manca. Per distribuirlo copia tutta la cartella; a richiesta viene creato anche un .zip. Linguaggi: C, C++, Rust, Go, Python (con PyInstaller), JavaScript (Node.js), Java (JDK 17+ con jpackage) e C# (.NET 6+). Se manca uno strumento, LoneCode lo dice e indica come installarlo.
+
 ## Aggiornamenti (Auto-Updater)
 
 Scheda **Utili → Aggiornamenti…**: scrivi una volta la repository GitHub delle release (`proprietario/nome`) e premi **Controlla aggiornamenti**. Nessuna connessione avviene se non lo chiedi (il controllo all'avvio è spento di default). Il pacchetto si installa solo se il suo SHA-256 coincide con quello pubblicato, dopo una copia di sicurezza; se la nuova versione non parte, LoneCode torna da solo alla precedente. I progetti e le impostazioni non vengono toccati. Come pubblicare una release: [GUIDA-AGGIORNAMENTI.md](GUIDA-AGGIORNAMENTI.md) e `crea-pacchetto-aggiornamento.bat`.

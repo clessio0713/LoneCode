@@ -139,6 +139,9 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         n if n.starts_with("sec_") => {
             return crate::security::api(n, p).map(|r| r.map(|text| Reply { text }))
         }
+        n if n.starts_with("pkg_") => {
+            return crate::package::api(n, p).map(|r| r.map(|text| Reply { text }))
+        }
         "update_auto_due" => ok(crate::updater::auto_due_json()),
         n if n.starts_with("update_") => {
             return crate::updater::api(n, p).map(|r| r.map(|text| Reply { text }))

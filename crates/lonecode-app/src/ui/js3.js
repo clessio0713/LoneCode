@@ -168,7 +168,7 @@ const CMDS = [
   ["side", "Vista: pannello laterale", "Ctrl+B", () => showRight($("rside").hidden)], ["fn", "Vista: elenco funzioni", "", () => showRight(true, "func")], ["hist", "Vista: cronologia del file", "", () => showRight(true, "hist")], ["tasks", "Vista: attività", "", () => showRight(true, "task")], ["ext", "Vista: estensioni", "", () => showRight(true, "ext")],
   ["t_scan", "Strumenti: Sicurezza", "", () => openTool("scan")], ["t_search", "Strumenti: Cerca nei file", "Ctrl+Shift+F", () => openTool("search")], ["t_diff", "Strumenti: Confronta", "", () => openTool("diff")],
   ["t_git", "Strumenti: Utili (Git e repository)", "", () => openTool("git")], ["t_snap", "Strumenti: Snapshot", "", () => openTool("snap")], ["t_cat", "Strumenti: Catalogo linguaggi", "", () => openTool("cat")],
-  ["updates", "Aggiornamenti di LoneCode…", "", updateDialog],
+  ["updates", "Aggiornamenti di LoneCode…", "", updateDialog], ["package", "Esegui: crea programma da distribuire (Release)…", "", packageDialog],
   ["newproj", "Progetto: nuovo…", "", newProjectDialog],
   ["zoomin", "Vista: ingrandisci testo (Ctrl++ o Ctrl+rotellina)", "", () => zoomBy(1)], ["zoomout", "Vista: riduci testo (Ctrl+-)", "", () => zoomBy(-1)], ["zoom0", "Vista: dimensione testo predefinita (Ctrl+0)", "", zoomReset],
   ["showws", "Vista: mostra/nascondi spazi, tabulazioni e a capo", "", toggleWs], ["format", "Modifica: formatta documento", "Alt+Shift+F", formatDoc],

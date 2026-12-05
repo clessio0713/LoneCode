@@ -9,6 +9,8 @@ pub mod gitnet;
 pub mod json;
 pub mod logo;
 pub mod lsp;
+pub mod package;
+pub mod pe;
 pub mod procs;
 pub mod runner;
 pub mod server;

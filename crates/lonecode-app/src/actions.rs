@@ -381,6 +381,7 @@ pub fn dispatch(name: &str, p: &Params) -> Res {
         "snap_create" => {
             let dir = arg(p, "dir")?;
             let id = arg(p, "id")?;
+            snap_guard(Path::new(dir), flag(p, "confirm_big"))?;
             lonecode_snapshot::create(Path::new(dir), &store(dir), id)
                 .map_err(|e| format!("{e:?}"))?;
             reply(format!("Snapshot '{id}' creato."))
@@ -411,6 +412,40 @@ pub fn dispatch(name: &str, p: &Params) -> Res {
         "write" => write(p),
         other => Err(format!("comando sconosciuto: {other}")),
     }
+}
+
+/// Niente snapshot di dischi interi, cartelle di sistema o della cartella
+/// personale; per cartelle molto grandi serve la conferma (`confirm_big=1`).
+fn snap_guard(dir: &Path, confirmed: bool) -> Result<(), String> {
+    use crate::guard::{self, Risk};
+    match guard::classify(dir) {
+        Risk::System => return Err(guard::system_refusal(dir, "uno snapshot")),
+        Risk::Home => {
+            return Err(format!(
+                "«{}» è la tua cartella personale: uno snapshot copierebbe tutto (Documenti, Download, AppData…) e potrebbe occupare molti GB. Apri la cartella del progetto e crea lì lo snapshot.",
+                dir.display()
+            ))
+        }
+        Risk::Ok => {}
+    }
+    if !confirmed {
+        let (files, bytes, partial) = guard::estimate(
+            dir,
+            &["target", ".git", "node_modules", ".lonecode-snapshots"],
+            std::time::Duration::from_secs(3),
+        );
+        if partial || files > guard::BIG_FILES || bytes > guard::BIG_BYTES {
+            return Err(format!(
+                "{}la cartella è molto grande ({}{} file, {}{}): lo snapshot ne farebbe una copia completa. Vuoi continuare?",
+                guard::CONFIRM_PREFIX,
+                if partial { "oltre " } else { "" },
+                files,
+                guard::human(bytes),
+                if partial { " o più" } else { "" }
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn store(project: &str) -> PathBuf {

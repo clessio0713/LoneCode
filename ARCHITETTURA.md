@@ -232,3 +232,9 @@ Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::f
 | Word wrap, famiglia del carattere, salvataggio automatico | NON IMPLEMENTATO: l'editor attuale non va a capo (allineamento righe/colori) e il salvataggio automatico è stato evitato per non sovrascrivere file senza volontà dell'utente |
 
 Limiti dell'analisi statica: regole per linguaggio riga per riga (non flusso dei dati); i risultati «da verificare» possono essere falsi positivi, e possono sfuggire vulnerabilità scritte su più righe.
+
+### 9.9 Fase 1 del piano «Master v.0.1.16»: protezione dei dati
+
+- `guard.rs`: classifica la cartella (progetto / cartella personale / disco o cartella di sistema) e stima file e dimensione. Snapshot: rifiutato su disco, sistema e cartella personale; conferma oltre 20.000 file o 500 MB. Scansione di sicurezza e ricerca: rifiutate su disco e sistema, conferma sulla cartella personale. Ripristino snapshot: rifiutato su queste cartelle. Interfaccia: dialogo «Cartella molto grande» (prefisso `CONFERMA:` nella risposta). Verificato con test e con l'interfaccia (Chromium).
+- `window/Cargo.lock`: copiato dalla compilazione riuscita sul PC Windows dell'utente (tao 0.37.3, wry 0.57.4, webview2-com 0.39.1, embed-resource 3.0.12): le prossime compilazioni usano le stesse versioni. `build-windows.bat` non usa `--locked`, così il cambio di versione di LoneCode non blocca la compilazione.
+- Non coperto: la riga di comando `lonecode snapshot` (richiede comunque un percorso scritto a mano) non ha ancora questo controllo.

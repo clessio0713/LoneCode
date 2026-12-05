@@ -558,6 +558,9 @@ fn snap_restore(p: &Params) -> Res {
     }
     let st = store_of(dir);
     let project = Path::new(dir);
+    if crate::guard::classify(project) != crate::guard::Risk::Ok {
+        return Err(format!("«{dir}» è la cartella personale, un disco intero o una cartella di sistema: per sicurezza qui non ripristino snapshot (prima ne servirebbe uno di sicurezza di tutta la cartella)."));
+    }
     lonecode_snapshot::verify(&st, id).map_err(snap_err)?;
     // nome unico anche se due ripristini avvengono nello stesso millisecondo
     let base = format!("prima-del-ripristino-{}", store::now_ms());
@@ -919,6 +922,13 @@ fn search2(p: &Params) -> Res {
     let q = arg(p, "q")?;
     if !Path::new(dir).is_dir() {
         return Err(format!("{dir}: cartella non trovata"));
+    }
+    match crate::guard::classify(Path::new(dir)) {
+        crate::guard::Risk::System => return Err(crate::guard::system_refusal(Path::new(dir), "la ricerca")),
+        crate::guard::Risk::Home if !flag(p, "confirm_big") => {
+            return Err(format!("{}«{dir}» è la tua cartella personale: la ricerca leggerebbe moltissimi file (anche AppData e Download) e può durare a lungo. Cercare comunque?", crate::guard::CONFIRM_PREFIX))
+        }
+        _ => {}
     }
     let ci = flag(p, "ci");
     let pat = if flag(p, "re") {
@@ -1469,6 +1479,57 @@ mod tests {
         assert!(t("git_merge_abort", &[("dir", pd)]).is_err());
         t("git_merge_abort", &[("dir", pd), ("confirm", "1")]).unwrap();
         assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "terzo\n");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn whole_disks_and_system_folders_are_refused_for_snapshot_scan_search() {
+        let (_g, d) = sandbox("guard");
+        let root = if cfg!(windows) { "C:\\" } else { "/" };
+        let e = crate::actions::dispatch("snap_create", &params(&[("dir", root), ("id", "x")]))
+            .unwrap_err();
+        assert!(e.contains("disco intero"), "{e}");
+        assert!(call("search2", &[("dir", root), ("q", "x")])
+            .unwrap_err()
+            .contains("disco intero"));
+        assert!(crate::security::api("sec_scan", &params(&[("dir", root)]))
+            .unwrap()
+            .unwrap_err()
+            .contains("disco intero"));
+        assert!(call(
+            "snap_restore",
+            &[("dir", root), ("id", "x"), ("confirm", "1")]
+        )
+        .unwrap_err()
+        .contains("per sicurezza"));
+        // una cartella di progetto normale funziona come prima
+        fs::write(d.join("a.txt"), "ciao").unwrap();
+        crate::actions::dispatch(
+            "snap_create",
+            &params(&[("dir", d.to_str().unwrap()), ("id", "ok")]),
+        )
+        .unwrap();
+        assert!(d.join(".lonecode-snapshots/ok/MANIFEST").exists());
+        // cartella molto grande (file sparso da 600 MB): serve la conferma
+        let big = d.join("grande");
+        fs::create_dir_all(&big).unwrap();
+        fs::File::create(big.join("dati.bin"))
+            .unwrap()
+            .set_len(600 * 1024 * 1024)
+            .unwrap();
+        let e = crate::actions::dispatch(
+            "snap_create",
+            &params(&[("dir", big.to_str().unwrap()), ("id", "g")]),
+        )
+        .unwrap_err();
+        assert!(
+            e.starts_with(crate::guard::CONFIRM_PREFIX) && e.contains("600 MB"),
+            "{e}"
+        );
+        assert!(
+            !big.join(".lonecode-snapshots/g").exists(),
+            "senza conferma non copia nulla"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 

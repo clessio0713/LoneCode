@@ -290,7 +290,9 @@ function formSearch(f) {
     const j = {total: 0, files: 0, shown: 0, scanned: 0, big: 0, binary: 0, unreadable: 0, legacy: 0, cancelled: false, results: []};
     try {
       for (const dd of dirs) {
-        const r = await api("search2", {dir: dd, q: q.value, ci: ci.checked ? "1" : "", ww: ww.checked ? "1" : "", re: re.checked ? "1" : "", inc: inc.value, exc: exc.value});
+        const prm = {dir: dd, q: q.value, ci: ci.checked ? "1" : "", ww: ww.checked ? "1" : "", re: re.checked ? "1" : "", inc: inc.value, exc: exc.value};
+        let r = await api("search2", prm);
+        if (!r.ok && isBig(r.error)) { if (!(await askBig(r.error))) { showOut("Ricerca annullata.", false); return; } showOut("Cerco…", false); r = await api("search2", Object.assign(prm, {confirm_big: "1"})); }
         if (!r.ok) { showOut(r.error, true); return; }
         const x = JSON.parse(r.text);
         ["total", "files", "shown", "scanned", "big", "binary", "unreadable", "legacy"].forEach((k) => { j[k] += x[k]; });
@@ -500,7 +502,9 @@ async function formSnap(f) {
     const label = name.value.trim();
     const id = (label.replace(/[^\w.-]+/g, "-").replace(/^[-.]+|-+$/g, "").slice(0, 60) || "snap") + "-" + new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
     showOut("Creo lo snapshot…", false);
-    const r = await api("snap_create", {dir: cwd, id}); doneMsg(r);
+    let r = await api("snap_create", {dir: cwd, id});
+    if (!r.ok && isBig(r.error)) { if (!(await askBig(r.error))) { showOut("Snapshot annullato.", false); return; } showOut("Creo lo snapshot…", false); r = await api("snap_create", {dir: cwd, id, confirm_big: "1"}); }
+    doneMsg(r);
     if (r.ok && (label || desc.value.trim())) { try { await call("snap_meta", {dir: cwd, id, name: label, desc: desc.value.trim()}); } catch (e) { /* il nome resta l'id */ } }
     showOut(r.ok ? "Snapshot creato: " + (label || id) : r.error, !r.ok); if (r.ok) formSnap(f);
   }}));

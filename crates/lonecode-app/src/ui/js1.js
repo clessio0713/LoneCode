@@ -15,6 +15,12 @@ async function api(name, params) {
 }
 function setMsg(t) { if (t) $("msg").textContent = t; }
 /* esito di un'operazione: errore vero (prima riga) oppure conferma neutra */
+// Il programma risponde «CONFERMA:…» quando un'operazione riguarda una cartella enorme
+// (es. la cartella personale): si chiede all'utente e, se accetta, si riprova con confirm_big=1.
+async function askBig(msg) {
+  return confirmBox("Cartella molto grande", String(msg).replace(/^CONFERMA:/, ""), "Continua comunque");
+}
+const isBig = (m) => /^CONFERMA:/.test(String(m || ""));
 function doneMsg(r, okText) { setMsg(r.ok ? (okText || "Operazione completata.") : String(r.error || "").split("\n")[0]); }
 /* saluto: nome letto in locale dal sistema (account.rs), senza duplicare il rilevamento */
 async function greet() {

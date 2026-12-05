@@ -45,6 +45,8 @@ Scheda **Utili → Aggiornamenti…**: scrivi una volta la repository GitHub del
 
 LoneCode non si installa nel sistema (niente collegamenti; il registro viene toccato solo se usi `apri-con-lonecode.bat`). Per toglierlo fai doppio clic su `uninstalla-lonecode.bat`: elenca cosa può togliere (impostazioni in `%APPDATA%\LoneCode`, dati della finestra, programma, o tutto), chiede conferma scrivendo SI e non tocca mai i tuoi progetti, Rust, Git né i compilatori.
 
+Snapshot e cartelle grandi: dalla v.0.1.16 (fase 1) LoneCode rifiuta snapshot, scansione e ricerca su dischi interi e cartelle di sistema, non crea snapshot della cartella personale (es. `C:\Users\Nome`) e chiede conferma prima di copiare cartelle molto grandi (oltre 20.000 file o 500 MB). Se in passato è stata creata una cartella `.lonecode-snapshots` direttamente nella cartella personale, può essere molto grande: controllane la dimensione e, se non ti serve, eliminala a mano (LoneCode non la cancella da solo).
+
 ## Aprire un file con LoneCode
 
 Prima fai doppio clic su `apri-con-lonecode.bat` e scegli 1: aggiunge «Apri con LoneCode» per tutti i linguaggi del catalogo (solo per il tuo utente, senza amministratore; si toglie con la scelta 2 o con il disinstallatore). Poi: tasto destro su un file → «Apri con» → «Scegli un'altra app» → `LoneCode-App.exe` (spunta «Usa sempre questa app» per i `.py`). Funziona anche trascinando il file sull'exe, o da terminale: `LoneCode-App.exe file.py` (si può passare anche una cartella). Ogni avvio apre una finestra nuova.

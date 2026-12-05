@@ -37,7 +37,9 @@ function formScan(f) {
 async function secScan(dir, area) {
   const o = secOut(); o.appendChild(el("div", {className: "pv", textContent: "Scansione in corso…"}));
   try {
-    const r = await callJ("sec_scan", {dir, area});
+    let r;
+    try { r = await callJ("sec_scan", {dir, area}); }
+    catch (e) { if (!isBig(e.message)) throw e; if (!(await askBig(e.message))) { showOut("Scansione annullata.", false); return; } r = await callJ("sec_scan", {dir, area, confirm_big: "1"}); }
     SEC.last = {dir, area, r}; secRender();
     setMsg("Scansione completata: " + r.issues.length + " segnalazioni.");
   } catch (e) { showOut(e.message, true); }

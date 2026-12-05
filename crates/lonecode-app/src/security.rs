@@ -608,6 +608,13 @@ pub fn api(name: &str, p: &Params) -> Option<Result<String, String>> {
             if !dir.is_dir() {
                 return Err(format!("{}: cartella non trovata", dir.display()));
             }
+            match crate::guard::classify(dir) {
+                crate::guard::Risk::System => return Err(crate::guard::system_refusal(dir, "la scansione")),
+                crate::guard::Risk::Home if p.get("confirm_big").map(String::as_str) != Some("1") => {
+                    return Err(format!("{}«{}» è la tua cartella personale: la scansione leggerebbe moltissimi file (anche AppData e Download) e può durare a lungo. Di solito conviene aprire la cartella del progetto. Scansionare comunque?", crate::guard::CONFIRM_PREFIX, dir.display()))
+                }
+                _ => {}
+            }
             let area = p.get("area").map(String::as_str).unwrap_or("all");
             if !matches!(area, "all" | "secrets" | "code" | "deps" | "files") {
                 return Err("area non valida".into());

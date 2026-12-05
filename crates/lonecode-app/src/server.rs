@@ -63,6 +63,11 @@ fn nanos() -> u64 {
         .unwrap_or(0)
 }
 
+/// Nuovo token casuale (per il canale tra istanze).
+pub fn new_token() -> String {
+    random_token()
+}
+
 /// Token casuale di 256 bit. `RandomState` è inizializzato dal sistema operativo.
 fn random_token() -> String {
     let mut s = String::new();
@@ -341,8 +346,36 @@ fn route(r: &Req, app: &App) -> Resp {
             body: LOGO_MASK.to_vec(),
         },
         ("POST", p) if p.starts_with("/api/") => api(&p[5..], r, app, &own),
+        ("POST", "/ipc/open") => ipc_open(r),
         _ => text_resp(404, "non trovato"),
     }
+}
+
+/// Canale tra istanze: un secondo avvio consegna qui i file da aprire.
+/// Niente pagine web (le richieste dei browser hanno l'intestazione Origin) e
+/// token dedicato; può solo mettere in coda dei percorsi.
+fn ipc_open(r: &Req) -> Resp {
+    if r.headers.contains_key("origin") {
+        return text_resp(403, "non consentito da una pagina web");
+    }
+    if !r
+        .headers
+        .get("x-lc-ipc")
+        .is_some_and(|t| crate::instance::check_token(t))
+    {
+        return text_resp(403, "token errato");
+    }
+    if r.body.len() > 64 * 1024 {
+        return text_resp(400, "troppi dati");
+    }
+    let text = String::from_utf8_lossy(&r.body);
+    let files: Vec<String> = text
+        .lines()
+        .map(str::to_string)
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    let n = crate::api2::push_external(files);
+    text_resp(200, &format!("{n} file in coda"))
 }
 
 fn api(name: &str, r: &Req, app: &App, own: &[String; 2]) -> Resp {

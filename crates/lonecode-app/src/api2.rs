@@ -1483,6 +1483,82 @@ mod tests {
     }
 
     #[test]
+    fn a_second_launch_hands_its_files_to_the_open_instance() {
+        let (_g, d) = sandbox("ipc");
+        fs::write(d.join("uno.py"), "print(1)").unwrap();
+        fs::write(d.join("due spazi è.txt"), "x").unwrap();
+        // nessuna istanza registrata: si apre una finestra nuova
+        assert!(!crate::instance::try_forward(
+            &[d.join("uno.py").to_string_lossy().into_owned()],
+            false
+        ));
+        // istanza «aperta»: server reale su una porta locale
+        let (listener, app) = crate::server::bind().unwrap();
+        let port = app.port;
+        let a2 = app.clone();
+        std::thread::spawn(move || {
+            crate::server::serve(
+                listener,
+                a2,
+                std::time::Duration::from_secs(30),
+                std::time::Duration::from_secs(30),
+            )
+        });
+        assert!(crate::instance::begin());
+        let reg = crate::instance::register(port);
+        take_startup();
+        let files = vec![
+            d.join("uno.py").to_string_lossy().into_owned(),
+            d.join("due spazi è.txt").to_string_lossy().into_owned(),
+            d.join("manca.py").to_string_lossy().into_owned(),
+        ];
+        assert!(
+            crate::instance::try_forward(&files, true),
+            "consegnati all'istanza aperta"
+        );
+        assert!(take_focus_request(), "la finestra va in primo piano");
+        let j = json::parse(&take_startup()).unwrap();
+        let got: Vec<String> = (0..2)
+            .map(|i| s(j.get("files").unwrap().idx(i).unwrap(), "path"))
+            .collect();
+        assert!(
+            got[0].ends_with("uno.py") && got[1].ends_with("due spazi è.txt"),
+            "{got:?}"
+        );
+        assert!(
+            j.get("rejected").unwrap().idx(0).is_some(),
+            "file inesistente segnalato"
+        );
+        // token sbagliato o richiesta da una pagina web: rifiutati
+        let raw = |hdr: &str| {
+            use std::io::{Read, Write};
+            let mut c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let b = "x.py";
+            write!(c, "POST /ipc/open HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{hdr}Content-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()).unwrap();
+            let mut r = String::new();
+            let _ = c.read_to_string(&mut r);
+            r
+        };
+        assert!(raw("X-LC-IPC: sbagliato\r\n").starts_with("HTTP/1.1 403"));
+        let tok = fs::read_to_string(d.join("cfg/instance.txt"))
+            .unwrap()
+            .lines()
+            .find_map(|l| l.strip_prefix("token=").map(str::to_string))
+            .unwrap();
+        assert!(raw(&format!(
+            "X-LC-IPC: {tok}\r\nOrigin: http://evil.example\r\n"
+        ))
+        .starts_with("HTTP/1.1 403"));
+        drop(reg);
+        assert!(
+            !d.join("cfg/instance.txt").exists(),
+            "alla chiusura il file dell'istanza sparisce"
+        );
+        app.request_quit();
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn whole_disks_and_system_folders_are_refused_for_snapshot_scan_search() {
         let (_g, d) = sandbox("guard");
         let root = if cfg!(windows) { "C:\\" } else { "/" };
@@ -1990,19 +2066,46 @@ static STARTUP: std::sync::Mutex<(Vec<String>, Vec<String>)> =
 /// Chiamata da `main` con gli argomenti del programma (senza il nome dell'exe). Si tengono solo
 /// percorsi che esistono davvero; le opzioni (che iniziano con «-») si ignorano. Quelli scartati
 /// si ricordano, per dire all'utente perché non si è aperto niente.
-pub fn set_startup(args: Vec<String>) {
+fn validate_paths(args: Vec<String>) -> (Vec<String>, Vec<String>) {
     let (mut ok, mut bad) = (Vec::new(), Vec::new());
     for a in args
         .into_iter()
         .filter(|a| !a.starts_with('-') && !a.trim().is_empty())
-        .take(20)
+        .take(50)
     {
         match fs::canonicalize(a.trim().trim_matches('"')) {
             Ok(p) => ok.push(p.to_string_lossy().trim_start_matches(r"\\?\").to_string()),
             Err(e) => bad.push(format!("{a}: {}", fileio::io_msg(&e))),
         }
     }
-    *STARTUP.lock().unwrap() = (ok, bad);
+    (ok, bad)
+}
+
+pub fn set_startup(args: Vec<String>) {
+    *STARTUP.lock().unwrap() = validate_paths(args);
+}
+
+/// File inviati da un secondo avvio di LoneCode (doppio clic su un altro file):
+/// si aggiungono alla coda e la finestra già aperta viene portata in primo piano.
+pub fn push_external(args: Vec<String>) -> usize {
+    let (ok, bad) = validate_paths(args);
+    let n = ok.len() + bad.len();
+    let mut q = STARTUP.lock().unwrap();
+    for p in ok {
+        if !q.0.contains(&p) {
+            q.0.push(p);
+        }
+    }
+    q.1.extend(bad);
+    FOCUS.store(true, std::sync::atomic::Ordering::SeqCst);
+    n
+}
+
+static FOCUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Vero una volta dopo ogni `push_external`: la finestra si mette in primo piano.
+pub fn take_focus_request() -> bool {
+    FOCUS.swap(false, std::sync::atomic::Ordering::SeqCst)
 }
 
 pub static CLEANED_TEMP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -2014,8 +2117,9 @@ pub fn diag_info(running: usize, procs: usize) -> String {
         (v.len(), r.is_ok())
     });
     format!(
-        r#"{{"version":{},"os":{},"config":{},"running":{},"procs":{},"lsp":{},"temp":{},"cleaned":{},"seclog":{seclog},"seclog_ok":{ok}}}"#,
+        r#"{{"version":{},"portable":{},"os":{},"config":{},"running":{},"procs":{},"lsp":{},"temp":{},"cleaned":{},"seclog":{seclog},"seclog_ok":{ok}}}"#,
         json_str(crate::VERSION),
+        store::portable_dir().is_some(),
         json_str(&format!(
             "{} {}",
             std::env::consts::OS,

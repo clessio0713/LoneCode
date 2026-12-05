@@ -7,6 +7,8 @@ REM Lascia tracce solo in queste posizioni, che questo programma ti elenca prima
 set "HERE=%~dp0"
 if "%HERE:~-1%"=="\" set "HERE=%HERE:~0,-1%"
 set "CFG=%APPDATA%\LoneCode"
+REM Modalita portatile: le impostazioni stanno nella cartella "dati" accanto al programma.
+if exist "%HERE%\portable.txt" set "CFG=%HERE%\dati"
 set "WV1=%HERE%\LoneCode-App.exe.WebView2"
 set "WV2=%LOCALAPPDATA%\LoneCode-App.exe"
 set "TMP1=%TEMP%\lonecode-finestra"
@@ -85,7 +87,9 @@ goto fine
 :registro
 reg delete "HKCU\Software\Classes\Applications\LoneCode-App.exe" /f >nul 2>&1
 reg delete "HKCU\Software\Classes\*\shell\LoneCode" /f >nul 2>&1
+reg delete "HKCU\Software\Classes\LoneCode.File" /f >nul 2>&1
 for %%E in (py pyw java cs go scala sc rb hs ex exs erl hrl fs fsx ml mli clj cljs nim cr groovy gvy rkt scm ss lisp lsp cl vb pas pp adb ads f90 f95 f03 for cob cbl html htm css scss sass less js mjs cjs ts mts cts jsx tsx php vue svelte coffee wat wast graphql gql c h cpp cc cxx hpp hh hxx rs zig asm s d m mm vhd vhdl odin swift kt kts dart smali sh bash zsh fish ps1 psm1 bat cmd vbs lua pl pm raku p6 tcl awk ahk sql plsql pks pkb cypher cql rq sparql prisma r jl wl wls sas do ado ipynb mojo md markdown json jsonc yaml yml toml xml xsd xsl xslt ini cfg conf csv tsv tex sty rst adoc asciidoc proto svg properties tf hcl nix dockerfile txt) do reg delete "HKCU\Software\Classes\.%%E\OpenWithList\LoneCode-App.exe" /f >nul 2>&1
+for %%E in (py pyw java cs go scala sc rb hs ex exs erl hrl fs fsx ml mli clj cljs nim cr groovy gvy rkt scm ss lisp lsp cl vb pas pp adb ads f90 f95 f03 for cob cbl html htm css scss sass less js mjs cjs ts mts cts jsx tsx php vue svelte coffee wat wast graphql gql c h cpp cc cxx hpp hh hxx rs zig asm s d m mm vhd vhdl odin swift kt kts dart smali sh bash zsh fish ps1 psm1 bat cmd vbs lua pl pm raku p6 tcl awk ahk sql plsql pks pkb cypher cql rq sparql prisma r jl wl wls sas do ado ipynb mojo md markdown json jsonc yaml yml toml xml xsd xsl xslt ini cfg conf csv tsv tex sty rst adoc asciidoc proto svg properties tf hcl nix dockerfile txt) do reg delete "HKCU\Software\Classes\.%%E\OpenWithProgids" /v LoneCode.File /f >nul 2>&1
 echo Tolta la voce "Apri con LoneCode" da Windows (se c'era).
 exit /b 0
 

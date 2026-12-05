@@ -2,15 +2,29 @@
 //!
 //! `%APPDATA%\LoneCode\` su Windows, `$XDG_CONFIG_HOME/LoneCode` o
 //! `~/.config/LoneCode` altrove. La variabile `LONECODE_CONFIG_DIR` (usata dai
-//! test e da chi vuole un'installazione portatile) ha la precedenza.
+//! test) ha la precedenza; poi la modalità portatile (`portable.txt` accanto
+//! all'eseguibile → cartella `dati` lì accanto).
 //! Non si salva nessun segreto qui.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Modalità portatile: se accanto all'eseguibile c'è `portable.txt`, impostazioni
+/// e dati stanno in `dati\` nella cartella del programma (niente in %APPDATA%).
+pub fn portable_dir() -> Option<PathBuf> {
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    exe_dir
+        .join("portable.txt")
+        .is_file()
+        .then(|| exe_dir.join("dati"))
+}
+
 pub fn dir() -> Option<PathBuf> {
     if let Some(d) = std::env::var_os("LONECODE_CONFIG_DIR").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(d));
+    }
+    if let Some(d) = portable_dir() {
+        return Some(d);
     }
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)

@@ -46,12 +46,18 @@ fn wait_until(flag: &AtomicBool) {
 }
 
 fn main() {
-    let Ok((listener, app)) = server::bind() else {
+    // Se LoneCode è già aperto, i file vanno a quella finestra e questo processo esce.
+    let Some(files) = lonecode_app::instance::startup() else {
         return;
     };
+    let Ok((listener, app)) = server::bind() else {
+        lonecode_app::instance::release_lock();
+        return;
+    };
+    let _instance = lonecode_app::instance::register(app.port);
     lonecode_app::updater::boot();
     lonecode_app::api2::CLEANED_TEMP.store(lonecode_app::runner::cleanup_stale_temp(), std::sync::atomic::Ordering::Relaxed);
-    lonecode_app::api2::set_startup(std::env::args().skip(1).collect());
+    lonecode_app::api2::set_startup(files);
     let url = app.url();
     println!("LoneCode v.{} pronto su {url}", lonecode_app::VERSION);
     let _ = std::fs::write(std::env::temp_dir().join("lonecode-url.txt"), &url);
@@ -100,8 +106,14 @@ fn main() {
         // La finestra e la pagina devono restare vive finché il programma gira.
         let _keep = (&window, &webview);
         if done.load(Ordering::SeqCst) {
+            lonecode_app::instance::unregister();
             *control_flow = ControlFlow::Exit;
             return;
+        }
+        // un altro avvio ha consegnato dei file: la finestra torna in primo piano
+        if lonecode_app::api2::take_focus_request() {
+            window.set_minimized(false);
+            window.set_focus();
         }
         // Ogni 300 ms si controlla se il server si è fermato (pulsante «Esci»).
         *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(300));
@@ -111,6 +123,7 @@ fn main() {
         } = event
         {
             app.request_quit();
+            lonecode_app::instance::unregister();
             *control_flow = ControlFlow::Exit;
         }
     });

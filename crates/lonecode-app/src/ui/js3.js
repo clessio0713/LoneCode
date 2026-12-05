@@ -293,6 +293,23 @@ async function settingsDialog() {
   await dialog("Impostazioni", body, [{label: "Chiudi", cls: "primary", value: true}], {wide: true});
   setTimeout(() => search.focus(), 0);
 }
+// Apre i file ricevuti da Windows (avvio o secondo doppio clic). Mai eseguiti:
+// si aprono solo nell'editor; un file già aperto con modifiche resta com'è.
+let STARTUP_BUSY = false;
+async function openStartupFiles() {
+  // con una finestra di dialogo aperta si aspetta: non va chiusa sotto le mani dell'utente
+  if (STARTUP_BUSY || !$("modal").hidden) return; STARTUP_BUSY = true;
+  try {
+    const sf = await callJ("startup_files");
+    for (const f of sf.files) {
+      if (f.dir) { if (!tabs.some(isDirty) || await confirmBox("Cambiare cartella?", "Windows chiede di aprire la cartella «" + f.path + "». Le schede con modifiche non salvate restano aperte.", "Apri cartella")) await setCwd(f.path); }
+      else if (!(await openFile(f.path))) toast("Non sono riuscito ad aprire " + f.path);
+    }
+    if (sf.rejected.length) showMsg("LoneCode ha ricevuto da Windows questo file, ma non riesco a trovarlo:\n\n" + sf.rejected.join("\n"));
+    else if (sf.files.length) toast("Aperto da Windows: " + sf.files.map((f) => baseName(f.path)).join(", "));
+  } catch (e) { /* niente da aprire */ }
+  STARTUP_BUSY = false;
+}
 async function newProjectDialog() {
   const parent = txt("Cartella in cui crearlo", SET().defaultDir || (cwd ? dirOf(cwd) : "")), name = txt("Nome del progetto");
   const v = await dialog("Nuovo progetto", [labelOf("Dove", parent), labelOf("Nome", name), el("div", {className: "note", textContent: "Crea una cartella nuova (mai sovrascritta se esiste già) e la apre come cartella di lavoro. Le impostazioni del progetto (configurazioni di esecuzione, breakpoint) restano in .lonecode/project.json."})],
@@ -316,7 +333,7 @@ async function diagInfoDialog() {
   const lines = [];
   if (d.error) lines.push("Programma non raggiungibile: " + d.error);
   else {
-    lines.push("LoneCode v." + d.version + " · " + d.os + " · cartella impostazioni: " + d.config);
+    lines.push("LoneCode v." + d.version + " · " + d.os + " · modalità " + (d.portable ? "portatile (portable.txt)" : "normale") + " · cartella impostazioni: " + d.config);
     lines.push("Processi avviati da LoneCode in esecuzione: " + d.running + " (registrati: " + d.procs + ")");
     lines.push("Server dei linguaggi attivi: " + d.lsp);
     lines.push("Cartelle temporanee di esecuzione presenti: " + d.temp + (d.cleaned ? " (eliminate all'avvio " + d.cleaned + " rimaste da sessioni precedenti)" : ""));
@@ -393,12 +410,8 @@ async function recoverDrafts() {
     await setCwd(start) || await setCwd(h.text);
     if (S0.restoreTabs && S0.reopenLast && ws && Array.isArray(ws.files)) { for (const f of ws.files.slice(0, 20)) await openFile(f); const i = tabs.findIndex((t) => t.path === ws.cur); if (i >= 0) activate(i); }
     buildForm(); renderSide(); renderRight(); loadTasks();
-    try {   // file passati all'avvio («Apri con», doppio clic): si aprono qui
-      const sf = await callJ("startup_files");
-      for (const f of sf.files) { if (f.dir) await setCwd(f.path); else if (!(await openFile(f.path))) toast("Non sono riuscito ad aprire " + f.path); }
-      if (sf.rejected.length) showMsg("LoneCode ha ricevuto da Windows questo file, ma non riesco a trovarlo:\n\n" + sf.rejected.join("\n"));
-      else if (sf.files.length) toast("Aperto da Windows: " + sf.files.map(baseName).join(", "));
-    } catch (e) { /* niente da aprire */ }
+    await openStartupFiles();   // file passati all'avvio («Apri con», doppio clic)
+    setInterval(openStartupFiles, 1500);   // file inviati in seguito da un altro avvio (una sola finestra)
     await greet();   // per ultimo: l'apertura della cartella non deve coprire il saluto
     await recoverDrafts();
     try { const u = await callJ("update_info"); if (u.message && u.phase === "idle") toast(u.message); } catch (e) { /* niente */ }

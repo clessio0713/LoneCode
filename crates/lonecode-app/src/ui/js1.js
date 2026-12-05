@@ -535,7 +535,8 @@ function gutter() {
   const nums = t.vmap || null, n = nums ? nums.length : t.text.split("\n").length;
   const key = nums ? nums.join(",") : n;
   if (key !== gutN) { gutN = key; const a = new Array(n); for (let i = 0; i < n; i++) a[i] = nums ? nums[i] : i + 1; gt.textContent = a.join("\n"); }
-  g.querySelectorAll(".bp,.arrow,.fold").forEach((x) => x.remove());
+  g.querySelectorAll(".bp,.arrow,.fold,.pm").forEach((x) => x.remove());
+  if (typeof probGutter === "function") probGutter(g, t);
   t.bps.forEach((ln) => { const r = lineToRow(t, ln); if (r >= 0 && r < n) g.appendChild(el("div", {className: "bp", style: "top:" + (E.padT + r * E.lh) + "px", title: "Breakpoint alla riga " + ln})); });
   if (typeof dbgMark === "function") dbgMark(g, t);
   if (t.text.length < 600000) { const regs = foldRegions(t); for (let r = 0; r < n; r++) { const ln = nums ? nums[r] : r + 1; if (regs.has(ln - 1)) { const f = t.folds && t.folds.has(ln); g.appendChild(el("div", {className: "fold", textContent: f ? "▸" : "▾", title: f ? "Espandi il blocco" : "Ripiega il blocco", style: "top:" + (E.padT + r * E.lh + 2) + "px", onclick: (ev) => { ev.stopPropagation(); foldToggleAt(t, ln); }})); } } }
@@ -598,6 +599,8 @@ function updateOv() {
     }
   }
   if (typeof colOv === "function") colOv(text).forEach((m) => marks.push(m));
+  if (typeof msOv === "function") msOv().forEach((m) => marks.push(m));
+  if (typeof probOv === "function") probOv(t, text).forEach((m) => marks.push(m));
   const ok = marks.filter((m) => !br.some((b) => m.s <= b.s && b.s < m.e));
   const all = ok.concat(br).sort((x, y) => x.s - y.s);
   let out = "", pos = 0;
@@ -606,7 +609,7 @@ function updateOv() {
   ov.scrollTop = a.scrollTop; ov.scrollLeft = a.scrollLeft;
 }
 let caretQ = false;
-function onCaret() { if (caretQ) return; caretQ = true; requestAnimationFrame(() => { caretQ = false; status(); updateOv(); curLine(); hintUpdate(); }); }
+function onCaret() { if (caretQ) return; caretQ = true; requestAnimationFrame(() => { caretQ = false; status(); updateOv(); curLine(); hintUpdate(); if (typeof probCaret === "function") probCaret(); }); }
 function status() {
   const t = curTab();
   if (!t) { $("pos").textContent = "Nessun file"; $("slang").textContent = ""; $("senc").textContent = ""; $("seol").textContent = ""; if (typeof logoUpdate === "function") logoUpdate(); return; }
@@ -639,6 +642,7 @@ function makeTa(t) {
   a.addEventListener("input", () => onInput(t));
   a.addEventListener("scroll", () => { if (t === curTab()) syncScroll(); });
   a.addEventListener("keydown", (e) => onEditorKey(e, t));
+  if (typeof msInstall === "function") msInstall(a);
   ["keyup", "mouseup", "click", "select", "focus"].forEach((ev) => a.addEventListener(ev, () => { if (t === curTab()) onCaret(); }));
   a.addEventListener("blur", () => setTimeout(acClose, 150));
   colInstall(a, t);
@@ -709,6 +713,7 @@ async function columnInsert() {
 }
 function onEditorKey(e, t) {
   const a = t.ta, S = SET();
+  if (typeof msKey === "function" && msKey(e)) return;
   if (colKey(e)) return;
   if (t.vmap && e.key.length === 1 && !e.ctrlKey && !e.metaKey) { e.preventDefault(); foldGuard(); return; }
   if (AC.open) {

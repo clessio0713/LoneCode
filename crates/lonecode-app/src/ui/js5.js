@@ -24,6 +24,7 @@ function probSet(src, file, items) {
   prev.filter((p) => !keys.has(p.path + "|" + p.msg)).forEach((p) => PROB.resolved.unshift(Object.assign({}, p, {at: Date.now()})));
   PROB.resolved = PROB.resolved.slice(0, 20);
   if (!$("rside").hidden && rtab === "prob") renderRight();
+  probRepaint();
 }
 // Errore di Esegui (output del programma o della compilazione) → problemi con file e riga.
 function probFromRun(file, text, ok) {
@@ -96,7 +97,7 @@ async function diagRun(silent) {
     before.filter((p) => !now.has(p.msg)).forEach((p) => PROB.resolved.unshift(Object.assign({}, p, {at: Date.now()})));
     PROB.resolved = PROB.resolved.slice(0, 20);
   } catch (e) { PROB.list = []; PROB.note = e.message; }
-  PROB.running = false; renderRight();
+  PROB.running = false; renderRight(); probRepaint();
 }
 function rProb(b) {
   b.appendChild(el("div", {className: "row"}, [el("button", {className: "btn primary", textContent: "Controlla il file aperto", disabled: PROB.running, onclick: () => diagRun(false)}),

@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.18
+# LoneCode v.0.1.19
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.18» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.19» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -45,6 +45,12 @@ Rete spenta di default, nessuna telemetria. Limiti noti e parti incomplete: vedi
 - **Espressioni osservate (Watch)** nel pannello Debug, per Python (pdb) e C/C++/Rust (gdb). Scrivi una variabile o un'espressione e il valore si aggiorna a ogni fermata. L'elenco viene ricordato. Ora anche lo stack delle chiamate di gdb si vede ed è cliccabile.
 - **Suggerimento dei parametri**: quando scrivi `(` dopo il nome di una funzione compare l'elenco dei parametri, con quello corrente in grassetto. Il suggerimento arriva dalle funzioni dei file aperti, da una tabella delle funzioni più usate (Python, JavaScript, C/C++, Go, Rust, Java, C#) e, se è già acceso, dal server dei linguaggi.
 - **Anteprima HTML** nel pannello a destra (scheda «Anteprima»). Si aggiorna mentre scrivi, anche senza salvare, e mostra la pagina con i CSS, le immagini e gli script della sua cartella. La pagina gira isolata e non può leggere LoneCode né i tuoi file. Le risorse da internet sono bloccate.
+
+## Editor (punto 4 del Prompt Master)
+
+- **Errori dentro l'editor:** i problemi trovati da «Controlla il file», Esegui, Compila o dal server dei linguaggi sono sottolineati con un'onda (rossa = errore, gialla = avviso) e segnati nel margine. Col cursore su quella riga, il messaggio compare in alto. **F8** porta al problema successivo, **Maiusc+F8** al precedente.
+- **Selezione multipla:** **Ctrl+D** seleziona la parola sotto il cursore e poi aggiunge ogni volta la prossima uguale. **Ctrl+Maiusc+L** le seleziona tutte. Quello che scrivi (anche Backspace, Canc e incolla) cambia tutti i punti insieme; **Esc** esce. Resta anche la selezione a colonna (Alt+Maiusc+frecce o Alt+trascina).
+- **Annulla / Ripeti** anche dalla palette dei comandi (oltre a Ctrl+Z / Ctrl+Y).
 
 ## Crea programma (da distribuire)
 

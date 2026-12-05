@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.18». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.19». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -283,4 +283,9 @@ Prepara `dist\Nome` accanto al progetto con il programma in versione Release e i
 - Suggerimento parametri (`js4.js`): simboli dei file aperti, poi `STD_SIGS` (funzioni comuni per linguaggio), poi LSP `textDocument/signatureHelp` (`lsp.rs`, tipo `signature`, etichette testuali o con posizioni UTF-16), solo se il server è già attivo e con un ritardo di 350 ms.
 - Anteprima (`preview.rs`): `GET /preview/<id>/<percorso>` con `id` casuale (128 bit), solo file dentro la cartella della pagina (percorso canonico, niente `..`, unità o barre rovesciate, massimo 32 MB). La pagina principale è il testo dell'editor. Le risposte hanno `Content-Security-Policy: sandbox allow-scripts allow-forms allow-modals` (origine isolata, senza allow-same-origin) e solo risorse locali. La pagina di LoneCode ammette riquadri solo da `'self'` (`frame-src 'self'`). Le azioni di LoneCode restano protette dal token e dal controllo dell'origine. Se la pagina è nella cartella personale o di sistema, si serve solo la pagina.
 - Verificato con Playwright sull'interfaccia vera: anteprima con CSS e aggiornamento mentre si scrive, accesso a `parent` bloccato, suggerimento per `sorted(`, Watch con pdb reale (valori a una fermata), Compila Debug di un file C.
+
+### 9.15 Punto 4 del Prompt Master: editor (errori in linea, selezione multipla)
+
+- Errori: `probsOf(t)` unisce `PROB.list` (controllo del file e LSP) e `PROB.extra` (Esegui, Compila, Test). `probOv` aggiunge al livello `#ov` i segni `pe`/`pw` (sottolineatura ondulata con un colore proprio, visibile anche sul testo trasparente del livello), mentre `probGutter` li segna nel margine. `probRepaint` viene chiamato da `probSet` e alla fine di `diagRun`. Con F8 e Maiusc+F8 ci si sposta tra i problemi, e `probCaret` mostra il messaggio della riga del cursore.
+- Selezione multipla (`MS` in `js_edit.js`): elenco di intervalli sulla stessa textarea. Ogni modifica è una sola `replaceRange` sull'area che va dal primo all'ultimo punto, quindi Ctrl+Z la annulla in un passo. Si esce con Esc, con le frecce, con un clic o con una modifica che arriva da altrove. I tasti modificatori da soli vengono ignorati, così Ctrl+D ripetuto non chiude la selezione.
 

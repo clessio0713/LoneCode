@@ -16,6 +16,7 @@ pub mod setup;
 pub mod store;
 pub mod userlangs;
 
+pub mod runhist;
 pub mod security;
 pub mod updater;
 pub mod version;

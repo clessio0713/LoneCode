@@ -27,6 +27,9 @@ function renderPTabs() {
   bar.appendChild(el("span", {className: "sp"}));
   const act = el("div", {className: "act"});
   const sel = procOf(PR.sel);
+  if (sel) act.appendChild(el("span", {className: "pstate" + (sel.running ? " run" : sel.exit === 0 ? " ok" : " bad"), textContent: procState(sel), title: "Stato del processo selezionato"}));
+  if (sel && sel.kind === "run" && sel.file && !sel.running) act.appendChild(el("button", {className: "btn sm", textContent: "↻ Riesegui", title: "Esegui di nuovo lo stesso file", onclick: () => runPath(sel.file)}));
+  act.appendChild(el("button", {className: "btn sm", textContent: "Cronologia", title: "Cronologia delle esecuzioni", onclick: runHistoryDialog}));
   act.appendChild(el("button", {className: "btn sm danger", textContent: "■ Stop", disabled: !(sel && sel.running), title: "Ferma il programma (e tutti i suoi processi figli)", onclick: () => stopProc(sel)}));
   act.appendChild(el("button", {className: "btn sm", textContent: "Fine input (Ctrl+D)", disabled: !(sel && sel.running), title: "Chiude lo standard input: il programma riceve «fine file»", onclick: () => { api("proc_eof", {id: sel.id}); }}));
   act.appendChild(el("button", {className: "btn sm", textContent: "Pulisci output", onclick: () => { if (sel) { sel.chunks = []; sel.size = 0; renderOut(); } }}));
@@ -87,7 +90,7 @@ async function pollAll() {
       while (p.size > MAXOUT && p.chunks.length > 1) { p.size -= p.chunks.shift()[1].length; }
       if (r.truncated) sys(p, "\n[Output molto lungo: la parte iniziale è stata scartata]\n");
       if (!r.running) {
-        p.running = false; p.exit = r.exit;
+        p.running = false; p.exit = r.exit; p.stopped = r.stopped; p.timedOut = r.timed_out;
         sys(p, "\n" + (r.timed_out ? "[Fermato: superato il tempo massimo]" : r.stopped ? "[Fermato da te]" : "[Terminato con codice " + (r.exit == null ? "?" : r.exit) + " in " + (r.ms / 1000).toFixed(1) + " s]") + "\n");
         renderPTabs(); if (p.kind === "debug") dbgEnd();
         if (p.onDone) { try { p.onDone(r); } catch (e) { /* callback */ } }
@@ -123,20 +126,89 @@ async function newTerminal() {
 }
 
 /* ---------- Esegui (solo nella barra in alto) ---------- */
+// Configurazioni di esecuzione per progetto (.lonecode/project.json → runConfigs[file relativo]).
+const relOf = (p) => (cwd && p.startsWith(cwd) ? p.slice(cwd.length).replace(/^[\\/]/, "").replace(/\\/g, "/") : p);
+async function runCfgAll() { if (!cwd) return {}; try { const p = (await callJ("proj_get", {dir: cwd, name: "project"})) || {}; return p.runConfigs || {}; } catch (e) { return {}; } }
+async function runCfgGet(path) { return (await runCfgAll())[relOf(path)] || null; }
+async function runCfgSet(path, cfg) {
+  if (!cwd) { toast("Imposta una cartella di lavoro per salvare la configurazione nel progetto."); return false; }
+  try {
+    const cur = (await callJ("proj_get", {dir: cwd, name: "project"})) || {};
+    cur.runConfigs = cur.runConfigs || {};
+    if (cfg) cur.runConfigs[relOf(path)] = cfg; else delete cur.runConfigs[relOf(path)];
+    await call("proj_set", {dir: cwd, name: "project", data: JSON.stringify(cur)}); return true;
+  } catch (e) { showMsg(e.message); return false; }
+}
+async function runConfigDialog() {
+  const t = curTab(); if (!t) { toast("Apri il file da configurare."); return; }
+  const c = (await runCfgGet(t.path)) || {args: "", cwd: "", env: ""};
+  const args = txt("es. input.txt --verbose", c.args), dir = txt("(cartella del file)", c.cwd);
+  const env = el("textarea", {spellcheck: false, placeholder: "NOME=valore (uno per riga)", value: c.env || "", style: "min-height:70px"});
+  const v = await dialog("Configurazione di esecuzione — " + baseName(t.path), [
+    labelOf("Argomenti del programma", args), labelOf("Cartella di lavoro", dir), labelOf("Variabili d'ambiente aggiuntive", env),
+    el("div", {className: "note", textContent: "Gli argomenti vengono passati così come sono, senza shell: ; | & > non avviano altri comandi. PATH e le variabili di sistema non si possono cambiare. La configurazione resta salvata nel progetto (.lonecode/project.json) per questo file. Non scrivere password qui: il file è leggibile da chiunque abbia il progetto."})
+  ], [{label: "Annulla", value: null}, {label: "Rimuovi", value: "del"}, {label: "Salva", cls: "primary", value: "save"}], {wide: true});
+  if (v === "del") { if (await runCfgSet(t.path, null)) toast("Configurazione rimossa: si esegue con i valori predefiniti."); }
+  else if (v === "save") { if (await runCfgSet(t.path, {args: args.value.trim(), cwd: dir.value.trim(), env: env.value})) toast("Configurazione salvata."); }
+}
 async function runCurrent() {
   const t = curTab(); if (!t) { toast("Apri o crea un file da eseguire."); return; }
-  if (isDirty(t) && !(await saveTab(t))) return;
-  if (!PR.okRun.has(t.path)) {
-    const [rem, remL] = chk("Non chiedermelo più per questo file (finché non chiudi LoneCode)");
-    const v = await dialog("Eseguire il file?", [el("p", {textContent: "«" + baseName(t.path) + "» sta per essere eseguito con i tuoi permessi, come se lo lanciassi tu da un terminale. Non è isolato."}), el("p", {className: "note", textContent: "Se serve un compilatore o un interprete che non hai, LoneCode non lo installa da solo: te lo segnala (vedi Catalogo)."}), remL], [{label: "Annulla", value: null}, {label: "Esegui", cls: "primary", value: true}]);
-    if (!v) return;
-    if (rem.checked) PR.okRun.add(t.path);
+  return runPath(t.path);
+}
+async function runPath(path) {
+  const t = tabs.find((x) => x.path === path);
+  if (t && isDirty(t)) {
+    const v = await dialog("Salvare prima di eseguire?", [el("p", {textContent: "«" + baseName(path) + "» ha modifiche non salvate. Esegui esegue il file salvato sul disco."})], [{label: "Annulla", value: null}, {label: "Salva ed esegui", cls: "primary", value: true}]);
+    if (!v || !(await saveTab(t))) return;
   }
-  try { addProc(await callJ("run_start", {path: t.path, confirm: "1", secs: String(SET().runSecs || 0)})); setMsg("In esecuzione: " + baseName(t.path) + "."); }
-  catch (e) {
+  const same = PR.list.find((p) => p.kind === "run" && p.running && p.file === path);
+  if (same) {
+    const v = await dialog("Già in esecuzione", [el("p", {textContent: "«" + baseName(path) + "» è già in esecuzione."})], [{label: "Annulla", value: null}, {label: "Avvia un'altra istanza", value: "more"}, {label: "Ferma e riavvia", cls: "primary", value: "restart"}]);
+    if (!v) return;
+    if (v === "restart") { await stopProc(same); }
+  }
+  if (!PR.okRun.has(path)) {
+    const [rem, remL] = chk("Non chiedermelo più per questo file (finché non chiudi LoneCode)");
+    const v = await dialog("Eseguire il file?", [el("p", {textContent: "«" + baseName(path) + "» sta per essere eseguito con i tuoi permessi, come se lo lanciassi tu da un terminale. Non è isolato."}), el("p", {className: "note", textContent: "Se serve un compilatore o un interprete che non hai, LoneCode non lo installa da solo: te lo segnala (vedi Catalogo)."}), remL], [{label: "Annulla", value: null}, {label: "Esegui", cls: "primary", value: true}]);
+    if (!v) return;
+    if (rem.checked) PR.okRun.add(path);
+  }
+  const cfg = (await runCfgGet(path)) || {};
+  PR.lastRun = path;
+  setMsg("Avvio di " + baseName(path) + " (compilazione se serve)…");
+  try {
+    const info = await callJ("run_start", {path, confirm: "1", secs: String(SET().runSecs || 0), args: cfg.args || "", cwd: cfg.cwd || "", env: cfg.env || ""});
+    const p = addProc(info); p.file = path; renderPTabs();
+    setMsg("In esecuzione: " + baseName(path) + (cfg.args ? " " + cfg.args : "") + ".");
+  } catch (e) {
     showTerm(true);
-    const fake = {id: -Date.now(), label: "Errore " + baseName(t.path), kind: "run", from: 0, chunks: [[1, e.message + "\n"]], size: 0, running: false, exit: 1};
+    const fake = {id: -Date.now(), label: "Errore " + baseName(path), kind: "run", file: path, from: 0, chunks: [[1, e.message + "\n"]], size: 0, running: false, exit: 1, failedStart: true};
     PR.list.push(fake); PR.sel = fake.id; renderPTabs(); renderOut(); setMsg("Non riesco a eseguire il file: " + e.message.split("\n")[0]);
+  }
+}
+function procState(p) {
+  if (!p) return "";
+  if (p.running) return "In esecuzione";
+  if (p.failedStart) return "Errore all'avvio";
+  if (p.timedOut) return "Interrotto (tempo massimo)";
+  if (p.stopped) return "Interrotto";
+  if (p.exit === 0) return "Completato";
+  return p.exit == null ? "Terminato" : "Errore (codice " + p.exit + ")";
+}
+async function runHistoryDialog() {
+  let h = []; try { h = await callJ("run_history"); } catch (e) { showMsg(e.message); return; }
+  const lab = {ok: "completato", error: "errore", stopped: "interrotto", timeout: "tempo scaduto"};
+  const box = el("div", {className: "plist"});
+  if (!h.length) box.appendChild(el("div", {textContent: "Nessuna esecuzione registrata."}));
+  h.slice(0, 200).forEach((r) => {
+    const row = el("div", {title: r.err || ""}, [el("span", {textContent: fmtTime(r.ms) + " · " + baseName(r.file) + " (" + r.lang + ")"}), el("small", {textContent: lab[r.outcome] + (r.exit != null ? " · codice " + r.exit : "") + " · " + (r.dur / 1000).toFixed(1) + " s" + (r.err ? " · " + r.err : "")})]);
+    row.onclick = () => { closeModal && closeModal(null); openFile(r.file); };
+    box.appendChild(row);
+  });
+  const v = await dialog("Cronologia delle esecuzioni", [box, el("div", {className: "note", textContent: "Salvata solo su questo PC (massimo 300 voci). Le variabili d'ambiente non vengono registrate e i segreti nei messaggi sono oscurati. Clic su una voce per aprire il file."})],
+    [{label: "Cancella cronologia", cls: "danger", value: "clear"}, {label: "Chiudi", cls: "primary", value: null}], {wide: true});
+  if (v === "clear" && await confirmBox("Cancellare la cronologia?", "Tutte le voci della cronologia delle esecuzioni verranno eliminate.", "Cancella", true)) {
+    try { await call("run_history_clear", {confirm: "1"}); toast("Cronologia cancellata."); } catch (e) { showMsg(e.message); }
   }
 }
 

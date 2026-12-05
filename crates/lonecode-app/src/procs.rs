@@ -61,6 +61,8 @@ impl Entry {
 pub struct Procs {
     next: AtomicU32,
     map: Mutex<BTreeMap<u32, Arc<Entry>>>,
+    /// Esecuzioni di «Esegui» in corso: id → file (per la cronologia).
+    runs: Mutex<BTreeMap<u32, String>>,
 }
 
 fn reply(text: String) -> Res {
@@ -93,6 +95,74 @@ fn run_env() -> Vec<(String, String)> {
         e.push((k.into(), v.into()));
     }
     e
+}
+
+/// Configurazione di esecuzione richiesta dall'utente (tutto facoltativo).
+#[derive(Debug, Default)]
+pub struct RunExtra {
+    pub args: Vec<String>,
+    pub cwd: Option<PathBuf>,
+    pub env: Vec<(String, String)>,
+}
+
+/// Valida argomenti (`args`, divisi come in una riga di comando ma SENZA shell),
+/// cartella (`cwd`, deve esistere) e variabili (`env`, righe NOME=valore).
+pub fn run_config(p: &Params) -> Result<RunExtra, String> {
+    let mut x = RunExtra::default();
+    if let Some(a) = p.get("args").filter(|a| !a.trim().is_empty()) {
+        if a.len() > 8192 {
+            return Err("argomenti troppo lunghi".into());
+        }
+        x.args = split_command(a)?;
+    }
+    if let Some(c) = p.get("cwd").filter(|c| !c.trim().is_empty()) {
+        let d = PathBuf::from(c.trim());
+        if !d.is_dir() {
+            return Err(format!("cartella di lavoro non trovata: {}", d.display()));
+        }
+        x.cwd = Some(d);
+    }
+    if let Some(e) = p.get("env") {
+        for (i, line) in e
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .enumerate()
+        {
+            if i >= 50 {
+                return Err("al massimo 50 variabili d'ambiente".into());
+            }
+            let (k, v) = line
+                .split_once('=')
+                .ok_or_else(|| format!("variabile «{line}»: serve NOME=valore"))?;
+            let k = k.trim();
+            let ok = !k.is_empty()
+                && k.len() <= 100
+                && k.chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if !ok {
+                return Err(format!("nome di variabile non valido: «{k}»"));
+            }
+            if [
+                "PATH",
+                "PATHEXT",
+                "SYSTEMROOT",
+                "WINDIR",
+                "COMSPEC",
+                "LD_PRELOAD",
+                "LD_LIBRARY_PATH",
+                "DYLD_INSERT_LIBRARIES",
+            ]
+            .contains(&k.to_ascii_uppercase().as_str())
+            {
+                return Err(format!("la variabile «{k}» non si può cambiare da qui (protegge l'avvio dei programmi)"));
+            }
+            x.env.push((k.to_string(), v.to_string()));
+        }
+    }
+    Ok(x)
 }
 
 /// Divide una riga di comando in programma e argomenti. Solo spazi e virgolette
@@ -282,6 +352,14 @@ impl Procs {
                 }
                 reply(String::new())
             })(),
+            "run_history" => reply(crate::runhist::list_json()),
+            "run_history_clear" => (|| {
+                if !flag(p, "confirm") {
+                    return Err("serve la conferma".to_string());
+                }
+                crate::runhist::clear()?;
+                reply(String::new())
+            })(),
             "proc_list" => {
                 let map = self.map.lock().unwrap();
                 let l: Vec<String> = map
@@ -313,16 +391,44 @@ impl Procs {
     fn run_start(&self, p: &Params) -> Res {
         let file = arg(p, "path")?;
         let secs = p.get("secs").and_then(|v| v.parse().ok()).unwrap_or(0);
+        // configurazione di esecuzione (facoltativa): argomenti, cartella, variabili
+        let extra = run_config(p)?;
         let prep = runner::prepare(file, flag(p, "confirm"))?;
-        let args: Vec<&str> = prep.args.iter().map(String::as_str).collect();
-        self.start(
-            prep.label.clone(),
-            "run",
-            &prep.program,
-            &args,
-            &Self::cfg_run(&prep.cwd, secs),
-            prep.cleanup,
-        )
+        let mut args: Vec<String> = prep.args.clone();
+        args.extend(extra.args.iter().cloned());
+        let args_ref: Vec<&str> = args.iter().map(String::as_str).collect();
+        let cwd = extra.cwd.clone().unwrap_or_else(|| prep.cwd.clone());
+        let mut cfg = Self::cfg_run(&cwd, secs);
+        cfg.env.extend(extra.env.iter().cloned());
+        let label = if extra.args.is_empty() {
+            prep.label.clone()
+        } else {
+            format!(
+                "{} {}",
+                prep.label,
+                extra
+                    .args
+                    .iter()
+                    .map(|a| if a.contains(' ') || a.is_empty() {
+                        format!("\"{a}\"")
+                    } else {
+                        a.clone()
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        };
+        let r = self.start(label, "run", &prep.program, &args_ref, &cfg, prep.cleanup)?;
+        if let Some(id) = crate::json::parse(&r.text)
+            .ok()
+            .and_then(|j| j.get("id").and_then(|x| x.as_f64()))
+        {
+            self.runs
+                .lock()
+                .unwrap()
+                .insert(id as u32, file.to_string());
+        }
+        Ok(r)
     }
 
     fn term_start(&self, p: &Params) -> Res {
@@ -559,6 +665,47 @@ impl Procs {
         let r = e.session.poll(from);
         if !r.running {
             e.cleanup_now();
+            let id: u32 = p.get("id").and_then(|v| v.parse().ok()).unwrap_or(0);
+            if let Some(file) = self.runs.lock().unwrap().remove(&id) {
+                let outcome = if r.timed_out {
+                    "timeout"
+                } else if r.stopped {
+                    "stopped"
+                } else if r.exit_code == Some(0) {
+                    "ok"
+                } else {
+                    "error"
+                };
+                let all = e.session.poll(0);
+                let err_line = all
+                    .chunks
+                    .iter()
+                    .filter(|c| c.err)
+                    .flat_map(|c| c.text.lines())
+                    .filter(|l| !l.trim().is_empty())
+                    .last()
+                    .unwrap_or("")
+                    .to_string();
+                crate::runhist::record(
+                    &file,
+                    outcome,
+                    r.exit_code,
+                    r.elapsed.as_millis(),
+                    &err_line,
+                );
+                if r.timed_out {
+                    crate::security::event(
+                        lonecode_audit::Severity::Warning,
+                        "esecuzione",
+                        &format!(
+                            "«{}» fermato: superato il tempo massimo",
+                            Path::new(&file)
+                                .file_name()
+                                .map_or(String::new(), |n| n.to_string_lossy().into_owned())
+                        ),
+                    );
+                }
+            }
             let failed = r.stopped || r.timed_out || r.exit_code != Some(0);
             if let Some(d) = e.partial.lock().unwrap().take() {
                 if failed {
@@ -770,6 +917,97 @@ mod tests {
         assert_eq!(l.as_array().unwrap().len(), 2);
         call(&pr, "proc_close", &[("id", &id2)]).unwrap();
         assert!(call(&pr, "proc_poll", &[("id", &id2)]).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn run_configuration_args_cwd_env_and_history() {
+        if lonecode_run::find_in_path("python3").is_none()
+            && lonecode_run::find_in_path("python").is_none()
+        {
+            return;
+        }
+        let pr = Procs::new();
+        let d = temp("runcfg");
+        fs::create_dir_all(d.join("lavoro")).unwrap();
+        let f = d.join("cfg_prova.py");
+        fs::write(&f, "import os, sys\nprint('ARGS', sys.argv[1:])\nprint('CWD', os.path.basename(os.getcwd()))\nprint('ENV', os.environ.get('MIA_VAR'))\nprint('TOKEN', os.environ.get('GITHUB_TOKEN'))\n").unwrap();
+        std::env::set_var("GITHUB_TOKEN", "segreto-finto-che-non-deve-passare");
+        let s = call(
+            &pr,
+            "run_start",
+            &[
+                ("path", f.to_str().unwrap()),
+                ("confirm", "1"),
+                ("args", "uno \"due tre\" ; rm"),
+                ("cwd", d.join("lavoro").to_str().unwrap()),
+                ("env", "MIA_VAR=ciao\n# commento\n"),
+            ],
+        )
+        .unwrap();
+        let id = num(&s, "id").to_string();
+        let (mut from, mut out) = (0, String::new());
+        collect(&pr, &id, &mut from, &mut out, |_| false);
+        assert!(
+            out.contains("ARGS ['uno', 'due tre', ';', 'rm']"),
+            "argomenti senza shell: {out}"
+        );
+        assert!(
+            out.contains("CWD lavoro") && out.contains("ENV ciao") && out.contains("TOKEN None"),
+            "{out}"
+        );
+        // configurazioni non valide: nessun avvio
+        for (k, v) in [
+            ("env", "PATH=/tmp"),
+            ("env", "1X=a"),
+            ("env", "senza_uguale"),
+            ("cwd", "/non/esiste/davvero"),
+            ("args", "\"non chiusa"),
+        ] {
+            assert!(
+                call(
+                    &pr,
+                    "run_start",
+                    &[("path", f.to_str().unwrap()), ("confirm", "1"), (k, v)]
+                )
+                .is_err(),
+                "{k}={v}"
+            );
+        }
+        // errore: la cronologia registra esito, codice e ultima riga d'errore (segreti oscurati)
+        let g = d.join("cfg_errore.py");
+        fs::write(
+            &g,
+            format!(
+                "raise SystemExit('chiave ghp_{} non valida')\n",
+                "x".repeat(36)
+            ),
+        )
+        .unwrap();
+        let s = call(
+            &pr,
+            "run_start",
+            &[("path", g.to_str().unwrap()), ("confirm", "1")],
+        )
+        .unwrap();
+        let id = num(&s, "id").to_string();
+        collect(&pr, &id, &mut 0, &mut String::new(), |_| false);
+        let h = crate::runhist::list_json();
+        let j = json::parse(&h).unwrap();
+        let first = j.idx(0).unwrap();
+        assert!(first
+            .get("file")
+            .and_then(|x| x.as_str())
+            .unwrap()
+            .ends_with("cfg_errore.py"));
+        assert_eq!(first.get("outcome").and_then(|x| x.as_str()), Some("error"));
+        assert_eq!(first.get("lang").and_then(|x| x.as_str()), Some("Python"));
+        let err = first.get("err").and_then(|x| x.as_str()).unwrap();
+        assert!(
+            err.contains("ghp_") && !err.contains(&"x".repeat(36)),
+            "segreto oscurato: {err}"
+        );
+        assert!(h.contains("cfg_prova.py"));
         let _ = fs::remove_dir_all(&d);
     }
 

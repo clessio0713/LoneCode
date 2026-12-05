@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.34
+# LoneCode v.0.1.35
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.34» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.35» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Manuale per chi usa LoneCode: [docs/MANUALE.md](docs/MANUALE.md) (lo stesso che si apre dentro il programma con F1). Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -166,6 +166,16 @@ Controllo di sicurezza di LoneCode stesso (server locale, file, comandi, imposta
 - **Comandi .cmd di Windows** (npm, npx…): non passano più da «cmd.exe /C» e rifiutano parametri con & | < > ^ % ! ", che un nome di file preparato apposta poteva usare per far partire altri comandi.
 
 **Sicurezza → LoneCode → «Verifica la sicurezza di LoneCode»**: 11 controlli veri su questo computer (server, accesso, permessi della cartella delle impostazioni, password o token salvati per sbaglio nelle impostazioni con i valori nascosti, copie di file riservati rimaste da versioni vecchie, vecchio file con il token, cartelle temporanee, rete e aggiornamenti automatici, esecuzione di codice, registro sicurezza). Le copie riservate rimaste si cancellano solo con il pulsante e dopo conferma; i file del progetto non vengono mai toccati.
+
+## Aggiornamenti automatici (punto 20 del Prompt Master)
+
+L'Auto-Updater c'era già (Utili → Aggiornamenti…: GitHub Releases, verifica SHA-256, copia di sicurezza, ritorno automatico alla versione precedente, nessuna rete senza un clic). Problemi trovati e corretti, più le parti nuove:
+- **LoneCode installato con LoneCode-Setup o in Programmi:** prima l'aggiornamento non poteva funzionare (cartella non scrivibile). Ora LoneCode lo riconosce, scarica `LoneCode-Setup.exe` dalla release, ne controlla l'SHA-256 e che sia davvero un programma di Windows, e dopo la tua conferma lo avvia e si chiude. L'installatore aggiorna i file nella stessa cartella e tiene giusto l'elenco per il disinstallatore.
+- **`LoneCode.exe`** (creato da `crea-LoneCode-exe.bat`) prima non veniva aggiornato, e il pacchetto che lo conteneva veniva rifiutato. Ora è lo stesso programma di `LoneCode-App.exe` e si aggiorna insieme (anche il ripristino).
+- **Controllo del riavvio:** prima bastava che il programma partisse; se partiva ancora quello vecchio, l'aggiornamento risultava riuscito. Ora deve dire il numero di versione nuovo, altrimenti si torna alla precedente. Se il pacchetto non contiene il programma che stai usando, non viene installato.
+- **Salta questa versione:** il controllo all'avvio non la segnala più; la successiva sì.
+- **Novità:** al primo avvio della versione nuova compaiono le note della release, una sola volta.
+- **Pacchetto:** `crea-pacchetto-aggiornamento.bat` prepara anche `LoneCode-Setup.exe` con il suo `.sha256` e include `lonecode-terminale.bat` e la guida. La versione va solo avanti (dopo 0.x.50 viene 0.(x+1).0). Guida aggiornata: [GUIDA-AGGIORNAMENTI.md](GUIDA-AGGIORNAMENTI.md).
 
 ## Crea programma (da distribuire)
 

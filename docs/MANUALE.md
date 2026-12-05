@@ -128,7 +128,7 @@ Pannello **Laboratorio** a destra. Gli esercizi stanno in una raccolta (file `.l
 ## Installare, aggiornare e disinstallare
 
 - **Installare:** `LoneCode-Setup.exe` installa in `C:\Program Files\LoneCode` o nella cartella che scegli, con collegamento nel menu Start e, se vuoi, sul desktop e «Apri con LoneCode» per i file di codice.
-- **Aggiornamenti** (Utili → Aggiornamenti…): controllo solo quando lo chiedi; il pacchetto si installa solo se la sua impronta SHA-256 è corretta, dopo una copia di sicurezza, e se la nuova versione non parte LoneCode torna alla precedente. Progetti e impostazioni non vengono toccati.
+- **Aggiornamenti** (Utili → Aggiornamenti…): controllo solo quando lo chiedi (o all'avvio, se lo accendi); il pacchetto si installa solo se la sua impronta SHA-256 è corretta, dopo una copia di sicurezza, e se la nuova versione non parte LoneCode torna alla precedente. Se LoneCode è installato con l'installatore (o in Programmi), l'aggiornamento scarica e verifica l'installatore nuovo e lo avvia dopo la tua conferma. «Salta questa versione» evita l'avviso per quella versione; al primo avvio della versione nuova compaiono le novità. Progetti e impostazioni non vengono toccati.
 - **Modalità portatile:** un file vuoto `portable.txt` accanto al programma fa salvare impostazioni e dati nella cartella `dati` accanto all'exe (per esempio su una chiavetta).
 - **Disinstallare:** Pannello di controllo → Programmi → LoneCode, oppure `Uninstall.exe`. Vengono tolti solo i file installati; i tuoi progetti e le impostazioni restano.
 - **Aprire file da Esplora file:** «Apri con LoneCode»; se LoneCode è già aperto il file va nella stessa finestra. I file vengono solo aperti, mai eseguiti.

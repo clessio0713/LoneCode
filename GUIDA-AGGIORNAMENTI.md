@@ -6,17 +6,29 @@ la scarichi, la verifichi e la installi.
 
 ## Come funziona, in breve
 
-1. Tu pubblichi una **release** su GitHub con due file: il pacchetto
-   `LoneCode-windows-x64.zip` e la sua impronta `LoneCode-windows-x64.zip.sha256`.
+1. Tu pubblichi una **release** su GitHub con quattro file: il pacchetto
+   `LoneCode-windows-x64.zip` con la sua impronta `LoneCode-windows-x64.zip.sha256`,
+   e l'installatore `LoneCode-Setup.exe` con `LoneCode-Setup.exe.sha256`
+   (li prepara tutti `crea-pacchetto-aggiornamento.bat`).
 2. In LoneCode, chi usa il programma scrive una volta la repository
    (`proprietario/nome`) e preme **Controlla aggiornamenti**.
 3. LoneCode chiede a GitHub solo l'ultima release (nessun dato personale inviato),
    confronta la versione, e se è più recente mostra le note di rilascio.
 4. Con **Scarica e verifica** scarica il pacchetto, calcola l'SHA-256 e lo confronta con
    quello pubblicato: se non coincide, si ferma e non installa nulla.
-5. Con **Installa** sostituisce i programmi accanto a `LoneCode-App.exe`, dopo averne
-   fatto una copia di sicurezza. Con **Riavvia e aggiorna** avvia la nuova versione:
-   se non parte entro 30 secondi, LoneCode ripristina da solo la precedente.
+5. Con **Installa**:
+   - **LoneCode in una tua cartella**: sostituisce i programmi accanto all'eseguibile
+     (anche `LoneCode.exe`, che è lo stesso programma di `LoneCode-App.exe`), dopo averne
+     fatto una copia di sicurezza. Con **Riavvia e aggiorna** avvia la nuova versione: se
+     non parte entro 30 secondi, o parte ancora la versione vecchia, LoneCode ripristina
+     da solo la precedente.
+   - **LoneCode installato con LoneCode-Setup** (c'è `file_installati.txt`) **o in una
+     cartella protetta come Programmi**: scarica l'installatore nuovo, ne controlla
+     l'SHA-256 e, dopo la tua conferma, lo avvia e si chiude. L'installatore aggiorna i
+     file nella stessa cartella (Windows chiede il permesso di amministratore se serve) e
+     tiene aggiornato l'elenco per il disinstallatore.
+6. Al primo avvio della versione nuova compaiono le **novità** (le note della release).
+7. **Salta questa versione**: il controllo all'avvio non la segnala più (la successiva sì).
 
 Nessun controllo avviene se non lo chiedi. Il «controllo all'avvio» è spento di default.
 
@@ -50,8 +62,9 @@ Nessun controllo avviene se non lo chiedi. Il «controllo all'avvio» è spento 
 3. **Release title**: `LoneCode v.0.1.17`.
 4. Nella descrizione scrivi le note di rilascio (cosa è cambiato): LoneCode le mostra
    prima di scaricare.
-5. Trascina nella zona «Attach binaries» i due file:
-   `LoneCode-windows-x64.zip` e `LoneCode-windows-x64.zip.sha256`.
+5. Trascina nella zona «Attach binaries» i quattro file della cartella `pacchetto-release`:
+   `LoneCode-windows-x64.zip`, `LoneCode-windows-x64.zip.sha256`,
+   `LoneCode-Setup.exe` e `LoneCode-Setup.exe.sha256`.
    I nomi devono essere esattamente questi.
 6. Lascia **non** spuntato «Set as a pre-release» e premi **Publish release**.
    LoneCode legge solo l'ultima release pubblicata (`releases/latest`).
@@ -99,8 +112,10 @@ In ogni caso le copie sono in `%APPDATA%\LoneCode\update\backup\`.
   il trasferimento, **non** da chi controllasse il tuo account GitHub. Proteggi
   l'account con l'autenticazione a due fattori.
 - Serve `curl.exe` e `tar.exe`, presenti in Windows 10 (1803 o successivo) e 11.
-- Se LoneCode è in una cartella protetta (es. `C:\Program Files`), l'installazione
-  non può scrivere i file: sposta la cartella in una tua (Documenti, Desktop).
+- Se LoneCode è in una cartella protetta (es. `C:\Program Files`) l'aggiornamento passa
+  dall'installatore: la release deve contenere `LoneCode-Setup.exe` e il suo `.sha256`.
+- La versione va solo avanti: una release con numero uguale o più basso non viene mai
+  proposta (dopo 0.x.50 viene 0.(x+1).0).
 - Solo Windows x64 (`platform=windows-x64`).
 - Il flusso completo (download reale da GitHub e riavvio su Windows) è stato
   provato con pacchetti finti e programmi di prova, non ancora su un PC Windows

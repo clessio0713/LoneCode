@@ -31,15 +31,24 @@ use std::sync::Mutex;
 pub const PLATFORM: &str = "windows-x64";
 pub const ASSET: &str = "LoneCode-windows-x64.zip";
 pub const ASSET_HASH: &str = "LoneCode-windows-x64.zip.sha256";
+/// Per chi ha installato LoneCode con l'installatore (cartella protetta, elenco dei file installati):
+/// l'aggiornamento passa dall'installatore nuovo, così l'elenco per il disinstallatore resta giusto.
+pub const SETUP_ASSET: &str = "LoneCode-Setup.exe";
+pub const SETUP_HASH: &str = "LoneCode-Setup.exe.sha256";
+/// Nomi diversi dello stesso programma: `LoneCode.exe` (crea-LoneCode-exe.bat) è `LoneCode-App.exe`.
+const ALIASES: &[(&str, &str)] = &[("LoneCode.exe", "LoneCode-App.exe")];
 const MAX_PACKAGE: u64 = 300 * 1024 * 1024;
 const ALLOWED: &[&str] = &[
     "LoneCode-App.exe",
+    "LoneCode.exe",
     "LoneCode-IDE.exe",
     "lonecode.exe",
     "lonecode",
     "apri-con-lonecode.bat",
     "uninstalla-lonecode.bat",
+    "lonecode-terminale.bat",
     "README.md",
+    "GUIDA-AGGIORNAMENTI.md",
     "LICENSE",
     "VERSION",
 ];
@@ -52,6 +61,8 @@ pub struct Config {
     pub repo: String,
     pub auto: bool,
     pub last_check_ms: u128,
+    /// versione che l'utente ha scelto di saltare (niente avviso automatico per quella)
+    pub skip: String,
 }
 
 fn cfg_path() -> Option<PathBuf> {
@@ -87,6 +98,9 @@ fn parse_config(t: &str) -> Config {
                 Some(("repo", v)) if valid_repo(v.trim()) => c.repo = v.trim().to_string(),
                 Some(("auto", v)) => c.auto = v.trim() == "1",
                 Some(("last", v)) => c.last_check_ms = v.trim().parse().unwrap_or(0),
+                Some(("skip", v)) if version::parse(v.trim()).is_some() => {
+                    c.skip = v.trim().to_string()
+                }
                 _ => {}
             }
         }
@@ -101,10 +115,11 @@ fn save_config(c: &Config) -> Result<(), String> {
 
 fn render_config(c: &Config) -> String {
     format!(
-        "repo={}\nauto={}\nlast={}\n",
+        "repo={}\nauto={}\nlast={}\nskip={}\n",
         c.repo,
         if c.auto { 1 } else { 0 },
-        c.last_check_ms
+        c.last_check_ms,
+        c.skip
     )
 }
 
@@ -118,6 +133,8 @@ pub struct Release {
     pub date: String,
     pub zip_url: String,
     pub hash_url: String,
+    pub setup_url: String,
+    pub setup_hash_url: String,
 }
 
 /// Un indirizzo di download è valido solo se è HTTPS su github.com, dentro la
@@ -152,6 +169,8 @@ pub fn parse_release(body: &str, repo: &str) -> Result<Release, String> {
     let version = format!("{}.{}.{}", v.0, v.1, v.2);
     let mut zip_url = String::new();
     let mut hash_url = String::new();
+    let mut setup_url = String::new();
+    let mut setup_hash_url = String::new();
     for a in j.get("assets").and_then(|a| a.as_array()).unwrap_or(&[]) {
         let (Some(name), Some(url)) = (
             a.get("name").and_then(|n| n.as_str()),
@@ -166,6 +185,10 @@ pub fn parse_release(body: &str, repo: &str) -> Result<Release, String> {
             zip_url = url.to_string();
         } else if name == ASSET_HASH {
             hash_url = url.to_string();
+        } else if name == SETUP_ASSET {
+            setup_url = url.to_string();
+        } else if name == SETUP_HASH {
+            setup_hash_url = url.to_string();
         }
     }
     Ok(Release {
@@ -185,6 +208,8 @@ pub fn parse_release(body: &str, repo: &str) -> Result<Release, String> {
             .to_string(),
         zip_url,
         hash_url,
+        setup_url,
+        setup_hash_url,
     })
 }
 
@@ -360,6 +385,69 @@ pub fn download_verify(
     r
 }
 
+/// Installazione con l'installatore: scarica `LoneCode-Setup.exe` e controlla l'SHA-256 pubblicato.
+pub fn download_verify_setup(
+    f: &dyn Fetch,
+    rel: &Release,
+    current: &str,
+    work: &Path,
+) -> Result<PathBuf, String> {
+    if !version::is_newer(&rel.version, current) {
+        return Err("la versione disponibile non è più recente di quella installata".into());
+    }
+    if rel.setup_url.is_empty() || rel.setup_hash_url.is_empty() {
+        return Err(format!("LoneCode è installato con l'installatore, ma la release non contiene «{SETUP_ASSET}» e «{SETUP_HASH}»: scarica l'installatore nuovo dalla pagina della release, oppure chiedi a chi pubblica di aggiungerlo (vedi GUIDA-AGGIORNAMENTI.md)."));
+    }
+    let _ = fs::remove_dir_all(work);
+    fs::create_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
+    let r = (|| {
+        let exe = work.join(SETUP_ASSET);
+        f.download(&rel.setup_url, &exe)?;
+        let want = parse_hash_file(&f.get_text(&rel.setup_hash_url)?)
+            .ok_or("il file dell'hash pubblicato non è valido")?;
+        let data = fs::read(&exe).map_err(|e| e.to_string())?;
+        if data.is_empty() || data.len() as u64 > MAX_PACKAGE {
+            return Err("installatore vuoto o troppo grande".to_string());
+        }
+        let got = to_hex(&sha256(&data));
+        if got != want {
+            return Err(format!("VERIFICA FALLITA: l'hash dell'installatore ({}…) non coincide con quello pubblicato ({}…). Non lo avvio.", &got[..12], &want[..12]));
+        }
+        if !data.starts_with(b"MZ") {
+            return Err("il file scaricato non è un programma di Windows: non lo avvio".into());
+        }
+        Ok(exe)
+    })();
+    if r.is_err() {
+        let _ = fs::remove_dir_all(work);
+    }
+    r
+}
+
+/// LoneCode installato con LoneCode-Setup.exe (elenco dei file installati) o in una cartella
+/// dove non si può scrivere (Programmi): l'aggiornamento passa dall'installatore.
+pub fn installer_mode(dir: &Path) -> bool {
+    dir.join("file_installati.txt").exists() || writable(dir).is_err()
+}
+
+/// Copie da fare: (nome nella cartella di installazione, nome nel pacchetto). Se nella
+/// cartella c'è `LoneCode.exe` e il pacchetto ha solo `LoneCode-App.exe`, aggiorna anche quello.
+pub fn plan_files(pkg_names: &[String], install_dir: &Path) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = pkg_names.iter().map(|n| (n.clone(), n.clone())).collect();
+    for (alias, real) in ALIASES {
+        if install_dir.join(alias).exists()
+            && !pkg_names.iter().any(|n| n == alias)
+            && pkg_names.iter().any(|n| n == real)
+        {
+            v.push((alias.to_string(), real.to_string()));
+        }
+    }
+    v.sort();
+    // VERSION per ultimo: la versione cambia solo quando tutto il resto è a posto.
+    v.sort_by_key(|(n, _)| n == "VERSION");
+    v
+}
+
 fn extract_zip(zip: &Path, dest: &Path) -> Result<(), String> {
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     // Windows 10/11: tar.exe (bsdtar) legge gli zip; altrove si prova unzip.
@@ -494,14 +582,13 @@ pub fn install(
     let backup = data.join("backup").join(from);
     let _ = fs::remove_dir_all(&backup);
     fs::create_dir_all(&backup).map_err(|e| format!("{}: {e}", backup.display()))?;
-    let mut names: Vec<String> = fs::read_dir(pkg)
+    let pkg_names: Vec<String> = fs::read_dir(pkg)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    names.sort();
-    // VERSION per ultimo: la versione cambia solo quando tutto il resto è a posto.
-    names.sort_by_key(|n| n == "VERSION");
+    let plan = plan_files(&pkg_names, install_dir);
+    let names: Vec<String> = plan.iter().map(|(d, _)| d.clone()).collect();
     let added: Vec<String> = names
         .iter()
         .filter(|n| !install_dir.join(n).exists())
@@ -524,7 +611,8 @@ pub fn install(
             }
             done.push(n.clone());
             let tmp = install_dir.join(format!("{n}.new-update"));
-            fs::copy(pkg.join(n), &tmp).map_err(|e| format!("scrittura di «{n}»: {e}"))?;
+            let src = &plan[i].1;
+            fs::copy(pkg.join(src), &tmp).map_err(|e| format!("scrittura di «{n}»: {e}"))?;
             fs::rename(&tmp, &dest).map_err(|e| format!("attivazione di «{n}»: {e}"))?;
             Ok(())
         })();
@@ -695,12 +783,38 @@ pub fn install_dir() -> Result<PathBuf, String> {
 
 fn release_json(r: &Release) -> String {
     format!(
-        r#"{{"version":{},"tag":{},"notes":{},"date":{},"complete":{}}}"#,
+        r#"{{"version":{},"tag":{},"notes":{},"date":{},"complete":{},"setup":{}}}"#,
         json_str(&r.version),
         json_str(&r.tag),
         json_str(&r.notes),
         json_str(&r.date),
-        !r.zip_url.is_empty() && !r.hash_url.is_empty()
+        !r.zip_url.is_empty() && !r.hash_url.is_empty(),
+        !r.setup_url.is_empty() && !r.setup_hash_url.is_empty()
+    )
+}
+
+/// Novità della versione appena installata (mostrate una volta al primo avvio).
+fn news_path() -> Option<PathBuf> {
+    data_dir().ok().map(|d| d.join("novita.txt"))
+}
+fn save_news(r: &Release) {
+    if let Some(p) = news_path() {
+        let _ = fs::create_dir_all(p.parent().unwrap_or(Path::new(".")));
+        let _ = store::write_atomic(&p, format!("{}\n{}", r.version, r.notes).as_bytes());
+    }
+}
+fn news_json() -> String {
+    let Some(t) = news_path().and_then(|p| fs::read_to_string(p).ok()) else {
+        return "null".into();
+    };
+    let (v, notes) = t.split_once('\n').unwrap_or((t.as_str(), ""));
+    if v.trim() != crate::VERSION {
+        return "null".into();
+    }
+    format!(
+        r#"{{"version":{},"notes":{}}}"#,
+        json_str(v.trim()),
+        json_str(notes)
     )
 }
 
@@ -708,10 +822,17 @@ fn status_json() -> String {
     let s = STATUS.lock().unwrap();
     let c = load_config();
     format!(
-        r#"{{"current":{},"repo":{},"auto":{},"phase":{},"message":{},"bytes":{},"release":{}}}"#,
+        r#"{{"current":{},"repo":{},"auto":{},"skip":{},"mode":{},"news":{},"phase":{},"message":{},"bytes":{},"release":{}}}"#,
         json_str(crate::VERSION),
         json_str(&c.repo),
         c.auto,
+        json_str(&c.skip),
+        json_str(if install_dir().is_ok_and(|d| installer_mode(&d)) {
+            "installatore"
+        } else {
+            "cartella"
+        }),
+        news_json(),
         json_str(s.phase),
         json_str(&s.message),
         s.bytes,
@@ -794,10 +915,18 @@ pub fn api(name: &str, p: &crate::actions::Params) -> Option<Result<String, Stri
             }
             let rel = rel.ok_or("prima controlla gli aggiornamenti")?;
             let work = data_dir()?.join("download");
-            set("downloading", format!("Scarico v.{}…", rel.version));
+            let setup_mode = installer_mode(&install_dir()?);
+            set(
+                "downloading",
+                format!(
+                    "Scarico v.{}{}…",
+                    rel.version,
+                    if setup_mode { " (installatore)" } else { "" }
+                ),
+            );
             std::thread::spawn(move || {
                 // L'avanzamento: dimensione del file mentre curl scrive.
-                let zip = work.join(ASSET);
+                let zip = work.join(if setup_mode { SETUP_ASSET } else { ASSET });
                 let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
                 let st2 = stop.clone();
                 let z2 = zip.clone();
@@ -809,14 +938,22 @@ pub fn api(name: &str, p: &crate::actions::Params) -> Option<Result<String, Stri
                         std::thread::sleep(std::time::Duration::from_millis(300));
                     }
                 });
-                let r = download_verify(&Curl, &rel, crate::VERSION, &work);
+                let r = if setup_mode {
+                    download_verify_setup(&Curl, &rel, crate::VERSION, &work)
+                } else {
+                    download_verify(&Curl, &rel, crate::VERSION, &work)
+                };
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
                 let _ = h.join();
                 match r {
                     Ok(pkg) => {
                         let mut s = STATUS.lock().unwrap();
                         s.phase = "ready";
-                        s.message = format!("v.{} scaricata e verificata (SHA-256 coincidente). Pronta da installare.", rel.version);
+                        s.message = if setup_mode {
+                            format!("Installatore di v.{} scaricato e verificato (SHA-256 coincidente). «Installa» lo avvia: LoneCode si chiude e l'installatore aggiorna i file (Windows chiederà il permesso di amministratore se LoneCode è in Programmi).", rel.version)
+                        } else {
+                            format!("v.{} scaricata e verificata (SHA-256 coincidente). Pronta da installare.", rel.version)
+                        };
                         s.pkg = Some(pkg);
                     }
                     Err(e) => {
@@ -837,16 +974,44 @@ pub fn api(name: &str, p: &crate::actions::Params) -> Option<Result<String, Stri
                 rel.ok_or("nessun aggiornamento pronto")?,
                 pkg.ok_or("scarica e verifica prima l'aggiornamento")?,
             );
-            set("installing", "Installazione in corso…");
             let data = data_dir()?;
-            match install(
-                &pkg,
-                &install_dir()?,
-                &data,
-                crate::VERSION,
-                &rel.version,
-                None,
-            ) {
+            let dir = install_dir()?;
+            if pkg.file_name().is_some_and(|n| n == SETUP_ASSET) {
+                // installatore: nessuna shell, solo la cartella di installazione come argomento
+                save_news(&rel);
+                Command::new(&pkg)
+                    .args(["--dir", &dir.to_string_lossy()])
+                    .current_dir(pkg.parent().unwrap_or(Path::new(".")))
+                    .spawn()
+                    .map_err(|e| format!("non riesco ad avviare l'installatore: {e}"))?;
+                log(
+                    &data,
+                    &format!("avviato l'installatore di v.{}", rel.version),
+                );
+                set("setup", format!("Installatore di v.{} avviato: segui le sue finestre. LoneCode si chiude per lasciargli aggiornare i file.", rel.version));
+                return Ok(status_json());
+            }
+            // il programma che stai usando deve essere nel pacchetto (altrimenti al riavvio partirebbe quello vecchio)
+            let running = std::env::current_exe()
+                .ok()
+                .and_then(|e| e.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_default();
+            let pkg_names: Vec<String> = fs::read_dir(&pkg)
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            if !running.is_empty()
+                && running.starts_with("LoneCode")
+                && !plan_files(&pkg_names, &dir)
+                    .iter()
+                    .any(|(d, _)| *d == running)
+            {
+                return Err(format!("il pacchetto non contiene «{running}», il programma che stai usando: non installo (al riavvio partirebbe ancora la versione vecchia)."));
+            }
+            save_news(&rel);
+            set("installing", "Installazione in corso…");
+            match install(&pkg, &dir, &data, crate::VERSION, &rel.version, None) {
                 Ok(()) => {
                     set(
                         "installed",
@@ -866,6 +1031,22 @@ pub fn api(name: &str, p: &crate::actions::Params) -> Option<Result<String, Stri
                 }
             }
         })(),
+        "update_skip" => (|| {
+            let mut c = load_config();
+            let v = p.get("version").map(|v| v.trim()).unwrap_or("");
+            if !v.is_empty() && version::parse(v).is_none() {
+                return Err("versione non valida".into());
+            }
+            c.skip = v.to_string();
+            save_config(&c)?;
+            Ok(status_json())
+        })(),
+        "update_news_seen" => {
+            if let Some(p) = news_path() {
+                let _ = fs::remove_file(p);
+            }
+            Ok(status_json())
+        }
         "update_restart" => (|| {
             confirmed(p)?;
             restart().map(|_| status_json())
@@ -887,7 +1068,17 @@ fn restart() -> Result<(), String> {
     let new_exe = dir.join(&name);
     let confirm = data.join("boot-confirm.txt");
     set("installing", "Riavvio con la nuova versione…");
-    if launch_and_confirm(&new_exe, &confirm, 60) {
+    let want = STATUS
+        .lock()
+        .unwrap()
+        .release
+        .as_ref()
+        .map(|r| r.version.clone())
+        .unwrap_or_default();
+    // partita e con il numero di versione nuovo (non il programma vecchio rimasto al suo posto)
+    if launch_and_confirm(&new_exe, &confirm, 60)
+        && (want.is_empty() || fs::read_to_string(&confirm).is_ok_and(|v| v.trim() == want))
+    {
         log(&data, "nuova versione avviata e confermata");
         std::process::exit(0);
     }
@@ -949,6 +1140,11 @@ pub fn auto_due() -> bool {
     c.auto
         && valid_repo(&c.repo)
         && store::now_ms().saturating_sub(c.last_check_ms) > 24 * 3600 * 1000
+}
+
+/// La versione è stata saltata dall'utente (niente avviso automatico).
+pub fn skipped(v: &str) -> bool {
+    load_config().skip == v
 }
 
 /// Il controllo automatico all'avvio è acceso (per la verifica di sicurezza).
@@ -1334,6 +1530,7 @@ mod tests {
             repo: "mario/lonecode".into(),
             auto: true,
             last_check_ms: 42,
+            skip: "0.2.0".into(),
         };
         assert_eq!(parse_config(&render_config(&c)), c);
         assert!(
@@ -1406,5 +1603,104 @@ mod tests {
         let r = parse_release(&body, &repo);
         eprintln!("{r:?}");
         assert!(r.is_ok() || body.contains("tag_name"));
+    }
+
+    #[test]
+    fn same_program_under_another_name_is_updated_too() {
+        let d = tmp("alias");
+        let (inst, data, pkg) = setup_install(&d);
+        fs::write(inst.join("LoneCode.exe"), "VECCHIO app (LoneCode.exe)").unwrap();
+        let names: Vec<String> = ["LoneCode-App.exe", "lonecode.exe", "VERSION"]
+            .iter()
+            .map(|x| x.to_string())
+            .collect();
+        let plan = plan_files(&names, &inst);
+        assert!(
+            plan.contains(&("LoneCode.exe".into(), "LoneCode-App.exe".into())),
+            "{plan:?}"
+        );
+        assert_eq!(plan.last().unwrap().0, "VERSION", "VERSION per ultimo");
+        install(&pkg, &inst, &data, "0.1.16", "0.1.17", None).unwrap();
+        assert_eq!(
+            fs::read_to_string(inst.join("LoneCode.exe")).unwrap(),
+            "NUOVO app 0.1.17"
+        );
+        // annullando torna anche LoneCode.exe
+        rollback(&inst, &data).unwrap();
+        assert_eq!(
+            fs::read_to_string(inst.join("LoneCode.exe")).unwrap(),
+            "VECCHIO app (LoneCode.exe)"
+        );
+        assert_eq!(
+            fs::read_to_string(inst.join("LoneCode-App.exe")).unwrap(),
+            "VECCHIO app"
+        );
+        // senza LoneCode.exe nella cartella non viene creato
+        let d2 = tmp("alias2");
+        let (inst2, _, _) = setup_install(&d2);
+        assert!(!plan_files(&names, &inst2)
+            .iter()
+            .any(|(n, _)| n == "LoneCode.exe"));
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&d2);
+    }
+
+    #[test]
+    fn installed_copies_update_through_the_verified_installer() {
+        let d = tmp("setupmode");
+        // modalità: elenco dei file installati → installatore
+        assert!(!installer_mode(&d));
+        fs::write(d.join("file_installati.txt"), "VERSION=0.1.16\r\n").unwrap();
+        assert!(installer_mode(&d));
+        let tag = "v.0.1.17";
+        let body = format!(
+            r#"{{"tag_name":"{tag}","body":"x","assets":[
+            {{"name":"{SETUP_ASSET}","browser_download_url":"https://github.com/{REPO}/releases/download/{tag}/{SETUP_ASSET}"}},
+            {{"name":"{SETUP_HASH}","browser_download_url":"https://github.com/{REPO}/releases/download/{tag}/{SETUP_HASH}"}},
+            {{"name":"{SETUP_ASSET}","browser_download_url":"https://evil.example/{SETUP_ASSET}"}}]}}"#
+        );
+        let rel = parse_release(&body, REPO).unwrap();
+        assert!(
+            rel.setup_url.ends_with(SETUP_ASSET)
+                && rel.setup_url.starts_with("https://github.com/")
+                && rel.zip_url.is_empty()
+        );
+        let exe = b"MZ\x90\x00programma finto".to_vec();
+        let mut f = Fake {
+            text: HashMap::new(),
+            files: HashMap::new(),
+        };
+        f.files.insert(rel.setup_url.clone(), exe.clone());
+        f.text.insert(
+            rel.setup_hash_url.clone(),
+            format!("{}  {SETUP_ASSET}\n", to_hex(&sha256(&exe))),
+        );
+        let got = download_verify_setup(&f, &rel, "0.1.16", &d.join("w")).unwrap();
+        assert_eq!(fs::read(&got).unwrap(), exe);
+        // hash sbagliato, file non eseguibile, versione non più recente, release senza installatore
+        f.text.insert(
+            rel.setup_hash_url.clone(),
+            format!("{}  x\n", "0".repeat(64)),
+        );
+        assert!(download_verify_setup(&f, &rel, "0.1.16", &d.join("w"))
+            .unwrap_err()
+            .contains("VERIFICA FALLITA"));
+        assert!(!d.join("w").exists(), "dopo un errore non resta niente");
+        let txt = b"non un exe".to_vec();
+        f.files.insert(rel.setup_url.clone(), txt.clone());
+        f.text
+            .insert(rel.setup_hash_url.clone(), to_hex(&sha256(&txt)));
+        assert!(download_verify_setup(&f, &rel, "0.1.16", &d.join("w"))
+            .unwrap_err()
+            .contains("non è un programma"));
+        assert!(download_verify_setup(&f, &rel, "0.1.17", &d.join("w"))
+            .unwrap_err()
+            .contains("non è più recente"));
+        let mut r2 = rel.clone();
+        r2.setup_url.clear();
+        assert!(download_verify_setup(&f, &r2, "0.1.16", &d.join("w"))
+            .unwrap_err()
+            .contains("LoneCode-Setup.exe"));
+        let _ = fs::remove_dir_all(&d);
     }
 }

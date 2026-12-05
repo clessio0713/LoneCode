@@ -426,6 +426,8 @@ $("tinp").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); send
 $("gut").onclick = (e) => { const t = curTab(); if (!t || e.target.classList.contains("fold")) return; const y = e.clientY - $("gut").getBoundingClientRect().top + $("gut").scrollTop - E.padT; const row = Math.max(0, Math.min(Math.floor(y / E.lh), (t.vmap ? t.vmap.length : t.text.split("\n").length) - 1)); toggleBp(t.vmap ? t.vmap[row] : row + 1); };
 $("gut").onwheel = (e) => { const a = edTa(); if (a) a.scrollTop += e.deltaY; };
 window.addEventListener("resize", () => { measure(); syncScroll(); });
+/* chiusura senza domande (es. per lasciare lavorare l'installatore dell'aggiornamento) */
+async function quitNow(msg) { alive = false; try { await api("quit"); } catch (e) { /* già chiuso */ } document.body.textContent = msg || "LoneCode è stato chiuso."; }
 $("quit").onclick = async () => {
   const d = tabs.filter(isDirty);
   if (d.length && !(await confirmBox("Uscire?", "Ci sono file con modifiche non salvate (" + d.map((t) => baseName(t.path)).join(", ") + "). Le bozze restano recuperabili al prossimo avvio.\n\nUscire comunque?", "Esci", true))) return;
@@ -466,6 +468,7 @@ async function recoverDrafts() {
     await recoverDrafts();
     try { const u = await callJ("update_info"); if (u.message && u.phase === "idle") toast(u.message); } catch (e) { /* niente */ }
     updateAutoCheck();   // solo se l'utente l'ha attivato (default spento)
+    updateNews();   // novità della versione appena installata (una volta)
   } catch (e) { setMsg("Non riesco a parlare con il programma. Riaprilo."); }
 })();
 </script>

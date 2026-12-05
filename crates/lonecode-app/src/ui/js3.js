@@ -169,6 +169,7 @@ const CMDS = [
   ["t_scan", "Strumenti: Sicurezza", "", () => openTool("scan")], ["t_search", "Strumenti: Cerca nei file", "Ctrl+Shift+F", () => openTool("search")], ["t_diff", "Strumenti: Confronta", "", () => openTool("diff")],
   ["t_git", "Strumenti: Utili (Git e repository)", "", () => openTool("git")], ["t_snap", "Strumenti: Snapshot", "", () => openTool("snap")], ["t_cat", "Strumenti: Catalogo linguaggi", "", () => openTool("cat")],
   ["updates", "Aggiornamenti di LoneCode…", "", updateDialog],
+  ["newproj", "Progetto: nuovo…", "", newProjectDialog], ["diaginfo", "Aiuto: diagnostica interna di LoneCode", "", diagInfoDialog],
   ["clone", "Git: Clona repository…", "", cloneDialog], ["recentrepos", "Git: Repository recenti…", "", recentReposDialog], ["openrepo", "Git: Apri repository locale…", "", openRepoLocal],
   ["compilers", "Compilatori e interpreti (rileva / installa)", "", compilersDialog],
   ["workspace", "Workspace: salva lo stato ora", "", async () => { wsSave(); toast("Stato dell'area di lavoro salvato (cartella e file aperti)."); }],
@@ -291,6 +292,40 @@ async function settingsDialog() {
   body.push(el("div", {className: "note", textContent: "Le impostazioni si salvano da sole nella cartella di LoneCode (%APPDATA%\\LoneCode su Windows) e restano dopo il riavvio. Nessun dato esce dal tuo computer."}));
   await dialog("Impostazioni", body, [{label: "Chiudi", cls: "primary", value: true}], {wide: true});
   setTimeout(() => search.focus(), 0);
+}
+async function newProjectDialog() {
+  const parent = txt("Cartella in cui crearlo", SET().defaultDir || (cwd ? dirOf(cwd) : "")), name = txt("Nome del progetto");
+  const v = await dialog("Nuovo progetto", [labelOf("Dove", parent), labelOf("Nome", name), el("div", {className: "note", textContent: "Crea una cartella nuova (mai sovrascritta se esiste già) e la apre come cartella di lavoro. Le impostazioni del progetto (configurazioni di esecuzione, breakpoint) restano in .lonecode/project.json."})],
+    [{label: "Annulla", value: null}, {label: "Crea", cls: "primary", value: true, check: async () => { if (!parent.value.trim() || !/^[^\\/:*?"<>|]+$/.test(name.value.trim())) { toast("Servono la cartella e un nome valido (senza \\ / : * ? \" < > |)."); return false; } return true; }}]);
+  if (!v) return;
+  if (tabs.some(isDirty) && !(await confirmBox("Modifiche non salvate", "Ci sono file con modifiche non salvate. Restano aperti nelle schede: salvali quando vuoi.", "Continua"))) return;
+  const dir = join(parent.value.trim(), name.value.trim());
+  try {
+    await call("create", {dir: parent.value.trim(), name: name.value.trim(), kind: "dir"});
+    await setCwd(dir);
+    await call("proj_set", {dir, name: "project", data: JSON.stringify({name: name.value.trim(), created: Date.now()})});
+    toast("Progetto «" + name.value.trim() + "» creato."); renderSide();
+  } catch (e) { showMsg(e.message); }
+}
+// Diagnostica locale: errori interni dell'interfaccia e stato dei componenti. Niente esce dal PC.
+const DIAG_ERRS = [];
+window.addEventListener("error", (e) => { DIAG_ERRS.push(new Date().toLocaleTimeString() + " " + (e.message || "errore") + (e.lineno ? " (riga " + e.lineno + ")" : "")); if (DIAG_ERRS.length > 50) DIAG_ERRS.shift(); });
+window.addEventListener("unhandledrejection", (e) => { DIAG_ERRS.push(new Date().toLocaleTimeString() + " operazione non riuscita: " + String((e.reason && e.reason.message) || e.reason).slice(0, 200)); if (DIAG_ERRS.length > 50) DIAG_ERRS.shift(); });
+async function diagInfoDialog() {
+  let d = null; try { d = await callJ("diag_info"); } catch (e) { d = {error: e.message}; }
+  const lines = [];
+  if (d.error) lines.push("Programma non raggiungibile: " + d.error);
+  else {
+    lines.push("LoneCode v." + d.version + " · " + d.os + " · cartella impostazioni: " + d.config);
+    lines.push("Processi avviati da LoneCode in esecuzione: " + d.running + " (registrati: " + d.procs + ")");
+    lines.push("Server dei linguaggi attivi: " + d.lsp);
+    lines.push("Cartelle temporanee di esecuzione presenti: " + d.temp + (d.cleaned ? " (eliminate all'avvio " + d.cleaned + " rimaste da sessioni precedenti)" : ""));
+    lines.push("Registro sicurezza: " + d.seclog + " eventi" + (d.seclog_ok ? " (catena integra)" : " (ATTENZIONE: catena non valida)"));
+  }
+  lines.push("Schede aperte: " + tabs.length + " · processi nell'interfaccia: " + PR.list.length + " (in esecuzione " + PR.list.filter((p) => p.running).length + ")");
+  lines.push("", "Errori interni dell'interfaccia in questa sessione: " + (DIAG_ERRS.length || "nessuno"));
+  DIAG_ERRS.forEach((x) => lines.push("  " + x));
+  return showText("Diagnostica interna", lines.join("\n") + "\n\nQueste informazioni restano su questo computer: puoi copiarle se vuoi chiedere aiuto.");
 }
 function helpDialog() {
   const lines = CMDS.filter((c) => keyOf(c)).map((c) => (keyOf(c) + "          ").slice(0, 16) + c[1]).join("\n");

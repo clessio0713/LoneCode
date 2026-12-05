@@ -353,6 +353,11 @@ impl Procs {
                 reply(String::new())
             })(),
             "run_history" => reply(crate::runhist::list_json()),
+            "diag_info" => {
+                let map = self.map.lock().unwrap();
+                let running = map.values().filter(|e| e.session.is_running()).count();
+                reply(crate::api2::diag_info(running, map.len()))
+            }
             "run_history_clear" => (|| {
                 if !flag(p, "confirm") {
                     return Err("serve la conferma".to_string());

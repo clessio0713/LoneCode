@@ -50,6 +50,7 @@ fn main() {
         return;
     };
     lonecode_app::updater::boot();
+    lonecode_app::api2::CLEANED_TEMP.store(lonecode_app::runner::cleanup_stale_temp(), std::sync::atomic::Ordering::Relaxed);
     lonecode_app::api2::set_startup(std::env::args().skip(1).collect());
     let url = app.url();
     println!("LoneCode v.{} pronto su {url}", lonecode_app::VERSION);

@@ -645,6 +645,44 @@ pub fn prepare(file: &str, confirm: bool) -> Result<Prepared, String> {
     }
 }
 
+/// All'avvio: elimina le cartelle temporanee `lonecode-run-*` lasciate da sessioni
+/// precedenti (processo terminato in modo anomalo). Solo quelle di altri processi
+/// e più vecchie di un'ora. Ritorna quante ne ha eliminate.
+pub fn cleanup_stale_temp() -> usize {
+    let me = format!("lonecode-run-{}-", std::process::id());
+    let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) else {
+        return 0;
+    };
+    let mut n = 0;
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("lonecode-run-") || name.starts_with(&me) {
+            continue;
+        }
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age.as_secs() > 3600);
+        if old
+            && e.file_type().is_ok_and(|t| t.is_dir())
+            && std::fs::remove_dir_all(e.path()).is_ok()
+        {
+            n += 1;
+        }
+    }
+    n
+}
+
+pub fn count_temp() -> usize {
+    std::fs::read_dir(std::env::temp_dir()).map_or(0, |rd| {
+        rd.flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("lonecode-run-"))
+            .count()
+    })
+}
+
 fn temp_run_dir() -> Result<PathBuf, String> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let d = std::env::temp_dir().join(format!(
@@ -1041,6 +1079,32 @@ pub fn run_file(file: &str, confirm: bool, input: &str, secs: u64) -> Result<Str
 
 #[cfg(test)]
 mod tests {
+
+    #[cfg(unix)]
+    #[test]
+    fn stale_temp_dirs_of_other_sessions_are_cleaned_but_recent_and_own_are_kept() {
+        let base = std::env::temp_dir();
+        let old = base.join("lonecode-run-999999991-0");
+        let recent = base.join("lonecode-run-999999992-0");
+        let mine = base.join(format!("lonecode-run-{}-777", std::process::id()));
+        for d in [&old, &recent, &mine] {
+            std::fs::create_dir_all(d.join("x")).unwrap();
+        }
+        let two_hours_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        std::fs::File::open(&old)
+            .unwrap()
+            .set_modified(two_hours_ago)
+            .unwrap();
+        std::fs::File::open(&mine)
+            .unwrap()
+            .set_modified(two_hours_ago)
+            .unwrap();
+        assert!(cleanup_stale_temp() >= 1);
+        assert!(!old.exists() && recent.exists() && mine.exists());
+        let _ = std::fs::remove_dir_all(&recent);
+        let _ = std::fs::remove_dir_all(&mine);
+    }
+
     use super::*;
     use std::fs;
 

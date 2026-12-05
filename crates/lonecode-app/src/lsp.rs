@@ -259,6 +259,10 @@ fn registry() -> &'static Mutex<HashMap<String, Arc<Server>>> {
     R.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+pub fn active_count() -> usize {
+    registry().lock().unwrap().len()
+}
+
 pub fn stop_all() {
     let mut m = registry().lock().unwrap();
     for s in m.values() {

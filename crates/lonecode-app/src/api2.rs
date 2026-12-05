@@ -1944,6 +1944,31 @@ pub fn set_startup(args: Vec<String>) {
     *STARTUP.lock().unwrap() = (ok, bad);
 }
 
+pub static CLEANED_TEMP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Diagnostica interna (locale): versione, processi, server LSP, file temporanei, registro.
+pub fn diag_info(running: usize, procs: usize) -> String {
+    let (seclog, ok) = crate::security::log_path().map_or((0, true), |p| {
+        let (v, r) = lonecode_audit::file::read(&p);
+        (v.len(), r.is_ok())
+    });
+    format!(
+        r#"{{"version":{},"os":{},"config":{},"running":{},"procs":{},"lsp":{},"temp":{},"cleaned":{},"seclog":{seclog},"seclog_ok":{ok}}}"#,
+        json_str(crate::VERSION),
+        json_str(&format!(
+            "{} {}",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )),
+        json_str(&store::dir().map_or("non disponibile".to_string(), |d| d.display().to_string())),
+        running,
+        procs,
+        crate::lsp::active_count(),
+        crate::runner::count_temp(),
+        CLEANED_TEMP.load(std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
 /// Si consegnano una volta sola: aggiornare la pagina non riapre di nuovo gli stessi file.
 fn take_startup() -> String {
     let (v, bad) = std::mem::take(&mut *STARTUP.lock().unwrap());

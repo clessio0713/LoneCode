@@ -341,7 +341,8 @@ function dbgConsole(expr) {
 function rDbg2(b) {
   b.appendChild(el("div", {className: "note", textContent: "Debugger reale: Python con pdb; C, C++ e Rust con gdb (compila con -g, serve gdb installato). Clic sul numero di riga = breakpoint (rosso). F6 avvia."}));
   const on = !!(DBG.id && procOf(DBG.id) && procOf(DBG.id).running), t = curTab();
-  b.appendChild(el("div", {className: "row"}, [el("button", {className: "btn primary", textContent: "▶ Avvia debug", disabled: on, onclick: debugStart})]));
+  b.appendChild(el("div", {className: "row"}, [el("button", {className: "btn primary", textContent: "▶ Avvia debug", disabled: on, onclick: debugStart}),
+    el("button", {className: "btn", textContent: "Debugger visuale…", title: "Python: registra l'esecuzione e la fa rivedere passo passo, avanti e indietro, con variabili e diagramma di flusso", onclick: visualDebug})]));
   const row = el("div", {className: "row"});
   [["Continua", "c"], ["Passo (entra)", "s"], ["Passo (sopra)", "n"], ["Esci dalla funzione", "r"]].forEach(([l, c]) => row.appendChild(el("button", {className: "btn sm", textContent: l, disabled: !on, onclick: () => dbgStep(c)})));
   row.appendChild(el("button", {className: "btn sm danger", textContent: "■ Ferma", disabled: !on, onclick: () => { const p = procOf(DBG.id); if (p) stopProc(p); }}));

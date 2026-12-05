@@ -9,6 +9,7 @@ pub mod checker;
 pub mod cross;
 pub mod deplist;
 pub mod fileio;
+pub mod flow;
 pub mod gitnet;
 pub mod json;
 pub mod lab;
@@ -23,6 +24,7 @@ pub mod server;
 pub mod setup;
 pub mod store;
 pub mod userlangs;
+pub mod visual;
 
 pub mod format;
 pub mod guard;

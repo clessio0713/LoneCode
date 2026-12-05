@@ -2201,6 +2201,25 @@ fn duplicates(src: &Src, out: &mut Vec<Finding>) {
     }
 }
 
+/// Testo «pulito» per altri moduli (diagrammi di flusso): per ogni riga il codice con stringhe e
+/// commenti sostituiti da spazi, e se la riga comincia dentro una stringa/commento su più righe.
+/// `None` se il linguaggio non è conosciuto.
+pub(crate) fn code_view(name: &str, text: &str) -> Option<(Vec<String>, Vec<bool>, bool)> {
+    let lower = name.to_ascii_lowercase();
+    let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    let fam = family(ext)?;
+    if matches!(fam, Fam::Rb | Fam::Lua) {
+        return None;
+    }
+    let mut sink = Vec::new();
+    let src = mask(text, fam, ext, &mut sink);
+    Some((
+        src.code.iter().map(|l| l.iter().collect()).collect(),
+        src.cont,
+        fam == Fam::Py,
+    ))
+}
+
 /// Controlla `text` (il nome del file serve per l'estensione e, in Java, per il nome della classe).
 pub fn check(name: &str, text: &str) -> Vec<Finding> {
     let lower = name.to_ascii_lowercase();

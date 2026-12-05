@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.30
+# LoneCode v.0.1.31
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.30» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.31» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -122,6 +122,12 @@ Mentre scrivi (dopo una breve pausa) LoneCode controlla il file da solo, senza c
 - **C e C++:** «;» mancante, «=» nelle condizioni, «if (...);», scanf senza «&», numero di %… diverso dai valori in printf/scanf, #include <stdio.h> o <iostream> mancanti, «using namespace std;», «void main».
 - **Java, C#, JavaScript:** System.out e println scritti male, nome della classe diverso dal file, string/String, Console.WriteLine, console.log, .lenght, «==» al posto di «===».
 - Il correttore propone e spiega; non cambia mai niente da solo. Si spegne con la casella nel pannello Problemi o nelle Impostazioni. I controlli del compilatore vero («Controlla il file aperto») restano e si sommano.
+
+## Debugger visuale e diagrammi di flusso (punto 16 del Prompt Master)
+
+- **Diagramma di flusso** (pannello a destra «Flusso», anche in Beginner): disegna il file aperto mentre scrivi, un diagramma per il programma principale e uno per ogni funzione (scelta dall'elenco). Rettangoli: istruzioni; parallelogrammi: input/output; rombi: domande (Sì/No) e cicli; ovali verdi: return. Clic su un blocco = vai alla riga. «Salva come immagine SVG» crea un file nuovo accanto al sorgente. Linguaggi: Python, C, C++, Java, C#, JavaScript/TypeScript, Go, Rust, Kotlin, PHP, Swift, Dart, Scala.
+- **Debugger visuale** (Python; pannello Debug → «Debugger visuale…», pannello Flusso o palette): scrivi l'eventuale input, LoneCode esegue il programma una volta registrando ogni passo, poi lo rivedi **avanti e indietro** (frecce ← →, Home/End, cursore): riga in esecuzione, quante volte ogni riga viene eseguita, funzioni in corso con le loro variabili (quelle nuove o cambiate sono evidenziate), valore restituito, output che compare passo per passo, errore finale spiegato in italiano. «Diagramma» mostra il diagramma di flusso con il blocco in esecuzione evidenziato; clic su una riga o su un blocco = salta al prossimo passo lì.
+- Limiti: fino a 5000 passi e 20 secondi; il programma gira davvero con i tuoi permessi (lo chiede prima). Per C, C++ e Rust resta il debugger normale (gdb) con breakpoint, Watch e call stack, ma senza passo indietro.
 
 ## Crea programma (da distribuire)
 

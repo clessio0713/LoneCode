@@ -1,16 +1,16 @@
 
 /* ===================== LoneCode: pannello laterale destro, comandi, impostazioni, avvio ===================== */
-const RT = [["func", "Funzioni"], ["hist", "Cronologia"], ["prob", "Problemi"], ["test", "Test"], ["task", "Attività"], ["dbg", "Debug"], ["prev", "Anteprima"], ["lab", "Laboratorio"], ["ext", "Estensioni"]];
+const RT = [["func", "Funzioni"], ["hist", "Cronologia"], ["prob", "Problemi"], ["test", "Test"], ["task", "Attività"], ["dbg", "Debug"], ["prev", "Anteprima"], ["lab", "Laboratorio"], ["flow", "Flusso"], ["ext", "Estensioni"]];
 let rtab = "func", rtimer = 0;
 function showRight(on, tab) { if (tab) rtab = tab; $("rside").hidden = !on; if (on) renderRight(); }
 function renderRight() {
   if ($("rside").hidden) return;
-  $("rside").classList.toggle("wide", rtab === "prev" || rtab === "lab");
+  $("rside").classList.toggle("wide", rtab === "prev" || rtab === "lab" || rtab === "flow");
   const bar = $("rtabs"); bar.textContent = "";
   if (typeof rightVisible === "function" && !rightVisible(rtab)) rtab = "func";
   RT.filter(([id]) => typeof rightVisible !== "function" || rightVisible(id)).forEach(([id, l]) => bar.appendChild(el("div", {className: "rt" + (id === rtab ? " on" : ""), textContent: l, onclick: () => { rtab = id; renderRight(); }})));
   const b = $("rbody"); b.textContent = "";
-  ({func: rFunc, hist: rHist, task: rTask, dbg: rDbg2, ext: rExt, prob: rProb, test: rTest, prev: rPrev, lab: rLab}[rtab])(b);
+  ({func: rFunc, hist: rHist, task: rTask, dbg: rDbg2, ext: rExt, prob: rProb, test: rTest, prev: rPrev, lab: rLab, flow: rFlow}[rtab])(b);
 }
 /* Elenco funzioni/struttura del file (analisi a espressioni regolari: è un'approssimazione, non un vero parser) */
 const FN_RE = {
@@ -125,6 +125,7 @@ function onTabShown() { renderRight(); clearTimeout(rtimer); }
 function onEdited(t) {
   previewEdited(t);
   smartEdited(t);
+  flowEdited(t);
   if (isDirty(t) && !t._bhDirty) { t._bhDirty = true; beginnerHint("dirty"); }
   clearTimeout(rtimer); if (!$("rside").hidden && rtab === "func") rtimer = setTimeout(renderRight, 700);
   clearTimeout(t.dTimer); t.dTimer = setTimeout(() => { if (isDirty(t)) api("draft_save", {path: t.path, content: t.text}).catch(() => {}); }, 2500);
@@ -203,7 +204,7 @@ const CMDS = [
   ["macrorec", "Macro: registra", "", macroStart], ["macrostop", "Macro: ferma la registrazione", "", macroStop], ["macroplay", "Macro: riproduci l'ultima", "Ctrl+Shift+M", () => macroPlay(MAC.last, 1)], ["macrodlg", "Macro: gestisci/salvate…", "", macroDialog],
   ["colmode", "Modifica: modalità colonna (Alt+Maiusc+frecce, Alt+trascina)", "", () => { const a = edTa(); if (a && !foldGuard()) colStart(a); }],
   ["godef", "Vai alla definizione", "F12", () => goDefinition(false)], ["godecl", "Vai alla dichiarazione", "Ctrl+F12", () => goDefinition(true)], ["navback", "Vai: posizione precedente", "Alt+ArrowLeft", () => navJump(-1)], ["navfwd", "Vai: posizione successiva", "Alt+ArrowRight", () => navJump(1)], ["hover", "Informazioni sul simbolo (server dei linguaggi)", "Ctrl+Alt+I", lspHover], ["lspstop", "Server dei linguaggi: ferma", "", async () => { await call("lsp_stop"); LSP.ok = {}; toast("Server dei linguaggi fermati."); }], ["refs", "Trova tutti i riferimenti", "Shift+F12", findReferences], ["renamesym", "Rinomina simbolo…", "Ctrl+Alt+R", renameSymbol],
-  ["quickfix", "Correzioni rapide…", "Ctrl+.", quickFixMenu], ["smart", "Correttore: controlla il file aperto", "", () => smartCheck(curTab(), true)], ["smartall", "Correttore: correggi tutto (correzioni sicure)…", "", smartFixAll], ["smartlive", "Correttore mentre scrivi: accendi/spegni", "", smartToggle], ["diag", "Controlla il file (diagnostica)", "", () => diagRun(false)], ["problems", "Vista: problemi", "", () => showRight(true, "prob")],
+  ["quickfix", "Correzioni rapide…", "Ctrl+.", quickFixMenu], ["smart", "Correttore: controlla il file aperto", "", () => smartCheck(curTab(), true)], ["smartall", "Correttore: correggi tutto (correzioni sicure)…", "", smartFixAll], ["smartlive", "Correttore mentre scrivi: accendi/spegni", "", smartToggle], ["visual", "Debugger visuale: passo passo avanti e indietro (Python)…", "", visualDebug], ["flowview", "Diagramma di flusso del file", "", () => showRight(true, "flow")], ["diag", "Controlla il file (diagnostica)", "", () => diagRun(false)], ["problems", "Vista: problemi", "", () => showRight(true, "prob")],
   ["tests", "Vista: Test Explorer", "", () => { showRight(true, "test"); if (!TST.items.length && !TST.busy) testDiscover(); }], ["testall", "Test: cerca ed esegui", "", () => { showRight(true, "test"); testDiscover(); }],
   ["wsadd", "Workspace: aggiungi cartella…", "", wsAddFolder], ["wsrm", "Workspace: togli cartella…", "", wsRemoveFolder], ["projset", "Progetto: impostazioni…", "", projectSettings],
   ["profnew", "Profilo: nuovo da modello…", "", profileNewFromTemplate], ["reopen", "Schede: riapri l'ultima chiusa", "Ctrl+Shift+T", reopenClosed], ["closeall", "Schede: chiudi tutte", "", closeAllTabs], ["closeoth", "Schede: chiudi le altre", "", () => { const t = curTab(); if (t) closeOthers(t); }],

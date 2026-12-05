@@ -158,6 +158,9 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         n if n.starts_with("sec_") => {
             return crate::security::api(n, p).map(|r| r.map(|text| Reply { text }))
         }
+        n if n.starts_with("vis_") => {
+            return crate::visual::api(n, p).map(|r| r.map(|text| Reply { text }))
+        }
         n if n.starts_with("lab_") => {
             return crate::lab::api(n, p).map(|r| r.map(|text| Reply { text }))
         }

@@ -96,6 +96,7 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "snap_delete" => snap_delete(p),
         "snap_compare2" => snap_compare2(p),
         "diff2" => diff2(p),
+        "format_doc" => crate::format::api(p).map(|text| Reply { text }),
         "git_state" => git_state(p),
         "git_init" => git_init(p),
         "git_stage" => git_paths(p, true),

@@ -246,3 +246,10 @@ Limiti dell'analisi statica: regole per linguaggio riga per riga (non flusso dei
 - `apri-con-lonecode.bat`: ProgID `LoneCode.File` con icona e comando `"exe" "%1"`, `OpenWithProgids` e `OpenWithList` per le estensioni del catalogo, scelta 3 «Controlla» che mostra l'exe registrato; la scelta 2 e il disinstallatore tolgono tutto (anche il ProgID). Non verificato da me su Windows.
 - Modalità portatile: `portable.txt` accanto all'exe → `dati\` lì accanto (`store::portable_dir`). Verificata con il programma vero su Linux (niente scritto nella cartella personale).
 - Corretto: il messaggio «Aperto da Windows» usava gli oggetti invece dei nomi dei file.
+
+### 9.11 Fase 3: editor in stile Notepad++
+
+- `ui/js_edit.js`: zoom (impostazione `fontSize`, 8–32), caratteri speciali (`showWs`: decorazioni solo nel livello colorato, il testo non cambia; sopra 200.000 caratteri disattivate), formatta documento, salvataggio automatico (`autoSave`: off/delay/blur, `autoSaveSecs`; si sospende per il file se è cambiato sul disco).
+- `format.rs`: formattatori reali via standard input (ruff, black, autopep8, rustfmt, gofmt, clang-format, prettier), JSON interno; errore di sintassi → testo lasciato com'è. Verificati qui ruff, rustfmt, gofmt, clang-format; prettier e i nomi `.cmd` di Windows non verificati su Windows.
+- Conversione fine riga e codifica: esisteva (barra di stato), ora anche nella palette.
+- Non fatto in questa fase: più cursori veri (resta la modifica a colonna), a capo automatico.

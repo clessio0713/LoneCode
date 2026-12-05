@@ -58,6 +58,7 @@ main{display:grid;grid-template-columns:260px 1fr auto;min-height:0}
 #code textarea{resize:none;outline:0;background:transparent;color:transparent;caret-color:var(--text);overflow:auto;display:none}
 #code textarea.on{display:block}
 #code textarea::selection{background:rgba(253,130,1,.32)}
+#hl .ws,#hl .wt,#hl .wn{position:relative}#hl .ws::before{content:"\00B7";position:absolute;left:0;width:100%;text-align:center;color:var(--muted);opacity:.55}#hl .wt::before{content:"\2192";position:absolute;left:0;color:var(--muted);opacity:.55}#hl .wn::before{content:"\21B5";position:absolute;left:1px;color:var(--muted);opacity:.45}
 #hl .k{color:#c18cff}#hl .s{color:#8fe86a}#hl .c{color:#6b6f7b;font-style:italic}#hl .n{color:#ffd24a}#hl .f{color:#4cd8ff}#hl .t{color:#5ee6b8}
 #ac{position:absolute;z-index:6;min-width:160px;max-width:340px;max-height:200px;overflow:auto;background:var(--panel2);border:1px solid var(--red);border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.6);font:12.5px Consolas,"Cascadia Mono",monospace}
 #ac[hidden]{display:none}

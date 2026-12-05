@@ -33,6 +33,8 @@ Identità visiva: nuovo logo poligonale (verde, ciano, viola su nero). File: `as
 - **Progetto: nuovo…** (palette) crea la cartella e la apre; **Aiuto: diagnostica interna** mostra lo stato dei componenti e gli errori interni della sessione (solo locale).
 - Protezione dati: salvataggio atomico che conserva codifica e fine riga, cronologia locale prima di ogni sovrascrittura, bozze di recupero, controllo modifiche esterne, ripristino snapshot con confronto e snapshot di sicurezza automatico.
 
+- **Editor (stile Notepad++)**: zoom con Ctrl++ / Ctrl+- / Ctrl+0 o Ctrl+rotellina; «Vista: mostra spazi, tabulazioni e a capo»; fine riga (LF/CRLF/CR) e codifica dalla barra in basso o dalla palette; **Formatta documento** (Alt+Maiusc+F) con il formattatore vero se installato (Python: ruff/black/autopep8, Rust: rustfmt, Go: gofmt, C/C++/Java/C#: clang-format, JS/TS/CSS/HTML/Markdown/YAML: prettier; JSON: interno), sempre con anteprima delle differenze e annullabile con Ctrl+Z; **salvataggio automatico** facoltativo (spento di default: dopo N secondi senza modifiche o quando cambi finestra), che non sovrascrive mai un file cambiato da un altro programma.
+
 Altro: ripiegamento codice, vista divisa, macro, modifica a colonna, vai alla definizione/riferimenti/rinomina, correzioni rapide (Ctrl+.), Problemi, Test Explorer, debug con variabili e call stack, workspace multi-cartella, profili con modelli, temi scuri.
 
 Rete spenta di default, nessuna telemetria. Limiti noti e parti incomplete: vedi ARCHITETTURA.md §9.

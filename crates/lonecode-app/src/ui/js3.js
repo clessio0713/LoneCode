@@ -169,7 +169,10 @@ const CMDS = [
   ["t_scan", "Strumenti: Sicurezza", "", () => openTool("scan")], ["t_search", "Strumenti: Cerca nei file", "Ctrl+Shift+F", () => openTool("search")], ["t_diff", "Strumenti: Confronta", "", () => openTool("diff")],
   ["t_git", "Strumenti: Utili (Git e repository)", "", () => openTool("git")], ["t_snap", "Strumenti: Snapshot", "", () => openTool("snap")], ["t_cat", "Strumenti: Catalogo linguaggi", "", () => openTool("cat")],
   ["updates", "Aggiornamenti di LoneCode…", "", updateDialog],
-  ["newproj", "Progetto: nuovo…", "", newProjectDialog], ["diaginfo", "Aiuto: diagnostica interna di LoneCode", "", diagInfoDialog],
+  ["newproj", "Progetto: nuovo…", "", newProjectDialog],
+  ["zoomin", "Vista: ingrandisci testo (Ctrl++ o Ctrl+rotellina)", "", () => zoomBy(1)], ["zoomout", "Vista: riduci testo (Ctrl+-)", "", () => zoomBy(-1)], ["zoom0", "Vista: dimensione testo predefinita (Ctrl+0)", "", zoomReset],
+  ["showws", "Vista: mostra/nascondi spazi, tabulazioni e a capo", "", toggleWs], ["format", "Modifica: formatta documento", "Alt+Shift+F", formatDoc],
+  ["eolpick", "File: fine riga (LF / CRLF / CR)…", "", () => pickMeta("eol")], ["encpick", "File: codifica (UTF-8, UTF-16, Latin-1…)…", "", () => pickMeta("enc")], ["diaginfo", "Aiuto: diagnostica interna di LoneCode", "", diagInfoDialog],
   ["clone", "Git: Clona repository…", "", cloneDialog], ["recentrepos", "Git: Repository recenti…", "", recentReposDialog], ["openrepo", "Git: Apri repository locale…", "", openRepoLocal],
   ["compilers", "Compilatori e interpreti (rileva / installa)", "", compilersDialog],
   ["workspace", "Workspace: salva lo stato ora", "", async () => { wsSave(); toast("Stato dell'area di lavoro salvato (cartella e file aperti)."); }],
@@ -239,7 +242,11 @@ async function settingsDialog() {
     el("button", {className: "btn sm", textContent: "Nuovo", onclick: async () => { const n = await askText("Nuovo profilo", "Nome", ""); if (n && !PROF.list[n]) { PROF.list[n] = {settings: JSON.parse(JSON.stringify(PROF.list[PROF.active].settings)), keys: JSON.parse(JSON.stringify(USERKEYS()))}; PROF.active = n; saveProfiles(); applySettings(); settingsDialog(); } }}),
     el("button", {className: "btn sm", textContent: "Da modello…", onclick: profileNewFromTemplate}), el("button", {className: "btn sm", textContent: "Rinomina", onclick: profileRename}), el("button", {className: "btn sm danger", textContent: "Elimina", onclick: profileDelete})]), acc]);
   section("Editor", [num("fontSize", "Dimensione del testo (8–32)", 8, 32, 0.5), num("tab", "Larghezza del tab (1–8 spazi)", 1, 8),
-    bool("lineNums", "Numeri di riga"), bool("autoIndent", "Rientro automatico"), bool("autoClose", "Chiudi da solo parentesi e virgolette"), bool("suggest", "Suggerimenti mentre scrivi"), bool("occ", "Evidenzia le altre occorrenze della parola"), bool("bracket", "Evidenzia la parentesi corrispondente")]);
+    bool("lineNums", "Numeri di riga"), bool("autoIndent", "Rientro automatico"), bool("autoClose", "Chiudi da solo parentesi e virgolette"), bool("suggest", "Suggerimenti mentre scrivi"), bool("occ", "Evidenzia le altre occorrenze della parola"), bool("bracket", "Evidenzia la parentesi corrispondente"),
+    bool("showWs", "Mostra spazi (·), tabulazioni (→) e a capo (↵)"),
+    (() => { const sel = el("select", {}, [["off", "Spento (si salva solo con Ctrl+S)"], ["delay", "Dopo alcuni secondi senza modifiche"], ["blur", "Quando passi a un'altra finestra"]].map(([v, l]) => el("option", {value: v, textContent: l}))); sel.value = S.autoSave || "off"; sel.onchange = () => setSetting("autoSave", sel.value); return el("label", {className: "fld"}, ["Salvataggio automatico", sel]); })(),
+    num("autoSaveSecs", "Secondi senza modifiche prima del salvataggio automatico (5–600)", 5, 600),
+    el("div", {className: "note", textContent: "Zoom: Ctrl++ / Ctrl+- / Ctrl+0 o Ctrl+rotellina sull'editor. Il salvataggio automatico non sovrascrive mai un file cambiato da un altro programma."})]);
   const thSel = el("select", {}, Object.keys(THEMES).map((n) => el("option", {value: n, textContent: n}))); thSel.value = S.theme || "Scuro (predefinito)"; thSel.onchange = () => setSetting("theme", thSel.value);
   section("Aspetto", [el("label", {className: "fld"}, ["Tema (tutti scuri, stesso design)", thSel])]);
   section("Esecuzione", [num("runSecs", "Tempo massimo di «Esegui» e dei test in secondi (0 = nessun limite)", 0, 3600),

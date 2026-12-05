@@ -129,7 +129,7 @@ function diffNode(text) {
 }
 
 /* ---------- impostazioni e profili (salvati sul disco, per profilo) ---------- */
-const DEF = {fontSize: 13.5, tab: 4, autoIndent: true, autoClose: true, suggest: true, occ: true, bracket: true, lineNums: true, runSecs: 0, gitName: "", gitEmail: "", lastLang: "Python", reopenLast: true, restoreTabs: true, defaultDir: ""};
+const DEF = {fontSize: 13.5, tab: 4, autoIndent: true, autoClose: true, suggest: true, occ: true, bracket: true, lineNums: true, runSecs: 0, gitName: "", gitEmail: "", lastLang: "Python", reopenLast: true, restoreTabs: true, defaultDir: "", showWs: false, autoSave: "off", autoSaveSecs: 30};
 let PROF = {active: "Predefinito", list: {"Predefinito": {settings: {}, keys: {}}}};
 const SET = () => Object.assign({}, DEF, PROF.list[PROF.active].settings);
 const USERKEYS = () => PROF.list[PROF.active].keys || {};
@@ -526,7 +526,8 @@ function schedulePaint() { if (paintQ) return; paintQ = true; requestAnimationFr
 function paint() {
   const t = curTab(), h = $("hl");
   if (!t) { h.textContent = ""; $("ov").textContent = ""; $("curline").style.display = "none"; return; }
-  h.innerHTML = highlight(t.ta.value, t.ext) + "\n ";
+  const hl = highlight(t.ta.value, t.ext);
+  h.innerHTML = (SET().showWs && t.ta.value.length <= 200000 ? wsDecorate(hl) : hl) + "\n ";
   updateOv(); gutter(); syncScroll(); splitRefresh();
 }
 function gutter() {

@@ -16,6 +16,7 @@ pub mod setup;
 pub mod store;
 pub mod userlangs;
 
+pub mod format;
 pub mod guard;
 pub mod instance;
 pub mod runhist;

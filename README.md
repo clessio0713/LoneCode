@@ -2,7 +2,7 @@
 
 # LoneCode v.0.1.16
 
-Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio.
+Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
 Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.16» accanto alla scritta LoneCode. Numerazione: dopo 0.1.50 viene 0.2.1.
 

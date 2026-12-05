@@ -188,7 +188,7 @@ fn install(exe: &Path, args: &[String]) -> i32 {
             let app_s = app.to_string_lossy();
             for (v, t, d) in [
                 ("DisplayVersion", "REG_SZ", version.to_string()),
-                ("Publisher", "REG_SZ", "Clessio".to_string()),
+                ("Publisher", "REG_SZ", lonecode_setup::AUTHOR.to_string()),
                 (
                     "InstallLocation",
                     "REG_SZ",

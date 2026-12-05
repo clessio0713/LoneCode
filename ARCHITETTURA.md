@@ -1,6 +1,6 @@
 # LoneCode – Architettura (FASE 1)
 
-Autore del progetto: Clessio. Linguaggio: **Rust** (scelta del committente, applicata a tutti i componenti).
+Autore del progetto: Clessio Barone. Linguaggio: **Rust** (scelta del committente, applicata a tutti i componenti).
 
 ## 1. Fattibilità
 

@@ -22,6 +22,9 @@ pub const LIST_NAME: &str = "file_installati.txt";
 pub mod embedded {
     include!(concat!(env!("OUT_DIR"), "/payload.rs"));
 }
+/// Autore mostrato in Pannello di controllo (colonna "Autore") e nelle proprietà.
+pub const AUTHOR: &str = "Clessio Barone";
+
 pub const UNINSTALLER: &str = "Uninstall.exe";
 
 /// File che l'installatore copia dalla cartella in cui si trova (se esistono).

@@ -378,6 +378,18 @@ async function diagInfoDialog() {
     lines.push("Registro sicurezza: " + d.seclog + " eventi" + (d.seclog_ok ? " (catena integra)" : " (ATTENZIONE: catena non valida)"));
   }
   lines.push("Schede aperte: " + tabs.length + " · processi nell'interfaccia: " + PR.list.length + " (in esecuzione " + PR.list.filter((p) => p.running).length + ")");
+  // prestazioni: misure vere di questa sessione
+  const st = (k) => { const v = PERF[k]; if (!v.length) return "nessuna misura"; const avg = v.reduce((x, y) => x + y, 0) / v.length; return "media " + avg.toFixed(1) + " ms, peggiore " + Math.max(...v).toFixed(1) + " ms (ultime " + v.length + ")"; };
+  let pf = null; try { pf = await callJ("perf_info"); } catch (e) { /* vecchio server */ }
+  lines.push("", "Prestazioni:");
+  lines.push("  Disegno dell'editor: " + st("paint"));
+  lines.push("  Reazione a un tasto (parte di LoneCode): " + st("input"));
+  const t = curTab(); if (t) { const w = viewWin(t); lines.push("  File aperto: " + lineCount(t.text) + " righe, " + (t.text.length / 1024).toFixed(0) + " KB" + (w.all ? " (disegnato tutto)" : " (disegnate solo le righe vicine allo schermo: " + (w.r1 - w.r0) + ")")); }
+  if (performance.memory) lines.push("  Memoria dell'interfaccia (JavaScript): " + (performance.memory.usedJSHeapSize / 1048576).toFixed(1) + " MB");
+  if (pf) {
+    lines.push("  Programma: attivo da " + Math.round(pf.uptime_s / 60) + " min · memoria " + (pf.rss_kb ? (pf.rss_kb / 1024).toFixed(1) + " MB" : "non disponibile") + " · richieste " + pf.requests + ", tempo medio " + pf.avg_ms.toFixed(1) + " ms");
+    if (pf.slow.length) lines.push("  Richieste più lente: " + pf.slow.slice(0, 6).map(([n, ms]) => n + " " + Math.round(ms) + " ms").join(", "));
+  }
   lines.push("", "Errori interni dell'interfaccia in questa sessione: " + (DIAG_ERRS.length || "nessuno"));
   DIAG_ERRS.forEach((x) => lines.push("  " + x));
   return showText("Diagnostica interna", lines.join("\n") + "\n\nQueste informazioni restano su questo computer: puoi copiarle se vuoi chiedere aiuto.");

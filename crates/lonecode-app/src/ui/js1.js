@@ -557,33 +557,103 @@ async function clearCode() {
 /* ---------- editor: livelli, riga corrente, evidenziazioni ---------- */
 let gutN = -1, paintQ = false;
 function schedulePaint() { if (paintQ) return; paintQ = true; requestAnimationFrame(() => { paintQ = false; paint(); }); }
+const PERF = {paint: [], input: []};
+function perfNote(k, ms) { const a = PERF[k]; a.push(ms); if (a.length > 60) a.shift(); }
 function paint() {
+  const t0 = performance.now(); paintInner(); perfNote("paint", performance.now() - t0);
+}
+function paintInner() {
   const t = curTab(), h = $("hl");
   if (!t) { h.textContent = ""; $("ov").textContent = ""; $("curline").style.display = "none"; return; }
-  const hl = highlight(t.ta.value, t.ext);
-  h.innerHTML = (SET().showWs && t.ta.value.length <= 200000 ? wsDecorate(hl) : hl) + "\n ";
+  const text = t.ta.value, w = viewWin(t); t._win = w;
+  let r0 = w.r0;
+  if (!w.all) {   // se la finestra comincia dentro un commento o una stringa su più righe, parto dal suo inizio
+    const st = lineIndex(text);
+    for (let k = 0; k < 20; k++) { const s0 = mlStart(t, text, st[r0]); if (s0 >= st[r0]) break; r0 = rowAt(st, s0); }
+  }
+  const part = w.all ? text : text.slice(lineIndex(text)[r0], w.o1);
+  const hl = highlight(part, t.ext);
+  const body = SET().showWs && part.length <= 200000 ? wsDecorate(hl) : hl;
+  // le righe non disegnate sono sostituite da due spazi vuoti della stessa altezza (il padding non va bene: allungherebbe il riquadro)
+  h.innerHTML = w.all ? body + "\n " : spacer(r0) + body + spacer(w.rows - w.r1 + 1);
   updateOv(); gutter(); syncScroll(); splitRefresh();
+}
+const spacer = (rows) => '<div style="height:' + (rows * E.lh).toFixed(2) + 'px"></div>';
+/* ---------- finestra visibile: nei file lunghi si disegnano solo le righe vicine allo schermo ---------- */
+const WIN = {margin: 150, minRows: 600};
+function viewWin(t) {
+  const a = t.ta, text = a.value;
+  const rows = lineCount(text);
+  if (rows <= WIN.minRows) return {r0: 0, r1: rows, o0: 0, o1: text.length, rows, all: true};
+  const st = lineIndex(text), first = Math.max(0, Math.floor((a.scrollTop - E.padT) / E.lh)), vis = Math.ceil((a.clientHeight || 900) / E.lh) + 1;
+  const r0 = Math.max(0, first - WIN.margin), r1 = Math.min(rows, first + vis + WIN.margin);
+  return {r0, r1, o0: st[r0], o1: r1 < rows ? st[r1] - 1 : text.length, rows, all: false, first, vis};
+}
+/* serve ridisegnare? (lo scorrimento ha avvicinato il bordo della finestra disegnata) */
+function winStale(t) {
+  const w = t._win; if (!w || w.all) return false;
+  const first = Math.max(0, Math.floor((t.ta.scrollTop - E.padT) / E.lh)), vis = Math.ceil((t.ta.clientHeight || 900) / E.lh) + 1;
+  return (first < w.r0 + WIN.margin / 3 && w.r0 > 0) || (first + vis > w.r1 - WIN.margin / 3 && w.r1 < w.rows);
+}
+/* commenti a blocco e stringhe `…` su più righe (per cominciare a colorare dal punto giusto) */
+const ML_RE = {};
+function mlStart(t, text, off) {
+  const L = LANGS[t.ext]; if (!L || (!L.block && L.q.indexOf("`") < 0)) return off;
+  if (t._mlText !== text) {
+    let re = ML_RE[t.ext];
+    if (!re) {
+      const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), parts = [];
+      L.line.forEach((lc) => parts.push((/^\w/.test(lc) ? "\\b" : "") + esc(lc) + "[^\\n]*"));
+      if (L.block) parts.push(esc(L.block[0]) + "[\\s\\S]*?(?:" + esc(L.block[1]) + "|$)");
+      for (const q of L.q) parts.push(q === "`" ? "`(?:\\\\[\\s\\S]|[^`\\\\])*`?" : esc(q) + "(?:\\\\[\\s\\S]|[^" + esc(q) + "\\\\\\n])*" + esc(q) + "?");
+      re = ML_RE[t.ext] = new RegExp(parts.join("|"), "g");
+    }
+    const ranges = []; re.lastIndex = 0; let m;
+    while ((m = re.exec(text))) { if (m[0].indexOf("\n") >= 0) ranges.push(m.index, m.index + m[0].length); if (!m[0].length) re.lastIndex++; }
+    t._mlText = text; t._ml = ranges;
+  }
+  const r = t._ml; let lo = 0, hi = r.length / 2 - 1, found = -1;
+  while (lo <= hi) { const k = (lo + hi) >> 1; if (r[2 * k] <= off) { found = k; lo = k + 1; } else hi = k - 1; }
+  return found >= 0 && off < r[2 * found + 1] && r[2 * found] < off ? r[2 * found] : off;
 }
 function gutter() {
   const t = curTab(), g = $("gut"), gt = $("gutt"); if (!t) return;
-  const nums = t.vmap || null, n = nums ? nums.length : t.text.split("\n").length;
-  const key = nums ? nums.join(",") : n;
-  if (key !== gutN) { gutN = key; const a = new Array(n); for (let i = 0; i < n; i++) a[i] = nums ? nums[i] : i + 1; gt.textContent = a.join("\n"); }
+  const nums = t.vmap || null, n = nums ? nums.length : lineCount(t.ta.value);
+  const w = t._win && !t._win.all ? t._win : null, g0 = w ? w.r0 : 0, g1 = w ? Math.min(w.r1, n) : n;
+  const key = (nums ? nums.join(",") : n) + "|" + g0 + "|" + g1;
+  if (key !== gutN) {
+    gutN = key; const a = new Array(g1 - g0); for (let i = g0; i < g1; i++) a[i - g0] = nums ? nums[i] : i + 1;
+    if (w) gt.innerHTML = spacer(g0) + a.join("\n") + spacer(n - g1 + 1); else gt.textContent = a.join("\n");
+  }
   g.querySelectorAll(".bp,.arrow,.fold,.pm,.bm").forEach((x) => x.remove());
   if (typeof bmGutter === "function") bmGutter(g, t);
   if (typeof probGutter === "function") probGutter(g, t);
   t.bps.forEach((ln) => { const r = lineToRow(t, ln); if (r >= 0 && r < n) g.appendChild(el("div", {className: "bp", style: "top:" + (E.padT + r * E.lh) + "px", title: "Breakpoint alla riga " + ln})); });
   if (typeof dbgMark === "function") dbgMark(g, t);
-  if (t.text.length < 600000) { const regs = foldRegions(t); for (let r = 0; r < n; r++) { const ln = nums ? nums[r] : r + 1; if (regs.has(ln - 1)) { const f = t.folds && t.folds.has(ln); g.appendChild(el("div", {className: "fold", textContent: f ? "▸" : "▾", title: f ? "Espandi il blocco" : "Ripiega il blocco", style: "top:" + (E.padT + r * E.lh + 2) + "px", onclick: (ev) => { ev.stopPropagation(); foldToggleAt(t, ln); }})); } } }
-  g.style.width = (String(t.text.split("\n").length).length * E.cw + 56) + "px";
+  if (t.text.length < 600000) { const regs = foldRegionsLazy(t); for (let r = g0; r < g1; r++) { const ln = nums ? nums[r] : r + 1; if (regs.has(ln - 1)) { const f = t.folds && t.folds.has(ln); g.appendChild(el("div", {className: "fold", textContent: f ? "▸" : "▾", title: f ? "Espandi il blocco" : "Ripiega il blocco", style: "top:" + (E.padT + r * E.lh + 2) + "px", onclick: (ev) => { ev.stopPropagation(); foldToggleAt(t, ln); }})); } } }
+  g.style.width = (String(lineCount(t.text)).length * E.cw + 56) + "px";
 }
 function syncScroll() {
   const a = edTa(); if (!a) return;
   const h = $("hl"), o = $("ov");
+  const t = curTab(); if (t && winStale(t)) schedulePaint();
   h.scrollTop = o.scrollTop = $("gut").scrollTop = a.scrollTop; h.scrollLeft = o.scrollLeft = a.scrollLeft;
   curLine(); acPlace();
 }
-function lineOf(text, pos) { let n = 1; for (let i = text.indexOf("\n"); i >= 0 && i < pos; i = text.indexOf("\n", i + 1)) n++; return n; }
+/* indice degli inizi riga (ultimi due testi): numero di riga in tempo logaritmico anche nei file grandi */
+const LIDX = [];
+function lineIndex(text) {
+  for (const x of LIDX) if (x.text === text) return x.starts;
+  const starts = [0]; for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
+  LIDX.unshift({text, starts}); if (LIDX.length > 2) LIDX.length = 2;
+  return starts;
+}
+function rowAt(starts, pos) { let lo = 0, hi = starts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (starts[m] <= pos) lo = m; else hi = m - 1; } return lo; }
+function lineOf(text, pos) {
+  if (text.length < 20000) { let n = 1; for (let i = text.indexOf("\n"); i >= 0 && i < pos; i = text.indexOf("\n", i + 1)) n++; return n; }
+  return rowAt(lineIndex(text), pos) + 1;
+}
+const lineCount = (text) => (text.length < 20000 ? text.split("\n").length : lineIndex(text).length);
 function curLine() {
   const a = edTa(), c = $("curline"); if (!a) { c.style.display = "none"; return; }
   const ln = lineOf(a.value, a.selectionStart);
@@ -614,8 +684,7 @@ function matchBracket(text, i) {
 }
 function updateOv() {
   const t = curTab(), ov = $("ov"); if (!t) { ov.textContent = ""; return; }
-  const a = t.ta, text = a.value;
-  if (text.length > 300000) { ov.textContent = ""; return; }
+  const a = t.ta, text = a.value, w = viewWin(t);
   const S = SET(), marks = [], br = [];
   const ss = a.selectionStart, se = a.selectionEnd;
   if (S.bracket && ss === se) {
@@ -623,13 +692,15 @@ function updateOv() {
   }
   const fq = $("find").hidden ? "" : $("fq").value;
   if (fq) {
-    findMatches(text).slice(0, 5000).forEach((m) => marks.push({s: m.s, e: m.e, c: "fm"}));
+    // nei file lunghi si cercano solo le righe disegnate (il conteggio totale lo fa la barra Trova)
+    const part = w.all ? text : text.slice(w.o0, w.o1), off = w.all ? 0 : w.o0;
+    findMatches(part).slice(0, 5000).forEach((m) => marks.push({s: m.s + off, e: m.e + off, c: "fm"}));
   } else if (S.occ) {
     let w = null;
     if (ss === se) w = wordAt(text, ss); else if (!/\s/.test(text.slice(ss, se)) && isW(text[ss]) && isW(text[se - 1]) && !isW(text[ss - 1]) && !isW(text[se])) w = [ss, se];
     if (w && w[1] - w[0] >= 2) {
       const word = text.slice(w[0], w[1]);
-      const all = findAll(text, word, true, true);
+      const lo = w.all ? 0 : Math.max(0, w.o0 - word.length), all = findAll(w.all ? text : text.slice(lo, w.o1 + word.length), word, true, true).map((p) => p + lo);
       if (all.length >= 2) all.slice(0, 3000).forEach((p) => marks.push({s: p, e: p + word.length, c: "oc"}));
     }
   }
@@ -637,10 +708,11 @@ function updateOv() {
   if (typeof msOv === "function") msOv().forEach((m) => marks.push(m));
   if (typeof probOv === "function") probOv(t, text).forEach((m) => marks.push(m));
   const ok = marks.filter((m) => !br.some((b) => m.s <= b.s && b.s < m.e));
-  const all = ok.concat(br).sort((x, y) => x.s - y.s);
-  let out = "", pos = 0;
+  const all = ok.concat(br).filter((m) => m.e > w.o0 && m.s < w.o1 + 1).sort((x, y) => x.s - y.s);
+  let out = "", pos = w.o0;
   for (const m of all) { if (m.s < pos) continue; out += escH(text.slice(pos, m.s)) + '<mark class="' + m.c + '">' + escH(text.slice(m.s, m.e)) + "</mark>"; pos = m.e; }
-  ov.innerHTML = out + escH(text.slice(pos)) + "\n ";
+  const rest = escH(text.slice(pos, Math.max(pos, w.o1)));
+  ov.innerHTML = w.all ? out + rest + "\n " : spacer(w.r0) + out + rest + spacer(w.rows - w.r1 + 1);
   ov.scrollTop = a.scrollTop; ov.scrollLeft = a.scrollLeft;
 }
 let caretQ = false;
@@ -651,7 +723,7 @@ function status() {
   const a = t.ta, before = a.value.slice(0, a.selectionStart);
   const ln0 = lineOf(a.value, a.selectionStart), ln = t.vmap ? (t.vmap[ln0 - 1] || ln0) : ln0, col = before.length - before.lastIndexOf("\n");
   const sel = a.selectionEnd - a.selectionStart;
-  $("pos").textContent = t.path + "  ·  Riga " + ln + ", Col " + col + "  ·  " + t.text.split("\n").length + " righe" + (t.vmap ? " (ripiegato, sola lettura)" : "") + (isDirty(t) ? "  ·  modificato" : "  ·  salvato") + (t.missing ? "  ·  MANCANTE sul disco" : "") + (sel ? "  ·  " + sel + " selezionati" : "") + (t.text.length > 200000 ? "  ·  colori disattivati (file grande)" : "");
+  $("pos").textContent = t.path + "  ·  Riga " + ln + ", Col " + col + "  ·  " + lineCount(t.text) + " righe" + (t.vmap ? " (ripiegato, sola lettura)" : "") + (isDirty(t) ? "  ·  modificato" : "  ·  salvato") + (t.missing ? "  ·  MANCANTE sul disco" : "") + (sel ? "  ·  " + sel + " selezionati" : "");
   $("slang").textContent = langName(t.ext) || "Testo normale"; if (typeof logoUpdate === "function") logoUpdate();
   $("senc").textContent = t.enc; $("seol").textContent = t.eol;
 }
@@ -687,6 +759,9 @@ function makeTa(t) {
 }
 let wordsTimer = 0;
 function onInput(t) {
+  const t0 = performance.now(); onInputInner(t); perfNote("input", performance.now() - t0);
+}
+function onInputInner(t) {
   t.text = t.ta.value; if (COL.on && !COL.busy) colExit();
   renderTabs(); schedulePaint(); onCaret();
   if (typeof onEdited === "function") onEdited(t);

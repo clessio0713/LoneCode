@@ -18,6 +18,7 @@ pub mod logo;
 pub mod lsp;
 pub mod package;
 pub mod pe;
+pub mod perf;
 pub mod preview;
 pub mod procs;
 pub mod runner;

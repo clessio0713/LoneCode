@@ -107,6 +107,7 @@ pub fn bind() -> io::Result<(TcpListener, Arc<App>)> {
 /// Gestisce le connessioni finché non arriva `quit`, oppure il browser non dà
 /// segni di vita per `idle` (dopo il primo contatto) o `first_contact` (all'avvio).
 pub fn serve(listener: TcpListener, app: Arc<App>, idle: Duration, first_contact: Duration) {
+    crate::perf::init();
     let _ = listener.set_nonblocking(true);
     let started = Instant::now();
     loop {
@@ -436,13 +437,22 @@ fn api(name: &str, r: &Req, app: &App, own: &[String; 2]) -> Resp {
         }
         _ => {
             let params = parse_form(&String::from_utf8_lossy(&r.body));
+            let t0 = Instant::now();
             let result = if let Some(res) = app.procs.handle(name, &params) {
                 res
             } else if let Some(res) = crate::api2::handle(name, &params) {
                 res
+            } else if name == "perf_info" {
+                Ok(actions::Reply {
+                    text: crate::perf::json(),
+                })
             } else {
                 actions::dispatch(name, &params)
             };
+            // le richieste che restano in attesa per natura (output dei processi) non contano
+            if !matches!(name, "proc_poll" | "perf_info") {
+                crate::perf::record(name, t0.elapsed());
+            }
             match result {
                 Ok(rep) => json_resp(format!(r#"{{"ok":true,"text":{}}}"#, json_str(&rep.text))),
                 Err(e) => json_resp(format!(r#"{{"ok":false,"error":{}}}"#, json_str(&e))),

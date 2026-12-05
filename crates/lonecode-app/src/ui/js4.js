@@ -6,6 +6,13 @@ const SPLIT = {path: ""};
 
 /* ---------- ripiegamento del codice ---------- */
 /* Le regioni si ricavano dal testo (parentesi graffe, rientro, #region, titoli Markdown): è un'analisi testuale, non un parser. */
+/* nel margine: regioni ricalcolate poco dopo l'ultima modifica, non a ogni tasto */
+function foldRegionsLazy(t) {
+  if (t.regText === t.text && t.regs) return t.regs;
+  if (t.text.length < 30000) return foldRegions(t);
+  clearTimeout(t.regTimer); t.regTimer = setTimeout(() => { foldRegions(t); if (t === curTab()) { gutN = -1; gutter(); } }, 400);
+  return t.regs || new Map();
+}
 function foldRegions(t) {
   if (t.regText === t.text && t.regs) return t.regs;
   const lines = t.text.split("\n"), regs = new Map(), ext = t.ext, L = LANGS[ext];

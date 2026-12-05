@@ -83,7 +83,7 @@ const probIsWarn = (p) => /warn|avviso|info|note|hint/i.test(p.level || "");
 function probOv(t, text) {
   const out = []; if (!t || t.vmap) return out;
   const ps = probsOf(t); if (!ps.length) return out;
-  const starts = [0]; for (let i = text.indexOf("\n"); i >= 0 && starts.length < 300000; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
+  const starts = lineIndex(text);
   ps.slice(0, 500).forEach((p) => {
     const ls = starts[p.line - 1]; if (ls == null) return;
     let le = text.indexOf("\n", ls); if (le < 0) le = text.length;

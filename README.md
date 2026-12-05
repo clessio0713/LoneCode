@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.32
+# LoneCode v.0.1.33
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.32» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.33» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Manuale per chi usa LoneCode: [docs/MANUALE.md](docs/MANUALE.md) (lo stesso che si apre dentro il programma con F1). Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -135,6 +135,25 @@ Mentre scrivi (dopo una breve pausa) LoneCode controlla il file da solo, senza c
 - **Documenta la funzione** (Ctrl+Alt+D): commento di documentazione per la funzione sotto il cursore, nello stile del linguaggio (docstring Python, JSDoc, Javadoc/Doxygen, XML di C#, rustdoc, Go), con parametri e valore restituito già elencati; anteprima prima di applicarlo. Se la funzione è già documentata lo dice e non cambia nulla.
 - **Genera la documentazione del progetto**: Markdown o pagina HTML con indice, firma e descrizione di ogni funzione e percentuale di funzioni documentate; l'elenco di quelle senza documentazione porta alla riga. Crea sempre un file nuovo (`DOCUMENTAZIONE.md`, poi `DOCUMENTAZIONE-2.md`…), non sovrascrive.
 - **Crea README.md**: README di partenza (requisiti con i linguaggi trovati, come si avvia, struttura, autore dalle impostazioni di Git); se README.md esiste lo apre senza cambiarlo.
+
+## Prestazioni (punto 18 del Prompt Master)
+
+Misurate prima e dopo, con lo stesso computer e gli stessi file (Chromium senza schermo, quindi numeri indicativi; su Windows con WebView2 possono cambiare):
+
+| Prova | Prima (v.0.1.32) | Dopo (v.0.1.33) |
+|---|---|---|
+| File di 2.100 righe: reazione a un tasto | ~110 ms | ~35 ms |
+| File di 21.000 righe (550 KB): un tasto | ~390 ms, senza colori | ~45–80 ms, con colori |
+| File di 105.000 righe (2,8 MB): aprire | ~2,6 s | ~0,1–1,2 s |
+| File di 105.000 righe: un tasto | ~785 ms, senza colori | ~150–215 ms, con colori |
+| Disegno dell'editor (file grandi) | 105–215 ms | 3–7 ms |
+| Programma che stampa 200.000 righe | LoneCode si bloccava (oltre 150 s senza finire) | 3,3 s, LoneCode resta usabile |
+
+- **Editor:** nei file lunghi (oltre 600 righe) colori, evidenziazioni e numeri di riga vengono disegnati solo per le righe vicine allo schermo; scorrendo si aggiornano. Così anche i file oltre 200 KB hanno di nuovo i colori. Il numero di riga si calcola con un indice (non più contando le righe a ogni movimento del cursore) e le regioni da ripiegare si ricalcolano poco dopo l'ultima modifica, non a ogni tasto.
+- **Terminale:** l'output arriva a blocchi (un solo aggiornamento della pagina per volta), le righe vicine vengono unite e restano mostrate al massimo ~40.000 pezzi: le più vecchie spariscono dallo schermo ma il programma continua. **Errore corretto:** con risposte lunghe il controllo dell'output poteva fermarsi da solo e il programma sembrava bloccato per sempre; ora il controllo si ferma solo quando nessun processo è più in esecuzione.
+- **Misure nel programma:** «Aiuto: diagnostica interna» mostra tempo di disegno e di reazione ai tasti (media e caso peggiore), righe disegnate del file aperto, memoria dell'interfaccia e del programma, numero e tempo medio delle richieste e le più lente. Tutto resta sul computer.
+- Avvio del server e prima pagina: circa 40 ms (pagina di 0,5 MB); memoria del programma a riposo circa 5 MB. Ricerca in 54 MB e 1.200 file: circa 0,1–0,2 s.
+- **Limite che resta:** nei file enormi (centinaia di migliaia di righe) gran parte del tempo per tasto è della casella di testo del browser stesso; per scendere ancora servirebbe un editor scritto da zero.
 
 ## Crea programma (da distribuire)
 

@@ -148,6 +148,7 @@ Pannello **Laboratorio** a destra. Gli esercizi stanno in una raccolta (file `.l
 - Il Correttore e i diagrammi di flusso guardano un file alla volta: non vedono gli errori che dipendono da altri file (per quelli usa «Controlla il file aperto»).
 - Le estensioni vengono elencate e verificate, ma non ancora eseguite.
 - La collaborazione in rete non c'è: raccolte di esercizi, risultati e documentazione si scambiano come file.
+- File molto grandi (oltre 100.000 righe) si aprono e si colorano, ma la scrittura è più lenta: per questi file conviene il Cerca e il Vai alla riga. «Aiuto: diagnostica interna» mostra i tempi misurati.
 - Alcune funzioni hanno bisogno di programmi esterni (compilatori, git, gdb, formattatori): la scheda del Catalogo dice cosa manca e come installarlo.
 
 ## Scorciatoie

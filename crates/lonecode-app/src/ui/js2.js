@@ -40,27 +40,43 @@ function renderPTabs() {
   $("proc").textContent = run ? "▶ " + run + " in esecuzione" : "";
   $("tin").style.display = sel && sel.running ? "flex" : "none";
 }
-function appendChunk(c) {
-  const o = $("tout"), stick = o.scrollTop + o.clientHeight >= o.scrollHeight - 30;
+/* output nel terminale: a blocchi (un solo ricalcolo della pagina per volta) e con un tetto ai nodi,
+   così anche un programma che stampa centinaia di migliaia di righe non blocca LoneCode */
+const TERM_MAX_NODES = 40000;
+const LOC_RE = /((?:[A-Za-z]:)?[\w.\\/~-]*[\w-]\.[A-Za-z]{1,6}):(\d+)(?::(\d+))?/g;
+function chunkNodes(c, o) {
   const cls = c[0] === 1 ? "err" : c[0] === 2 ? "sys" : "";
-  const parts = c[1].split(/(\n)/);
-  parts.forEach((line) => {
+  LOC_RE.lastIndex = 0;
+  if (cls === "sys" || !LOC_RE.test(c[1])) { o.appendChild(el("span", {className: cls, textContent: c[1]})); return; }
+  c[1].split(/(\n)/).forEach((line) => {
     if (line === "\n") { o.appendChild(document.createTextNode("\n")); return; }
     if (!line) return;
-    const re = /((?:[A-Za-z]:)?[\w.\\/~-]*[\w-]\.[A-Za-z]{1,6}):(\d+)(?::(\d+))?/g;
-    let last = 0, m, any = false;
-    while ((m = re.exec(line)) && cls !== "sys") {
-      any = true;
+    const re = new RegExp(LOC_RE.source, "g");
+    let last = 0, m;
+    while ((m = re.exec(line))) {
       if (m.index > last) o.appendChild(el("span", {className: cls, textContent: line.slice(last, m.index)}));
       const f = m[1], ln = parseInt(m[2], 10);
       o.appendChild(el("span", {className: "loc", textContent: m[0], title: "Apri il file a questa riga", style: "cursor:pointer;text-decoration:underline", onclick: () => openLoc(f, ln)}));
       last = m.index + m[0].length;
     }
     o.appendChild(el("span", {className: cls, textContent: line.slice(last)}));
-    void any;
   });
+}
+function appendChunks(list) {
+  if (!list.length) return;
+  const o = $("tout"), stick = o.scrollTop + o.clientHeight >= o.scrollHeight - 30, f = document.createDocumentFragment();
+  // un blocco enorme: si mostra solo la parte finale (come fa la memoria del terminale)
+  let total = 0, from = list.length; while (from > 0 && total < MAXOUT) total += list[--from][1].length;
+  if (from > 0) { o.textContent = ""; f.appendChild(el("span", {className: "sys", textContent: "[… output molto lungo: sono mostrate le ultime righe …]\n"})); list = list.slice(from); }
+  list.forEach((c) => chunkNodes(c, f));
+  o.appendChild(f);
+  if (o.childNodes.length > TERM_MAX_NODES) {
+    const r = document.createRange(); r.setStart(o, 0); r.setEnd(o, o.childNodes.length - Math.floor(TERM_MAX_NODES * 0.7)); r.deleteContents();
+    o.insertBefore(el("span", {className: "sys", textContent: "[… le righe più vecchie non sono più mostrate qui: il programma continua normalmente …]\n"}), o.firstChild);
+  }
   if (stick) o.scrollTop = o.scrollHeight;
 }
+function appendChunk(c) { appendChunks([c]); }
 async function openLoc(f, ln) {
   const cands = /^([A-Za-z]:)?[\\/]/.test(f) ? [f] : [join(cwd, f), join(dirOf((curTab() || {}).path || cwd), f)];
   for (const c of cands) {
@@ -73,21 +89,29 @@ function renderOut() {
   const o = $("tout"); o.textContent = "";
   const p = procOf(PR.sel);
   if (!p) { o.appendChild(el("span", {className: "sys", textContent: "Nessun processo. Premi «Esegui» (F5) oppure «+ Terminale».\n"})); renderPTabs(); return; }
-  p.chunks.forEach(appendChunk); o.scrollTop = o.scrollHeight;
+  appendChunks(p.chunks); o.scrollTop = o.scrollHeight;
   $("tin").style.display = p.running ? "flex" : "none";
 }
 function startPolling() { if (!PR.timer) PR.timer = setInterval(pollAll, 120); }
 async function pollAll() {
+  // il controllo si ferma solo quando nessun processo è più in esecuzione
+  // (prima si fermava anche quando l'unico processo stava ancora ricevendo una risposta lunga)
+  if (!PR.list.some((p) => p.running)) { clearInterval(PR.timer); PR.timer = 0; return; }
   const live = PR.list.filter((p) => p.running && !p.busy);
-  if (!live.length) { clearInterval(PR.timer); PR.timer = 0; return; }
+  if (!live.length) return;
   for (const p of live) {
     p.busy = true;
     try {
       const r = await callJ("proc_poll", {id: p.id, from: p.from});
       p.from = r.next;
-      r.chunks.forEach((c) => { p.chunks.push(c); p.size += c[1].length; if (p.id === PR.sel) appendChunk(c); if (p.kind === "debug") dbgParse(p, c[1]); });
-      if (p.hidden && p.size > MAXOUT * 2) { while (p.size > MAXOUT && p.chunks.length > 1) p.size -= p.chunks.shift()[1].length; }
-      while (p.size > MAXOUT && p.chunks.length > 1) { p.size -= p.chunks.shift()[1].length; }
+      // i pezzi consecutivi dello stesso tipo diventano uno solo (un programma può mandare una riga per pezzo)
+      const got = [];
+      for (const c of r.chunks) { const l = got[got.length - 1]; if (l && l[0] === c[0] && l[1].length < 16384) l[1] += c[1]; else got.push([c[0], c[1]]); }
+      got.forEach((c) => { p.chunks.push(c); p.size += c[1].length; if (p.kind === "debug") dbgParse(p, c[1]); });
+      if (p.id === PR.sel) appendChunks(got);
+      // tetto alla memoria: si tolgono i pezzi più vecchi tutti insieme (non uno alla volta)
+      const lim = p.hidden ? MAXOUT * 2 : MAXOUT;
+      if (p.size > lim) { let k = 0, cut = 0; while (p.size - cut > lim && k < p.chunks.length - 1) cut += p.chunks[k++][1].length; p.chunks.splice(0, k); p.size -= cut; }
       if (r.truncated) sys(p, "\n[Output molto lungo: la parte iniziale è stata scartata]\n");
       if (!r.running) {
         p.running = false; p.exit = r.exit; p.stopped = r.stopped; p.timedOut = r.timed_out;

@@ -8,7 +8,7 @@ const MODES = {
 const modeNow = () => (MODES[SET().mode] ? SET().mode : "developer");
 const modeExplains = () => modeNow() !== "developer" || !!SET().explainErrors;
 /* cosa si vede in ogni modalità (Developer ed Education: tutto) */
-const BEGINNER_TOOLS = ["search", "git", "cat"], BEGINNER_RIGHT = ["func", "hist", "prob", "prev"];
+const BEGINNER_TOOLS = ["search", "git", "cat"], BEGINNER_RIGHT = ["func", "hist", "prob", "prev", "lab"];
 const toolVisible = (id) => modeNow() !== "beginner" || BEGINNER_TOOLS.includes(id);
 const rightVisible = (id) => modeNow() !== "beginner" || BEGINNER_RIGHT.includes(id);
 

@@ -45,7 +45,7 @@ fn b(v: bool) -> &'static str {
 
 const MAX_BLOB: usize = 512 * 1024;
 const CFG_NAMES: [&str; 4] = ["settings", "profiles", "workspace", "recent"];
-const PROJ_NAMES: [&str; 2] = ["tasks", "project"];
+const PROJ_NAMES: [&str; 3] = ["tasks", "project", "lab"];
 
 pub fn handle(name: &str, p: &Params) -> Option<Res> {
     Some(match name {
@@ -151,6 +151,9 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "startup_files" => ok(take_startup()),
         n if n.starts_with("sec_") => {
             return crate::security::api(n, p).map(|r| r.map(|text| Reply { text }))
+        }
+        n if n.starts_with("lab_") => {
+            return crate::lab::api(n, p).map(|r| r.map(|text| Reply { text }))
         }
         n if n.starts_with("preview_") => {
             return crate::preview::api(n, p).map(|r| r.map(|text| Reply { text }))

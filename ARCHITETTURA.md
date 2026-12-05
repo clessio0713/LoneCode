@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.28». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.29». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -356,5 +356,11 @@ Test: `tests_js/strumenti.test.js` (eseguito con Node.js dal test Rust `develope
 - `js_p13.js`: l'impostazione `mode` sta nel profilo attivo e vale `developer` di default. `applyMode`, chiamato da `applySettings`, imposta `body[data-mode]` e l'etichetta `#modeb`, e ricostruisce le schede in basso (`toolVisible`) e quelle a destra (`rightVisible`). In Beginner Utili mostra `utiliBeginner`. Lo stato e il codice che lavora sono gli stessi per tutte le modalità: cambia solo cosa si vede.
 - Aiuti: `guideDialog` (passi con azioni vere), `examplesDialog` (crea un file nuovo, mai sovrascrive), `PROJECT_TEMPLATES` + `writeTemplate` in «Nuovo progetto», `explainError` (tabella `ERRX` con circa 40 messaggi comuni di Python, JS, C/C++, Java, C#, Rust, Go) mostrato nel pannello Problemi quando `modeExplains()`, `beginnerHint` (prossimo passo).
 - **Errore trovato e corretto:** la stringa «</script>» dentro il modello della pagina web chiudeva il tag `<script>` della pagina e fermava tutta l'interfaccia. Ora è scritta «<\/script>», e il test `javascript_never_closes_the_script_tag_early` lo impedisce per il futuro.
-- Il laboratorio didattico (esercizi, verifiche, strumenti per docenti) è il punto 14: per ora Education non mostra pulsanti per funzioni che ancora non esistono.
+- Il laboratorio didattico è al §9.25.
+
+### 9.25 Punto 14 del Prompt Master: laboratorio didattico
+
+- `lab.rs`: formato `*.lclab.json` (`parse` con limiti: 2 MB, 1–200 esercizi, 1–30 casi), confronto (`matches`: esatto con spazi finali ignorati, contiene, numeri, maiuscole), `check` (prepara una volta con `runner::prepare`, poi un `lonecode_run::run` per caso con l'input del caso e un tempo massimo), `collection_json` (la soluzione esce solo con `teacher=1`). API `lab_load`, `lab_parse`, `lab_check` (`path` dello studente, oppure `solution=1`: la soluzione scritta in una cartella temporanea `lonecode-lab-<pid>-n`, cancellata dopo). Senza `confirm=1` non esegue nulla.
+- `js_p14.js`: pannello destro `lab` (`rLab`), file di lavoro dello studente creati con `create` (mai sovrascritti), progressi con `proj_set/proj_get name=lab` (aggiunto a `PROJ_NAMES`), CSV nuovo con `csvCell`, editor del docente come ciclo di finestre (`labEditor` + `labEditExercise`), perché `dialog` chiude quella aperta.
+- Collaborazione in rete non implementata di proposito (vedi README).
 

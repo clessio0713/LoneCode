@@ -10,6 +10,7 @@ pub mod deplist;
 pub mod fileio;
 pub mod gitnet;
 pub mod json;
+pub mod lab;
 pub mod logo;
 pub mod lsp;
 pub mod package;

@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.28
+# LoneCode v.0.1.29
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.28» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.29» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -105,6 +105,14 @@ La modalità si cambia con un clic sull'etichetta accanto alla versione, in alto
 - **Education:** tutto, più le spiegazioni in italiano degli errori nel pannello Problemi, gli esempi commentati, i riferimenti rapidi e la guida «Primi passi».
 - **Beginner:** interfaccia semplificata. Restano Cerca, Utili e Catalogo in basso; Funzioni, Cronologia, Problemi e Anteprima a destra; Git, sicurezza, snapshot, debugger e test sono nascosti. Ci sono la guida «Primi passi» (si apre la prima volta), gli esempi commentati (Python, JavaScript, C, C++, Java, C#, Rust, HTML), le spiegazioni degli errori e un suggerimento su cosa fare dopo (salva → esegui → guarda l'errore).
 - **Nuovo progetto da modello** (per tutte le modalità): Python, Python con test, pagina web, C, C++, Java, Node.js, Rust (Cargo).
+
+## Laboratorio didattico (punto 14 del Prompt Master)
+
+Pannello a destra «Laboratorio» (anche in Beginner) e palette dei comandi «Laboratorio: …». Gli esercizi stanno in una **raccolta**, un file `.lclab.json` (testo, codice di partenza, suggerimenti, punti, casi di prova e, solo nel file del docente, la soluzione).
+- **Studente:** «Crea la raccolta di esempio (Python)» oppure «Apri raccolta…»; scegli un esercizio, «Apri / inizia» crea il tuo file di lavoro (`<raccolta>/esN.py`, mai sovrascritto) con il codice di partenza; «Verifica» esegue davvero il programma una volta per ogni caso di prova (con il suo input) e confronta l'output: per ogni caso vedi input, atteso e ottenuto, l'errore spiegato in italiano, i suggerimenti del docente e quasi-errori come maiuscole o spazi. «Suggerimento» li mostra uno alla volta. Punti, casi superati e tentativi restano salvati nel progetto (`.lonecode/lab.json`); «Esporta risultati (CSV)» crea `risultati-<nome>-<data>.csv` (Excel/LibreOffice).
+- **Docente:** «Nuova raccolta» / «Modifica (docente)»: esercizi con linguaggio (Python, C, C++, Java, JavaScript, C#, Rust, Go, Ruby, PHP, Lua, Pascal, Kotlin, TypeScript), testo, codice di partenza, suggerimenti, soluzione, punti e casi di prova (confronto esatto, «contiene», «solo i numeri» o «ignora maiuscole»). «Salva e prova le soluzioni» esegue ogni soluzione sui suoi casi e segnala i casi sbagliati. «Copia per gli studenti» crea `…-studenti.lclab.json` senza soluzioni.
+- La verifica gira in locale, con i tuoi permessi, dopo una conferma; limiti: tempo per caso, 30 casi per esercizio, 200 esercizi, 2 MB per raccolta.
+- **Collaborazione in rete:** non c'è. Il Prompt Master la chiede «solo se sicura»: condividere file ed eseguire codice altrui in rete richiede autenticazione e cifratura che LoneCode non ha ancora; le raccolte e i CSV si scambiano come file (chiavetta, e-mail, registro elettronico).
 
 ## Crea programma (da distribuire)
 

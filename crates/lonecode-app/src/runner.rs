@@ -369,7 +369,7 @@ pub fn host_env() -> Vec<(String, String)> {
 
 pub const MAX_INPUT: usize = 100 * 1024;
 
-fn cfg(cwd: &Path, secs: u64, input: Option<&str>) -> RunConfig {
+pub(crate) fn cfg(cwd: &Path, secs: u64, input: Option<&str>) -> RunConfig {
     RunConfig {
         timeout: Duration::from_secs(secs),
         max_output: 256 * 1024,
@@ -417,7 +417,7 @@ fn finish(label: &str, o: &lonecode_run::Output, secs: u64) -> Result<String, St
     }
 }
 
-fn spawn_err(e: RunError) -> String {
+pub(crate) fn spawn_err(e: RunError) -> String {
     match e {
         RunError::Spawn(e) => format!("impossibile avviare il programma: {e}"),
         RunError::Wait(e) => e.to_string(),

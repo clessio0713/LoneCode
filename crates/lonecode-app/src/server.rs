@@ -697,6 +697,27 @@ mod page_tests {
     use super::PAGE;
 
     /// Ogni `$("id")` usato dal JavaScript deve esistere nell'HTML (o essere creato dal codice).
+    /// Punto 6: un solo pulsante Esegui (accanto a Salva ed Esci) e «Pulisci codice»
+    /// accanto a Nuovo file / Cartella / Rinomina; nessun «Scarica linguaggi».
+    #[test]
+    fn one_run_button_and_clear_code_next_to_the_file_buttons() {
+        assert_eq!(PAGE.matches("Esegui</button>").count(), 1);
+        assert!(!PAGE.contains("textContent: \"▶ Esegui"));
+        let run = PAGE.find("id=\"run\"").unwrap();
+        let save = PAGE.find("id=\"save\"").unwrap();
+        let quit = PAGE.find("id=\"quit\"").unwrap();
+        assert!(
+            run < save && save < quit && quit - run < 400,
+            "Esegui, Salva, Esci vicini"
+        );
+        let order: Vec<usize> = ["id=\"nf\"", "id=\"nd\"", "id=\"rn\"", "id=\"clr\""]
+            .iter()
+            .map(|i| PAGE.find(i).unwrap())
+            .collect();
+        assert!(order.windows(2).all(|w| w[0] < w[1]) && order[3] - order[0] < 600);
+        assert!(!PAGE.contains("Scarica linguaggi"));
+    }
+
     /// Ogni estensione del Catalogo ha i colori della sintassi, tranne i formati di solo testo.
     #[test]
     fn every_catalog_extension_has_syntax_highlighting() {

@@ -46,6 +46,8 @@ async function formatDoc() {
 // programma: in quel caso si sospende per quel file e lo si dice.
 async function autoSaveTab(t) {
   if (!t || !t.path || t.missing || t.vmap || t.autoBlocked || !isDirty(t) || t.autoBusy) return;
+  // dopo «Pulisci codice» l'editor vuoto non si salva da solo: lo decidi tu (Ctrl+S) o riprendi a scrivere
+  if (t.clearHold) { if (t.text === "") return; t.clearHold = false; }
   t.autoBusy = true;
   const params = {path: t.path, content: t.text, enc: t.enc, eol: t.eol};
   if (t.mtime) params.mtime = String(t.mtime);

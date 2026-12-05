@@ -65,3 +65,12 @@ async function catInfoDialog(name) {
   const v = await dialog("Catalogo linguaggi — " + c.name, [box], [{label: "Chiudi", value: null}].concat(missing ? [{label: "Compilatori e interpreti…", value: "comp"}] : []).concat([{label: "Nuovo file " + c.name + "…", cls: "primary", value: "new"}]), {wide: true});
   if (v === "new") newFileDialog(c.name); else if (v === "comp") compilersDialog();
 }
+
+/* ---------- tema dalla palette dei comandi (gli stessi temi delle Impostazioni) ---------- */
+async function themePick() {
+  const names = Object.keys(THEMES), now = SET().theme || "Scuro (predefinito)";
+  const box = el("div", {className: "plist"});
+  names.forEach((n) => box.appendChild(el("div", {className: n === now ? "on" : "", onclick: () => { closeModal && closeModal(n); }}, [el("span", {textContent: (n === now ? "● " : "  ") + n})])));
+  const v = await dialog("Cambia tema", [box, el("div", {className: "note", textContent: "Lo stesso elenco delle Impostazioni; la scelta resta salvata."})], [{label: "Chiudi", value: null}]);
+  if (v) { setSetting("theme", v); toast("Tema: " + v); }
+}

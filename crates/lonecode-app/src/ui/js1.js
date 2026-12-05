@@ -531,9 +531,11 @@ async function renameCurrent() {
 async function clearCode() {
   const t = curTab(); if (!t) { toast("Nessun file aperto da pulire."); return; }
   if (!t.text) { toast("L'editor è già vuoto."); return; }
-  const ok = await confirmBox("Pulisci codice", "Vuoi cancellare tutto il contenuto di «" + baseName(t.path) + "» nell'editor?\n\nIl file sul disco NON cambia finché non salvi. Per tornare indietro: Ctrl+Z, oppure «Annulla» qui sotto.", "Cancella il contenuto", true);
+  const ok = await confirmBox("Pulisci codice", "Vuoi cancellare tutto il contenuto di «" + baseName(t.path) + "» nell'editor?\n\nIl file sul disco NON cambia finché non salvi (anche il salvataggio automatico aspetta). Per tornare indietro: Ctrl+Z, oppure «Annulla» qui sotto. Una copia del contenuto resta nella bozza di recupero.", "Cancella il contenuto", true);
   if (!ok) return;
   const backup = t.text, a = t.ta;
+  t.clearHold = true;
+  api("draft_save", {path: t.path, content: backup}).catch(() => {});
   a.focus(); a.setSelectionRange(0, a.value.length);
   if (!document.execCommand("delete")) { a.value = ""; a.dispatchEvent(new Event("input", {bubbles: true})); }
   toast("Contenuto cancellato dall'editor (il file non è stato toccato).", "Annulla", () => {

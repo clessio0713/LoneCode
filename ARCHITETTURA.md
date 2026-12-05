@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.20». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.21». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -293,4 +293,11 @@ Prepara `dist\Nome` accanto al progetto con il programma in versione Release e i
 
 - `catinfo.rs` (API `cat_info`): la scheda di un linguaggio si costruisce da `runner::plan_for` e `why_not` (esecuzione), `format::formatter_info` (formattatori e stato), `lsp::server_for` (diagnostica), `package::lang_for` e `unsupported_reason` (Crea programma) e `setup::CATALOG` (dove installare). Ogni strumento è cercato nel PATH. Un test controlla che ogni voce del Catalogo abbia una scheda completa.
 - Colori della sintassi (`js1.js`, `LANGS`): aggiunte le famiglie mancanti (VB/VBScript, Pascal, COBOL, Fortran .for, Erlang, SQL procedurale e SPARQL, WebAssembly testo, GraphQL, Smali, AutoHotkey, Wolfram, Stata, Markdown, Dockerfile, Jupyter, estensioni secondarie). Le parole chiave non distinguono maiuscole e minuscole (`ci`) per i linguaggi che lo prevedono. Un test controlla che ogni estensione del Catalogo abbia i colori, tranne CSV/TSV, rst e AsciiDoc (solo testo).
+
+### 9.17 Punto 6 del Prompt Master: comandi e pulsanti
+
+- Un solo pulsante Esegui, in alto accanto a Salva ed Esci. Gli altri «▶» sono comandi diversi: un'attività o un test. «Pulisci codice» (il «Reset All Code» del Prompt Master, nome italiano scelto da Clessio) sta accanto a Nuovo file, Cartella e Rinomina. Un test della pagina controlla che le cose restino così.
+- «Pulisci codice»: agisce solo sulla scheda attiva, chiede conferma e non tocca il file sul disco. Si annulla con Ctrl+Z o con «Annulla» nel messaggio. Prima di svuotare salva una copia nella bozza di recupero. **Corretto:** con il salvataggio automatico acceso, l'editor vuoto veniva salvato sul disco dopo pochi secondi. Adesso aspetta (`t.clearHold`) finché non riprendi a scrivere o salvi tu.
+- Palette: aggiunti «Vista: cambia tema…» e «Vista: pannello Debug», chiesti dal punto 8.1. Il comando dei parametri spiega cosa fare se il cursore non è dentro una chiamata.
+- Doppioni voluti: nelle Impostazioni ci sono collegamenti a Catalogo, Compilatori e Aggiornamenti, che fanno da menu. La palette elenca tutti i comandi.
 

@@ -263,14 +263,14 @@ impl Check {
     }
 }
 
-const HINT_INSTALL: &str = "installalo da «Compilatori e interpreti» (Ctrl+Shift+P)";
+pub(crate) const HINT_INSTALL: &str = "installalo da «Compilatori e interpreti» (Ctrl+Shift+P)";
 
-fn first(names: &[&str]) -> Option<PathBuf> {
+pub(crate) fn first(names: &[&str]) -> Option<PathBuf> {
     names.iter().find_map(|n| find_working(n))
 }
 
 /// Cerca `prog` nel PATH e poi in JAVA_HOME\bin.
-fn java_tool(prog: &str) -> Option<PathBuf> {
+pub(crate) fn java_tool(prog: &str) -> Option<PathBuf> {
     find_working(prog).or_else(|| {
         let home = std::env::var_os("JAVA_HOME")?;
         let bin = Path::new(&home).join("bin");
@@ -355,6 +355,19 @@ pub fn clean_name(s: &str) -> String {
     } else {
         t
     }
+}
+
+/// Come [`check`], ma per il sistema `target` (che può essere diverso da quello attuale).
+pub fn check_for(file: &Path, target: crate::cross::Target) -> Result<Check, String> {
+    let mut c = check(file)?;
+    if !target.is_host() {
+        let (tools, notes) = crate::cross::tools_for(&c, target)?;
+        c.tools = tools;
+        c.notes = notes;
+        c.notes
+            .insert(0, format!("Destinazione: {}.", target.label()));
+    }
+    Ok(c)
 }
 
 /// Controlla cosa serve per creare il programma da `file` e cosa manca.
@@ -707,7 +720,7 @@ const VC_REDIST: &[&str] = &[
     "msvcp140_codecvt_ids.dll",
 ];
 
-fn is_system_dll(lc: &str) -> bool {
+pub(crate) fn is_system_dll(lc: &str) -> bool {
     if lc.starts_with("api-ms-win-") || lc.starts_with("ext-ms-") || SYSTEM_DLLS.contains(&lc) {
         return true;
     }
@@ -854,7 +867,7 @@ fn exe_name(name: &str) -> String {
     }
 }
 
-fn step(
+pub(crate) fn step(
     log: &dyn Fn(&str),
     prog: &Path,
     args: &[String],
@@ -910,7 +923,7 @@ fn step(
     }
 }
 
-fn s(p: &Path) -> String {
+pub(crate) fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
@@ -1013,6 +1026,8 @@ pub fn owned_by_lonecode(dir: &Path) -> bool {
 #[derive(Debug, Clone)]
 pub struct Options {
     pub name: String,
+    /// Sistema per cui creare il programma (di solito quello su cui gira LoneCode).
+    pub target: crate::cross::Target,
     /// Senza finestra nera della console (programmi con interfaccia grafica).
     pub windowed: bool,
     pub zip: bool,
@@ -1224,7 +1239,8 @@ fn jpackage_step(
 
 /// Crea il programma. `log` riceve i passaggi man mano.
 pub fn build(file: &Path, opt: &Options, log: &dyn Fn(&str)) -> Result<Done, String> {
-    let c = check(file)?;
+    let c = check_for(file, opt.target)?;
+    let cross = !opt.target.is_host();
     let missing: Vec<String> = c
         .tools
         .iter()
@@ -1267,540 +1283,561 @@ pub fn build(file: &Path, opt: &Options, log: &dyn Fn(&str)) -> Result<Done, Str
     let mut start = exe_name(&name);
     let mut requirements: Vec<String> = Vec::new();
     let mut stage = stage;
-    match c.lang {
-        Lang::C | Lang::Cpp => {
-            let cc = c.tools[0].path.clone().unwrap_or_default();
-            let gnu = cc
-                .file_stem()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("gcc") || n.starts_with("g++"));
-            let mut a = vec![src.clone(), "-O2".into(), "-o".into(), s(&exe)];
-            if cfg!(windows) {
-                if gnu {
-                    a.push("-static-libgcc".into());
-                    if c.lang == Lang::Cpp {
-                        a.push("-static-libstdc++".into());
+    let mut cross_main: Option<PathBuf> = None;
+    if cross {
+        log(&format!("Destinazione: {}", opt.target.label()));
+        let p = crate::cross::produce(&c, opt.target, &name, opt.windowed, w, &stage, log)?;
+        stage = p.stage;
+        start = p.start;
+        requirements = p.requirements;
+        cross_main = p.main;
+    } else {
+        match c.lang {
+            Lang::C | Lang::Cpp => {
+                let cc = c.tools[0].path.clone().unwrap_or_default();
+                let gnu = cc
+                    .file_stem()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("gcc") || n.starts_with("g++"));
+                let mut a = vec![src.clone(), "-O2".into(), "-o".into(), s(&exe)];
+                if cfg!(windows) {
+                    if gnu {
+                        a.push("-static-libgcc".into());
+                        if c.lang == Lang::Cpp {
+                            a.push("-static-libstdc++".into());
+                        }
+                    }
+                    if opt.windowed {
+                        a.push("-mwindows".into());
                     }
                 }
-                if opt.windowed {
-                    a.push("-mwindows".into());
+                step(log, &cc, &a, c.file.parent().unwrap_or(&c.root), &[])?;
+                compiler = Some(cc);
+            }
+            Lang::Rust => {
+                if let Some(m) = &c.manifest {
+                    let cargo = c.tool("cargo")?;
+                    let rustc = find_working("rustc");
+                    let host = rustc.as_deref().map(rustc_host).unwrap_or_default();
+                    let mut env = Vec::new();
+                    let has_cfg_flags = ["config.toml", "config"].iter().any(|f| {
+                        fs::read_to_string(c.root.join(".cargo").join(f))
+                            .is_ok_and(|t| t.contains("rustflags"))
+                    });
+                    if host.contains("msvc")
+                        && std::env::var_os("RUSTFLAGS").is_none()
+                        && !has_cfg_flags
+                    {
+                        env.push((
+                            "RUSTFLAGS".to_string(),
+                            "-C target-feature=+crt-static".to_string(),
+                        ));
+                    }
+                    let tdir = c.root.join("target").join("lonecode-pacchetto");
+                    step(
+                        log,
+                        &cargo,
+                        &[
+                            "build".into(),
+                            "--release".into(),
+                            "--manifest-path".into(),
+                            s(m),
+                            "--target-dir".into(),
+                            s(&tdir),
+                        ],
+                        &c.root,
+                        &env,
+                    )?;
+                    let bin = fs::read_to_string(m)
+                        .ok()
+                        .as_deref()
+                        .and_then(cargo_bin_name)
+                        .unwrap_or_default();
+                    let built = tdir.join("release").join(exe_name(&bin));
+                    if !built.is_file() {
+                        return Err(format!("cargo ha finito ma non trovo {}", built.display()));
+                    }
+                    fs::copy(&built, &exe).map_err(|e| e.to_string())?;
+                    compiler = Some(cargo);
+                } else {
+                    let rustc = c.tool("rustc")?;
+                    let host = rustc_host(&rustc);
+                    let mut a = vec!["-O".into(), "--edition".into(), "2021".into()];
+                    if host.contains("msvc") {
+                        a.extend(["-C".into(), "target-feature=+crt-static".into()]);
+                    }
+                    a.extend([src.clone(), "-o".into(), s(&exe)]);
+                    step(log, &rustc, &a, w, &[])?;
+                    compiler = Some(rustc);
                 }
             }
-            step(log, &cc, &a, c.file.parent().unwrap_or(&c.root), &[])?;
-            compiler = Some(cc);
-        }
-        Lang::Rust => {
-            if let Some(m) = &c.manifest {
-                let cargo = c.tool("cargo")?;
-                let rustc = find_working("rustc");
-                let host = rustc.as_deref().map(rustc_host).unwrap_or_default();
-                let mut env = Vec::new();
-                let has_cfg_flags = ["config.toml", "config"].iter().any(|f| {
-                    fs::read_to_string(c.root.join(".cargo").join(f))
-                        .is_ok_and(|t| t.contains("rustflags"))
-                });
-                if host.contains("msvc")
-                    && std::env::var_os("RUSTFLAGS").is_none()
-                    && !has_cfg_flags
-                {
-                    env.push((
-                        "RUSTFLAGS".to_string(),
-                        "-C target-feature=+crt-static".to_string(),
+            Lang::Go => {
+                let go = c.tool("go")?;
+                let mut ld = "-s -w".to_string();
+                if opt.windowed && cfg!(windows) {
+                    ld.push_str(" -H windowsgui");
+                }
+                let mut a: Vec<String> = vec![
+                    "build".into(),
+                    "-trimpath".into(),
+                    "-ldflags".into(),
+                    ld,
+                    "-o".into(),
+                    s(&exe),
+                ];
+                let cwd = if c.manifest.is_some() {
+                    a.push(".".into());
+                    c.root.clone()
+                } else {
+                    a.push(src.clone());
+                    c.file.parent().unwrap_or(&c.root).to_path_buf()
+                };
+                step(log, &go, &a, &cwd, &[])?;
+                compiler = Some(go);
+            }
+            Lang::Python => {
+                let py = c.tool("Python")?;
+                let mut a: Vec<String> = vec![
+                    "-m".into(),
+                    "PyInstaller".into(),
+                    "--noconfirm".into(),
+                    "--clean".into(),
+                    "--onedir".into(),
+                    "--name".into(),
+                    name.clone(),
+                    "--distpath".into(),
+                    s(&w.join("py-dist")),
+                    "--workpath".into(),
+                    s(&w.join("py-build")),
+                    "--specpath".into(),
+                    s(&w.join("py-spec")),
+                ];
+                if opt.windowed {
+                    a.push("--windowed".into());
+                }
+                a.push(src.clone());
+                step(log, &py, &a, c.file.parent().unwrap_or(&c.root), &[])?;
+                stage = w.join("py-dist").join(&name);
+                if !stage.is_dir() {
+                    return Err(format!(
+                        "PyInstaller ha finito ma non trovo {}",
+                        stage.display()
                     ));
                 }
-                let tdir = c.root.join("target").join("lonecode-pacchetto");
-                step(
-                    log,
-                    &cargo,
-                    &[
-                        "build".into(),
-                        "--release".into(),
-                        "--manifest-path".into(),
-                        s(m),
-                        "--target-dir".into(),
-                        s(&tdir),
-                    ],
-                    &c.root,
-                    &env,
-                )?;
-                let bin = fs::read_to_string(m)
-                    .ok()
-                    .as_deref()
-                    .and_then(cargo_bin_name)
-                    .unwrap_or_default();
-                let built = tdir.join("release").join(exe_name(&bin));
-                if !built.is_file() {
-                    return Err(format!("cargo ha finito ma non trovo {}", built.display()));
-                }
-                fs::copy(&built, &exe).map_err(|e| e.to_string())?;
-                compiler = Some(cargo);
-            } else {
-                let rustc = c.tool("rustc")?;
-                let host = rustc_host(&rustc);
-                let mut a = vec!["-O".into(), "--edition".into(), "2021".into()];
-                if host.contains("msvc") {
-                    a.extend(["-C".into(), "target-feature=+crt-static".into()]);
-                }
-                a.extend([src.clone(), "-o".into(), s(&exe)]);
-                step(log, &rustc, &a, w, &[])?;
-                compiler = Some(rustc);
+                start = format!(
+                    "{} (la cartella _internal deve restare accanto)",
+                    exe_name(&name)
+                );
             }
-        }
-        Lang::Go => {
-            let go = c.tool("go")?;
-            let mut ld = "-s -w".to_string();
-            if opt.windowed && cfg!(windows) {
-                ld.push_str(" -H windowsgui");
-            }
-            let mut a: Vec<String> = vec![
-                "build".into(),
-                "-trimpath".into(),
-                "-ldflags".into(),
-                ld,
-                "-o".into(),
-                s(&exe),
-            ];
-            let cwd = if c.manifest.is_some() {
-                a.push(".".into());
-                c.root.clone()
-            } else {
-                a.push(src.clone());
-                c.file.parent().unwrap_or(&c.root).to_path_buf()
-            };
-            step(log, &go, &a, &cwd, &[])?;
-            compiler = Some(go);
-        }
-        Lang::Python => {
-            let py = c.tool("Python")?;
-            let mut a: Vec<String> = vec![
-                "-m".into(),
-                "PyInstaller".into(),
-                "--noconfirm".into(),
-                "--clean".into(),
-                "--onedir".into(),
-                "--name".into(),
-                name.clone(),
-                "--distpath".into(),
-                s(&w.join("py-dist")),
-                "--workpath".into(),
-                s(&w.join("py-build")),
-                "--specpath".into(),
-                s(&w.join("py-spec")),
-            ];
-            if opt.windowed {
-                a.push("--windowed".into());
-            }
-            a.push(src.clone());
-            step(log, &py, &a, c.file.parent().unwrap_or(&c.root), &[])?;
-            stage = w.join("py-dist").join(&name);
-            if !stage.is_dir() {
-                return Err(format!(
-                    "PyInstaller ha finito ma non trovo {}",
-                    stage.display()
+            Lang::Js => {
+                let node = c.tool("node")?;
+                let node_name = node
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "node".into());
+                fs::copy(&node, stage.join(&node_name))
+                    .map_err(|e| format!("copia di Node.js: {e}"))?;
+                log(&format!(
+                    "+ {node_name} (da {})",
+                    node.parent().unwrap_or(Path::new("")).display()
                 ));
-            }
-            start = format!(
-                "{} (la cartella _internal deve restare accanto)",
-                exe_name(&name)
-            );
-        }
-        Lang::Js => {
-            let node = c.tool("node")?;
-            let node_name = node
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "node".into());
-            fs::copy(&node, stage.join(&node_name))
-                .map_err(|e| format!("copia di Node.js: {e}"))?;
-            log(&format!(
-                "+ {node_name} (da {})",
-                node.parent().unwrap_or(Path::new("")).display()
-            ));
-            let fdir = c.file.parent().unwrap_or(&c.root).to_path_buf();
-            let app = stage.join("app");
-            let script = c
-                .file
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            if fdir.join("package.json").is_file() {
-                if crate::guard::classify(&fdir) != crate::guard::Risk::Ok {
-                    return Err("il file è in una cartella troppo grande (personale o di sistema): spostalo nella cartella di un progetto".into());
+                let fdir = c.file.parent().unwrap_or(&c.root).to_path_buf();
+                let app = stage.join("app");
+                let script = c
+                    .file
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                if fdir.join("package.json").is_file() {
+                    if crate::guard::classify(&fdir) != crate::guard::Risk::Ok {
+                        return Err("il file è in una cartella troppo grande (personale o di sistema): spostalo nella cartella di un progetto".into());
+                    }
+                    let mut n = 0;
+                    copy_tree(
+                        &fdir,
+                        &app,
+                        &["dist", ".git", ".lonecode", "target"],
+                        &mut n,
+                    )?;
+                    log(&format!("+ app\\ ({n} file del progetto)"));
+                } else {
+                    fs::create_dir_all(&app).map_err(|e| e.to_string())?;
+                    fs::copy(&c.file, app.join(&script)).map_err(|e| e.to_string())?;
                 }
-                let mut n = 0;
-                copy_tree(
-                    &fdir,
-                    &app,
-                    &["dist", ".git", ".lonecode", "target"],
-                    &mut n,
-                )?;
-                log(&format!("+ app\\ ({n} file del progetto)"));
-            } else {
-                fs::create_dir_all(&app).map_err(|e| e.to_string())?;
-                fs::copy(&c.file, app.join(&script)).map_err(|e| e.to_string())?;
-            }
-            if cfg!(windows) {
-                let launcher =
-                    format!("@echo off\r\n\"%~dp0{node_name}\" \"%~dp0app\\{script}\" %*\r\n");
-                fs::write(stage.join(format!("{name}.cmd")), launcher)
-                    .map_err(|e| e.to_string())?;
-                start = format!("{name}.cmd");
-            } else {
-                let launcher = format!("#!/bin/sh\nd=\"$(dirname \"$0\")\"\nexec \"$d/{node_name}\" \"$d/app/{script}\" \"$@\"\n");
-                let p = stage.join(format!("{name}.sh"));
-                fs::write(&p, launcher).map_err(|e| e.to_string())?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = fs::set_permissions(&p, fs::Permissions::from_mode(0o755));
+                if cfg!(windows) {
+                    let launcher =
+                        format!("@echo off\r\n\"%~dp0{node_name}\" \"%~dp0app\\{script}\" %*\r\n");
+                    fs::write(stage.join(format!("{name}.cmd")), launcher)
+                        .map_err(|e| e.to_string())?;
+                    start = format!("{name}.cmd");
+                } else {
+                    let launcher = format!("#!/bin/sh\nd=\"$(dirname \"$0\")\"\nexec \"$d/{node_name}\" \"$d/app/{script}\" \"$@\"\n");
+                    let p = stage.join(format!("{name}.sh"));
+                    fs::write(&p, launcher).map_err(|e| e.to_string())?;
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ = fs::set_permissions(&p, fs::Permissions::from_mode(0o755));
+                    }
+                    start = format!("{name}.sh");
                 }
-                start = format!("{name}.sh");
-            }
-            requirements.push(
+                requirements.push(
                 "Node.js è incluso nella cartella: chi riceve il programma non deve installarlo."
                     .into(),
             );
-        }
-        Lang::Native(i) => {
-            let tool = c.tools[0].path.clone().unwrap_or_default();
-            let tname = tool
-                .file_stem()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let tname = NATIVE[i as usize]
-                .tools
-                .iter()
-                .find(|t| tname == **t || tname.starts_with(&format!("{t}.")))
-                .copied()
-                .unwrap_or(tname.as_str())
-                .to_string();
-            // OCaml scrive i file intermedi accanto al sorgente: si compila una copia
-            let src_used = if tname.starts_with("ocaml") {
-                let copy = w.join(c.file.file_name().unwrap_or_default());
-                fs::copy(&c.file, &copy).map_err(|e| e.to_string())?;
-                s(&copy)
-            } else {
-                src.clone()
-            };
-            let a = native_args(&tname, &src_used, &s(&exe), w, opt.windowed);
-            step(log, &tool, &a, w, &[])?;
-            compiler = Some(tool);
-        }
-        Lang::Kotlin | Lang::Scala => {
-            let jpackage = c.tool("jpackage")?;
-            let jar_in = w.join("jar");
-            fs::create_dir_all(&jar_in).map_err(|e| e.to_string())?;
-            let jar = s(&jar_in.join("app.jar"));
-            if c.lang == Lang::Kotlin {
+            }
+            Lang::Native(i) => {
+                let tool = c.tools[0].path.clone().unwrap_or_default();
+                let tname = tool
+                    .file_stem()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let tname = NATIVE[i as usize]
+                    .tools
+                    .iter()
+                    .find(|t| tname == **t || tname.starts_with(&format!("{t}.")))
+                    .copied()
+                    .unwrap_or(tname.as_str())
+                    .to_string();
+                // OCaml scrive i file intermedi accanto al sorgente: si compila una copia
+                let src_used = if tname.starts_with("ocaml") {
+                    let copy = w.join(c.file.file_name().unwrap_or_default());
+                    fs::copy(&c.file, &copy).map_err(|e| e.to_string())?;
+                    s(&copy)
+                } else {
+                    src.clone()
+                };
+                let a = native_args(&tname, &src_used, &s(&exe), w, opt.windowed);
+                step(log, &tool, &a, w, &[])?;
+                compiler = Some(tool);
+            }
+            Lang::Kotlin | Lang::Scala => {
+                let jpackage = c.tool("jpackage")?;
+                let jar_in = w.join("jar");
+                fs::create_dir_all(&jar_in).map_err(|e| e.to_string())?;
+                let jar = s(&jar_in.join("app.jar"));
+                if c.lang == Lang::Kotlin {
+                    step(
+                        log,
+                        &c.tool("kotlinc")?,
+                        &[src.clone(), "-include-runtime".into(), "-d".into(), jar],
+                        w,
+                        &[],
+                    )?;
+                } else {
+                    step(
+                        log,
+                        &c.tool("scala-cli")?,
+                        &[
+                            "--power".into(),
+                            "package".into(),
+                            src.clone(),
+                            "--assembly".into(),
+                            "--preamble=false".into(),
+                            "-o".into(),
+                            jar,
+                            "-f".into(),
+                        ],
+                        c.file.parent().unwrap_or(w),
+                        &[],
+                    )?;
+                }
+                stage = jpackage_step(log, &jpackage, &name, &jar_in, None, opt.windowed, w)?;
+                requirements.push("Java è incluso nella cartella (sottocartella runtime): chi riceve il programma non deve installarlo.".into());
+            }
+            Lang::TypeScript => {
                 step(
                     log,
-                    &c.tool("kotlinc")?,
-                    &[src.clone(), "-include-runtime".into(), "-d".into(), jar],
-                    w,
-                    &[],
-                )?;
-            } else {
-                step(
-                    log,
-                    &c.tool("scala-cli")?,
-                    &[
-                        "--power".into(),
-                        "package".into(),
-                        src.clone(),
-                        "--assembly".into(),
-                        "--preamble=false".into(),
-                        "-o".into(),
-                        jar,
-                        "-f".into(),
-                    ],
+                    &c.tool("deno")?,
+                    &["compile".into(), "--output".into(), s(&exe), src.clone()],
                     c.file.parent().unwrap_or(w),
                     &[],
                 )?;
             }
-            stage = jpackage_step(log, &jpackage, &name, &jar_in, None, opt.windowed, w)?;
-            requirements.push("Java è incluso nella cartella (sottocartella runtime): chi riceve il programma non deve installarlo.".into());
-        }
-        Lang::TypeScript => {
-            step(
-                log,
-                &c.tool("deno")?,
-                &["compile".into(), "--output".into(), s(&exe), src.clone()],
-                c.file.parent().unwrap_or(w),
-                &[],
-            )?;
-        }
-        Lang::Ruby => {
-            step(
-                log,
-                &c.tool("ocran")?,
-                &[
-                    src.clone(),
-                    "--no-dep-run".into(),
-                    "--add-all-core".into(),
-                    "--output".into(),
-                    s(&exe),
-                ],
-                c.file.parent().unwrap_or(w),
-                &[],
-            )?;
-            requirements.push("Ruby è incluso nel programma.".into());
-        }
-        Lang::Perl => {
-            step(
-                log,
-                &c.tool("pp")?,
-                &["-o".into(), s(&exe), src.clone()],
-                c.file.parent().unwrap_or(w),
-                &[],
-            )?;
-            requirements.push("Perl è incluso nel programma.".into());
-        }
-        Lang::Racket => {
-            let raco = c.tool("raco")?;
-            let rk = w.join("rk");
-            fs::create_dir_all(&rk).map_err(|e| e.to_string())?;
-            let tmp_exe = rk.join(exe_name(&name));
-            let mut a: Vec<String> = vec!["exe".into()];
-            if opt.windowed {
-                a.push("--gui".into());
+            Lang::Ruby => {
+                step(
+                    log,
+                    &c.tool("ocran")?,
+                    &[
+                        src.clone(),
+                        "--no-dep-run".into(),
+                        "--add-all-core".into(),
+                        "--output".into(),
+                        s(&exe),
+                    ],
+                    c.file.parent().unwrap_or(w),
+                    &[],
+                )?;
+                requirements.push("Ruby è incluso nel programma.".into());
             }
-            a.extend(["-o".into(), s(&tmp_exe), src.clone()]);
-            step(log, &raco, &a, w, &[])?;
-            let dist = w.join("rkdist");
-            step(
-                log,
-                &raco,
-                &["distribute".into(), s(&dist), s(&tmp_exe)],
-                w,
-                &[],
-            )?;
-            stage = dist;
-            requirements.push("Racket è incluso nella cartella (sottocartella lib).".into());
-        }
-        Lang::Lua | Lang::Php | Lang::PowerShell => {
-            let script = c
-                .file
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let app = stage.join("app");
-            fs::create_dir_all(&app).map_err(|e| e.to_string())?;
-            fs::copy(&c.file, app.join(&script)).map_err(|e| e.to_string())?;
-            match c.lang {
-                Lang::Lua => {
-                    let lua = c.tool("lua")?;
-                    let lname = lua
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "lua".into());
-                    fs::copy(&lua, stage.join(&lname)).map_err(|e| format!("copia di Lua: {e}"))?;
-                    log(&format!("+ {lname}"));
-                    let sc = bundle_dlls(
-                        &stage,
-                        &stage.join(&lname),
-                        &dll_search_dirs(Some(&lua)),
-                        log,
-                    );
-                    if !sc.missing.is_empty() {
-                        requirements
-                            .push(format!("DLL di Lua non trovate: {}", sc.missing.join(", ")));
-                    }
-                    start = launcher(
-                        &stage,
-                        &name,
-                        &format!("\"%~dp0{lname}\" \"%~dp0app\\{script}\""),
-                        &format!("\"$d/{lname}\" \"$d/app/{script}\""),
-                    )?;
-                    requirements.push("Lua è incluso nella cartella.".into());
+            Lang::Perl => {
+                step(
+                    log,
+                    &c.tool("pp")?,
+                    &["-o".into(), s(&exe), src.clone()],
+                    c.file.parent().unwrap_or(w),
+                    &[],
+                )?;
+                requirements.push("Perl è incluso nel programma.".into());
+            }
+            Lang::Racket => {
+                let raco = c.tool("raco")?;
+                let rk = w.join("rk");
+                fs::create_dir_all(&rk).map_err(|e| e.to_string())?;
+                let tmp_exe = rk.join(exe_name(&name));
+                let mut a: Vec<String> = vec!["exe".into()];
+                if opt.windowed {
+                    a.push("--gui".into());
                 }
-                Lang::Php => {
-                    let php = c.tool("php")?;
-                    let pdir = php.parent().unwrap_or(Path::new(".")).to_path_buf();
-                    let pname = php
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "php".into());
-                    let dest = stage.join("php");
-                    if pdir.join("ext").is_dir()
-                        && crate::guard::classify(&pdir) == crate::guard::Risk::Ok
-                    {
-                        let mut n = 0;
-                        copy_tree(&pdir, &dest, &[], &mut n)?;
-                        log(&format!("+ php\\ ({n} file da {})", pdir.display()));
-                    } else {
-                        fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
-                        fs::copy(&php, dest.join(&pname)).map_err(|e| e.to_string())?;
+                a.extend(["-o".into(), s(&tmp_exe), src.clone()]);
+                step(log, &raco, &a, w, &[])?;
+                let dist = w.join("rkdist");
+                step(
+                    log,
+                    &raco,
+                    &["distribute".into(), s(&dist), s(&tmp_exe)],
+                    w,
+                    &[],
+                )?;
+                stage = dist;
+                requirements.push("Racket è incluso nella cartella (sottocartella lib).".into());
+            }
+            Lang::Lua | Lang::Php | Lang::PowerShell => {
+                let script = c
+                    .file
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let app = stage.join("app");
+                fs::create_dir_all(&app).map_err(|e| e.to_string())?;
+                fs::copy(&c.file, app.join(&script)).map_err(|e| e.to_string())?;
+                match c.lang {
+                    Lang::Lua => {
+                        let lua = c.tool("lua")?;
+                        let lname = lua
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "lua".into());
+                        fs::copy(&lua, stage.join(&lname))
+                            .map_err(|e| format!("copia di Lua: {e}"))?;
+                        log(&format!("+ {lname}"));
                         let sc = bundle_dlls(
-                            &dest,
-                            &dest.join(&pname),
-                            &dll_search_dirs(Some(&php)),
+                            &stage,
+                            &stage.join(&lname),
+                            &dll_search_dirs(Some(&lua)),
                             log,
                         );
                         if !sc.missing.is_empty() {
                             requirements
-                                .push(format!("DLL di PHP non trovate: {}", sc.missing.join(", ")));
+                                .push(format!("DLL di Lua non trovate: {}", sc.missing.join(", ")));
                         }
-                        requirements.push("È stato copiato solo l'eseguibile di PHP: le estensioni (php.ini, cartella ext) vanno aggiunte a mano se servono.".into());
+                        start = launcher(
+                            &stage,
+                            &name,
+                            &format!("\"%~dp0{lname}\" \"%~dp0app\\{script}\""),
+                            &format!("\"$d/{lname}\" \"$d/app/{script}\""),
+                        )?;
+                        requirements.push("Lua è incluso nella cartella.".into());
                     }
-                    start = launcher(
-                        &stage,
-                        &name,
-                        &format!("\"%~dp0php\\{pname}\" \"%~dp0app\\{script}\""),
-                        &format!("\"$d/php/{pname}\" \"$d/app/{script}\""),
-                    )?;
-                    requirements.push("PHP è incluso nella cartella.".into());
-                }
-                _ => {
-                    let ps = c.tool("PowerShell")?;
-                    let psn = ps
-                        .file_stem()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("powershell")
-                        .to_string();
-                    start = launcher(
-                        &stage,
-                        &name,
-                        &format!(
+                    Lang::Php => {
+                        let php = c.tool("php")?;
+                        let pdir = php.parent().unwrap_or(Path::new(".")).to_path_buf();
+                        let pname = php
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "php".into());
+                        let dest = stage.join("php");
+                        if pdir.join("ext").is_dir()
+                            && crate::guard::classify(&pdir) == crate::guard::Risk::Ok
+                        {
+                            let mut n = 0;
+                            copy_tree(&pdir, &dest, &[], &mut n)?;
+                            log(&format!("+ php\\ ({n} file da {})", pdir.display()));
+                        } else {
+                            fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+                            fs::copy(&php, dest.join(&pname)).map_err(|e| e.to_string())?;
+                            let sc = bundle_dlls(
+                                &dest,
+                                &dest.join(&pname),
+                                &dll_search_dirs(Some(&php)),
+                                log,
+                            );
+                            if !sc.missing.is_empty() {
+                                requirements.push(format!(
+                                    "DLL di PHP non trovate: {}",
+                                    sc.missing.join(", ")
+                                ));
+                            }
+                            requirements.push("È stato copiato solo l'eseguibile di PHP: le estensioni (php.ini, cartella ext) vanno aggiunte a mano se servono.".into());
+                        }
+                        start = launcher(
+                            &stage,
+                            &name,
+                            &format!("\"%~dp0php\\{pname}\" \"%~dp0app\\{script}\""),
+                            &format!("\"$d/php/{pname}\" \"$d/app/{script}\""),
+                        )?;
+                        requirements.push("PHP è incluso nella cartella.".into());
+                    }
+                    _ => {
+                        let ps = c.tool("PowerShell")?;
+                        let psn = ps
+                            .file_stem()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("powershell")
+                            .to_string();
+                        start = launcher(
+                            &stage,
+                            &name,
+                            &format!(
                             "{psn} -NoProfile -ExecutionPolicy Bypass -File \"%~dp0app\\{script}\""
                         ),
-                        &format!("{psn} -NoProfile -File \"$d/app/{script}\""),
-                    )?;
-                    requirements.push("Usa il PowerShell già presente in Windows (l'opzione Bypass vale solo per questo script, non cambia le impostazioni del PC).".into());
+                            &format!("{psn} -NoProfile -File \"$d/app/{script}\""),
+                        )?;
+                        requirements.push("Usa il PowerShell già presente in Windows (l'opzione Bypass vale solo per questo script, non cambia le impostazioni del PC).".into());
+                    }
                 }
             }
-        }
-        Lang::Java => {
-            let (javac, jar, jpackage) = (c.tool("javac")?, c.tool("jar")?, c.tool("jpackage")?);
-            let text = fs::read_to_string(&c.file).unwrap_or_default();
-            let pkg = java_package(&text);
-            let stem = c
-                .file
-                .file_stem()
-                .and_then(|x| x.to_str())
-                .unwrap_or("Main")
-                .to_string();
-            let main_class = pkg.as_ref().map_or(stem.clone(), |p| format!("{p}.{stem}"));
-            let mut src_root = c.file.parent().unwrap_or(&c.root).to_path_buf();
-            if let Some(p) = &pkg {
-                for _ in 0..p.split('.').count() {
-                    src_root = src_root.parent().unwrap_or(&src_root).to_path_buf();
+            Lang::Java => {
+                let (javac, jar, jpackage) =
+                    (c.tool("javac")?, c.tool("jar")?, c.tool("jpackage")?);
+                let text = fs::read_to_string(&c.file).unwrap_or_default();
+                let pkg = java_package(&text);
+                let stem = c
+                    .file
+                    .file_stem()
+                    .and_then(|x| x.to_str())
+                    .unwrap_or("Main")
+                    .to_string();
+                let main_class = pkg.as_ref().map_or(stem.clone(), |p| format!("{p}.{stem}"));
+                let mut src_root = c.file.parent().unwrap_or(&c.root).to_path_buf();
+                if let Some(p) = &pkg {
+                    for _ in 0..p.split('.').count() {
+                        src_root = src_root.parent().unwrap_or(&src_root).to_path_buf();
+                    }
                 }
+                let classes = w.join("classes");
+                let jar_in = w.join("jar");
+                fs::create_dir_all(&jar_in).map_err(|e| e.to_string())?;
+                step(
+                    log,
+                    &javac,
+                    &[
+                        "-encoding".into(),
+                        "UTF-8".into(),
+                        "-d".into(),
+                        s(&classes),
+                        "-sourcepath".into(),
+                        s(&src_root),
+                        src.clone(),
+                    ],
+                    &src_root,
+                    &[],
+                )?;
+                step(
+                    log,
+                    &jar,
+                    &[
+                        "--create".into(),
+                        "--file".into(),
+                        s(&jar_in.join("app.jar")),
+                        "--main-class".into(),
+                        main_class.clone(),
+                        "-C".into(),
+                        s(&classes),
+                        ".".into(),
+                    ],
+                    w,
+                    &[],
+                )?;
+                stage = jpackage_step(
+                    log,
+                    &jpackage,
+                    &name,
+                    &jar_in,
+                    Some(main_class),
+                    opt.windowed,
+                    w,
+                )?;
+                requirements.push("Java è incluso nella cartella (sottocartella runtime): chi riceve il programma non deve installarlo.".into());
             }
-            let classes = w.join("classes");
-            let jar_in = w.join("jar");
-            fs::create_dir_all(&jar_in).map_err(|e| e.to_string())?;
-            step(
-                log,
-                &javac,
-                &[
-                    "-encoding".into(),
-                    "UTF-8".into(),
-                    "-d".into(),
-                    s(&classes),
-                    "-sourcepath".into(),
-                    s(&src_root),
-                    src.clone(),
-                ],
-                &src_root,
-                &[],
-            )?;
-            step(
-                log,
-                &jar,
-                &[
-                    "--create".into(),
-                    "--file".into(),
-                    s(&jar_in.join("app.jar")),
-                    "--main-class".into(),
-                    main_class.clone(),
-                    "-C".into(),
-                    s(&classes),
-                    ".".into(),
-                ],
-                w,
-                &[],
-            )?;
-            stage = jpackage_step(
-                log,
-                &jpackage,
-                &name,
-                &jar_in,
-                Some(main_class),
-                opt.windowed,
-                w,
-            )?;
-            requirements.push("Java è incluso nella cartella (sottocartella runtime): chi riceve il programma non deve installarlo.".into());
-        }
-        Lang::CSharp | Lang::VbNet | Lang::FSharp => {
-            let dotnet = c.tool("dotnet")?;
-            let ver = run(
-                &s(&dotnet),
-                &["--version"],
-                &RunConfig {
-                    env: crate::runner::host_env(),
-                    ..Default::default()
-                },
-            )
-            .ok()
-            .filter(|o| o.exit_code == Some(0))
-            .map(|o| o.stdout.trim().to_string())
-            .unwrap_or_default();
-            let major = ver.split('.').next().and_then(|m| m.parse::<u32>().ok()).filter(|m| *m >= 6).ok_or_else(|| {
+            Lang::CSharp | Lang::VbNet | Lang::FSharp => {
+                let dotnet = c.tool("dotnet")?;
+                let ver = run(
+                    &s(&dotnet),
+                    &["--version"],
+                    &RunConfig {
+                        env: crate::runner::host_env(),
+                        ..Default::default()
+                    },
+                )
+                .ok()
+                .filter(|o| o.exit_code == Some(0))
+                .map(|o| o.stdout.trim().to_string())
+                .unwrap_or_default();
+                let major = ver.split('.').next().and_then(|m| m.parse::<u32>().ok()).filter(|m| *m >= 6).ok_or_else(|| {
                 "il comando «dotnet» c'è ma manca l'SDK .NET 6 o più recente (forse c'è solo il runtime)".to_string()
             })?;
-            let proj = match &c.manifest {
-                Some(m) => m.clone(),
-                None => {
-                    let d = w.join("proj");
-                    fs::create_dir_all(&d).map_err(|e| e.to_string())?;
-                    let (file_name, text) = match c.lang {
-                        Lang::VbNet => ("programma.vbproj", crate::runner::vbproj_for(&src, major)),
-                        Lang::FSharp => ("programma.fsproj", fsproj_for(&src, major)),
-                        _ => ("programma.csproj", crate::runner::csproj_for(&src, major)),
-                    };
-                    let p = d.join(file_name);
-                    fs::write(&p, text).map_err(|e| e.to_string())?;
-                    p
+                let proj = match &c.manifest {
+                    Some(m) => m.clone(),
+                    None => {
+                        let d = w.join("proj");
+                        fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+                        let (file_name, text) = match c.lang {
+                            Lang::VbNet => {
+                                ("programma.vbproj", crate::runner::vbproj_for(&src, major))
+                            }
+                            Lang::FSharp => ("programma.fsproj", fsproj_for(&src, major)),
+                            _ => ("programma.csproj", crate::runner::csproj_for(&src, major)),
+                        };
+                        let p = d.join(file_name);
+                        fs::write(&p, text).map_err(|e| e.to_string())?;
+                        p
+                    }
+                };
+                let rid = if cfg!(windows) {
+                    "win-x64"
+                } else {
+                    "linux-x64"
+                };
+                let mut a: Vec<String> = vec![
+                    "publish".into(),
+                    s(&proj),
+                    "-c".into(),
+                    "Release".into(),
+                    "-r".into(),
+                    rid.into(),
+                    "--self-contained".into(),
+                    "true".into(),
+                    "-p:PublishSingleFile=false".into(),
+                    format!("-p:AssemblyName={name}"),
+                    "-o".into(),
+                    s(&w.join("cs")),
+                ];
+                if opt.windowed {
+                    a.push("-p:OutputType=WinExe".into());
                 }
-            };
-            let rid = if cfg!(windows) {
-                "win-x64"
-            } else {
-                "linux-x64"
-            };
-            let mut a: Vec<String> = vec![
-                "publish".into(),
-                s(&proj),
-                "-c".into(),
-                "Release".into(),
-                "-r".into(),
-                rid.into(),
-                "--self-contained".into(),
-                "true".into(),
-                "-p:PublishSingleFile=false".into(),
-                format!("-p:AssemblyName={name}"),
-                "-o".into(),
-                s(&w.join("cs")),
-            ];
-            if opt.windowed {
-                a.push("-p:OutputType=WinExe".into());
-            }
-            step(log, &dotnet, &a, proj.parent().unwrap_or(w), &[])?;
-            stage = w.join("cs");
-            for junk in fs::read_dir(&stage).map_err(|e| e.to_string())?.flatten() {
-                if junk.path().extension().is_some_and(|e| e == "pdb") {
-                    let _ = fs::remove_file(junk.path());
+                step(log, &dotnet, &a, proj.parent().unwrap_or(w), &[])?;
+                stage = w.join("cs");
+                for junk in fs::read_dir(&stage).map_err(|e| e.to_string())?.flatten() {
+                    if junk.path().extension().is_some_and(|e| e == "pdb") {
+                        let _ = fs::remove_file(junk.path());
+                    }
                 }
+                requirements.push(
+                    ".NET è incluso nella cartella: chi riceve il programma non deve installarlo."
+                        .into(),
+                );
             }
-            requirements.push(
-                ".NET è incluso nella cartella: chi riceve il programma non deve installarlo."
-                    .into(),
-            );
         }
     }
     let mut scan = DllScan::default();
-    if c.lang.native() {
+    let mut deps: Vec<String> = Vec::new();
+    if cross {
+        if let Some(m) = &cross_main {
+            deps = crate::cross::deps_report(opt.target, m);
+        }
+    } else if c.lang.native() {
         if !exe.is_file() {
             return Err(format!(
                 "la compilazione è finita ma non trovo {}",
@@ -1844,9 +1881,16 @@ pub fn build(file: &Path, opt: &Options, log: &dyn Fn(&str)) -> Result<Done, Str
     ));
     rep.push_str(&format!(
         "Funziona su: {}\r\n",
-        scan.machine
-            .map_or("il sistema su cui è stato creato", pe::machine_name)
+        if cross {
+            opt.target.label()
+        } else {
+            scan.machine
+                .map_or("il sistema su cui è stato creato", pe::machine_name)
+        }
     ));
+    for d in &deps {
+        rep.push_str(&format!("{d}\r\n"));
+    }
     rep.push_str(&format!(
         "Contenuto: {} file, {:.1} MB\r\n",
         files.len() + 1,
@@ -1879,7 +1923,17 @@ pub fn build(file: &Path, opt: &Options, log: &dyn Fn(&str)) -> Result<Done, Str
             .map(|(r, p)| (format!("{name}/{r}"), p))
             .collect();
         log("Creo il file .zip…");
-        let size = pe::write_zip(&zip_path, &entries)?;
+        // per Linux e Mac il .zip conserva il permesso di esecuzione dei programmi
+        let unix = opt.target.os != crate::cross::Os::Windows;
+        let is_exec = |n: &str| {
+            let f = n.rsplit('/').next().unwrap_or(n);
+            f.ends_with(".sh") || !f.contains('.') || f == start.as_str()
+        };
+        let size = pe::write_zip(
+            &zip_path,
+            &entries,
+            unix.then_some(&is_exec as &dyn Fn(&str) -> bool),
+        )?;
         log(&format!(
             "Zip pronto: {} ({:.1} MB)",
             zip_path.display(),
@@ -1928,6 +1982,12 @@ fn job_log(line: &str) {
     }
 }
 
+fn target_arg(p: &Params) -> Result<crate::cross::Target, String> {
+    let v = p.get("target").map(String::as_str).unwrap_or("");
+    crate::cross::Target::parse(v)
+        .ok_or_else(|| format!("sistema di destinazione sconosciuto: {v}"))
+}
+
 fn check_json(c: &Check) -> String {
     let tools: Vec<String> = c
         .tools
@@ -1945,7 +2005,8 @@ fn check_json(c: &Check) -> String {
     let notes: Vec<String> = c.notes.iter().map(|n| json_str(n)).collect();
     let out = c.out_dir(&c.default_name);
     format!(
-        r#"{{"lang":{},"root":{},"name":{},"dist":{},"exists":{},"owned":{},"ready":{},"tools":[{}],"notes":[{}]}}"#,
+        r#"{{"host":{},"lang":{},"root":{},"name":{},"dist":{},"exists":{},"owned":{},"ready":{},"tools":[{}],"notes":[{}]}}"#,
+        json_str(crate::cross::Target::host().id()),
         json_str(c.lang.label()),
         json_str(&s(&c.root)),
         json_str(&c.default_name),
@@ -1982,7 +2043,10 @@ pub fn api(name: &str, p: &Params) -> Option<Result<String, String>> {
             .ok_or_else(|| format!("manca il parametro '{k}'"))
     };
     Some(match name {
-        "pkg_check" => (|| Ok(check_json(&check(Path::new(arg("path")?))?)))(),
+        "pkg_check" => (|| {
+            let t = target_arg(p)?;
+            Ok(check_json(&check_for(Path::new(arg("path")?), t)?))
+        })(),
         "pkg_status" => Ok(status_json()),
         "pkg_start" => (|| {
             if p.get("confirm").map(String::as_str) != Some("1") {
@@ -1991,6 +2055,7 @@ pub fn api(name: &str, p: &Params) -> Option<Result<String, String>> {
             let file = PathBuf::from(arg("path")?);
             let opt = Options {
                 name: clean_name(p.get("name").map(String::as_str).unwrap_or("")),
+                target: target_arg(p)?,
                 windowed: p.get("windowed").map(String::as_str) == Some("1"),
                 zip: p.get("zip").map(String::as_str) == Some("1"),
             };
@@ -2206,6 +2271,7 @@ mod tests {
             &d.join("main.c"),
             &Options {
                 name: "main".into(),
+                target: crate::cross::Target::host(),
                 windowed: false,
                 zip: false,
             },
@@ -2239,6 +2305,7 @@ mod tests {
         let log = std::cell::RefCell::new(String::new());
         let opt = Options {
             name: "Ciao Mondo".into(),
+            target: crate::cross::Target::host(),
             windowed: false,
             zip: true,
         };
@@ -2279,6 +2346,7 @@ mod tests {
             &d.join("app.js"),
             &Options {
                 name: "App".into(),
+                target: crate::cross::Target::host(),
                 windowed: false,
                 zip: false,
             },
@@ -2362,6 +2430,7 @@ mod tests {
         let quiet = |_: &str| {};
         let opt = |n: &str| Options {
             name: n.into(),
+            target: crate::cross::Target::host(),
             windowed: false,
             zip: false,
         };

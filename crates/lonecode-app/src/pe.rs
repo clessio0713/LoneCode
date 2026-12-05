@@ -174,6 +174,7 @@ pub fn crc32(data: &[u8]) -> u32 {
 pub fn write_zip(
     dest: &std::path::Path,
     files: &[(String, std::path::PathBuf)],
+    unix_exec: Option<&dyn Fn(&str) -> bool>,
 ) -> Result<u64, String> {
     use std::io::Write;
     if files.len() >= 65535 {
@@ -211,7 +212,15 @@ pub fn write_zip(
             .map_err(|e| e.to_string())?;
         pos += h.len() as u64 + data.len() as u64;
         central.extend(0x0201_4b50u32.to_le_bytes());
-        central.extend(20u16.to_le_bytes());
+        // «creato da» Unix (3) quando servono i permessi di Linux/Mac
+        central.extend(
+            if unix_exec.is_some() {
+                0x031Eu16
+            } else {
+                20u16
+            }
+            .to_le_bytes(),
+        );
         central.extend(20u16.to_le_bytes());
         central.extend(0x0800u16.to_le_bytes());
         central.extend(0u16.to_le_bytes());
@@ -221,7 +230,13 @@ pub fn write_zip(
         central.extend(size.to_le_bytes());
         central.extend(size.to_le_bytes());
         central.extend((nb.len() as u16).to_le_bytes());
-        central.extend([0u8; 12]); // extra, commento, disco, attributi interni/esterni
+        central.extend([0u8; 8]); // extra, commento, disco, attributi interni
+        let ext: u32 = match unix_exec {
+            Some(f) if f(name) => 0o100755 << 16,
+            Some(_) => 0o100644 << 16,
+            None => 0,
+        };
+        central.extend(ext.to_le_bytes());
         central.extend(off.to_le_bytes());
         central.extend(nb);
     }
@@ -351,6 +366,7 @@ pub mod tests {
                 ("P/a.txt".into(), d.join("a.txt")),
                 ("P/sotto/b.bin".into(), d.join("b.bin")),
             ],
+            Some(&|n: &str| n.ends_with("b.bin")),
         )
         .unwrap();
         let b = std::fs::read(&z).unwrap();
@@ -363,12 +379,30 @@ pub mod tests {
         assert_eq!(&b[cd..cd + 4], &0x0201_4b50u32.to_le_bytes());
         assert!(b.windows(4).any(|w| w == b"ciao"));
         if let Some(unzip) = lonecode_run::find_working("unzip") {
-            let o = std::process::Command::new(unzip)
+            let o = std::process::Command::new(&unzip)
                 .arg("-tq")
                 .arg(&z)
                 .output()
                 .unwrap();
             assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stdout));
+            // estratto su Linux/Mac, il programma resta eseguibile e il testo no
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let x = d.join("x");
+                let o = std::process::Command::new(&unzip)
+                    .arg("-q")
+                    .arg(&z)
+                    .arg("-d")
+                    .arg(&x)
+                    .output()
+                    .unwrap();
+                assert!(o.status.success());
+                let mode =
+                    |p: &str| std::fs::metadata(x.join(p)).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode("P/sotto/b.bin"), 0o755);
+                assert_eq!(mode("P/a.txt"), 0o644);
+            }
         }
         let _ = std::fs::remove_dir_all(&d);
     }

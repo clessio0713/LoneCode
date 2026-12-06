@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
+
 LoneCode v.0.1.38
 Ambiente di sviluppo (IDE) per Windows, gratuito e open source, di Clessio Barone.
 

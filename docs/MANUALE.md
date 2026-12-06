@@ -23,7 +23,7 @@ Se è la prima volta, la guida «Primi passi» (palette: «Aiuto: Primi passi»)
 - **Barra laterale a sinistra:** cartella di lavoro, + Nuovo file, + Cartella, Rinomina, **Pulisci codice** (svuota l'editor con conferma, si annulla), Apri file…, elenco dei file aperti e delle cartelle recenti.
 - **Editor al centro:** schede dei file aperti (si riordinano trascinandole), numeri di riga, segni nel margine (errori, segnalibri, breakpoint, ripiegamento).
 - **Pannello a destra** (Ctrl+B per mostrarlo o nasconderlo): Funzioni, Cronologia, Problemi, Test, Attività, Debug, Anteprima, Laboratorio, Flusso, Estensioni.
-- **Schede in basso:** Sicurezza, Cerca, Confronta, Utili, Snapshot, Catalogo, e il terminale di Esegui.
+- **Schede in basso:** Sicurezza, Cerca, Confronta, CodeFlow, Snapshot, Catalogo, e il terminale di Esegui.
 - **Barra di stato in fondo:** percorso del file, riga e colonna, linguaggio (clic per cambiarlo), codifica e fine riga (clic per cambiarli), stato di Git.
 - **Palette dei comandi** (Ctrl+Maiusc+P o pulsante Comandi): tutti i comandi di LoneCode con la loro scorciatoia. Scrivi una parola per trovarli.
 
@@ -33,7 +33,7 @@ Il programma è sempre lo stesso: cambiano solo cosa si vede e quanto aiuto arri
 
 - **Developer** (predefinita): tutto visibile. Le spiegazioni degli errori si possono accendere nelle Impostazioni.
 - **Education:** tutto visibile, più le spiegazioni in italiano degli errori, gli esempi commentati, i riferimenti rapidi e la guida Primi passi.
-- **Beginner:** interfaccia semplificata. Restano Cerca, Utili e Catalogo in basso; Funzioni, Cronologia, Problemi, Anteprima, Laboratorio e Flusso a destra. Git, sicurezza, snapshot e debugger avanzato sono nascosti. Dopo ogni passo compare un suggerimento su cosa fare dopo (salva → esegui → guarda l'errore).
+- **Beginner:** interfaccia semplificata. Restano Cerca, CodeFlow e Catalogo in basso; Funzioni, Cronologia, Problemi, Anteprima, Laboratorio e Flusso a destra. Git, sicurezza, snapshot e debugger avanzato sono nascosti. Dopo ogni passo compare un suggerimento su cosa fare dopo (salva → esegui → guarda l'errore).
 
 ## Scrivere codice
 
@@ -63,8 +63,8 @@ Il programma è sempre lo stesso: cambiano solo cosa si vede e quanto aiuto arri
 - **Configurazione di esecuzione** (palette «Esegui: configurazione…»): argomenti, cartella di lavoro, variabili d'ambiente per quel file; si salva nel progetto.
 - **Compila (Debug / Release)** per C, C++, Rust e Go (Ctrl+Maiusc+B per Debug): il programma va in `build\debug` o `build\release`. Gli errori finiscono nel pannello Problemi.
 - **Compilatori e interpreti** (palette): mostra cosa è installato e, con la tua conferma, installa quello che manca.
-- **Installa compilatori** (Utili, o la palette): una casella per ogni linguaggio. Quelli che ci sono già hanno ✓. Scegli, spunta la conferma e premi **Installa**: i linguaggi arrivano uno alla volta (con winget, oppure in versione portatile dal sito ufficiale, controllata con SHA-256) e alla fine vedi cosa è andato bene. Le versioni portatili stanno nella cartella `compilatori` e LoneCode le usa senza installarle in Windows.
-- **Crea programma** (Utili → Crea programma…): prepara la cartella `dist\Nome` con il programma e le librerie che gli servono, da copiare su un altro PC; anche per Linux e Mac quando il linguaggio lo permette. Il file `pacchetto-info.txt` spiega come avviarlo e cosa manca.
+- **Installa compilatori** (CodeFlow, o la palette): una casella per ogni linguaggio. Quelli che ci sono già hanno ✓. Scegli, spunta la conferma e premi **Installa**: i linguaggi arrivano uno alla volta (con winget, oppure in versione portatile dal sito ufficiale, controllata con SHA-256) e alla fine vedi cosa è andato bene. Le versioni portatili stanno nella cartella `compilatori` e LoneCode le usa senza installarle in Windows.
+- **Crea programma** (CodeFlow → Crea programma…): prepara la cartella `dist\Nome` con il programma e le librerie che gli servono, da copiare su un altro PC; anche per Linux e Mac quando il linguaggio lo permette. Il file `pacchetto-info.txt` spiega come avviarlo e cosa manca.
 - **Anteprima HTML** (pannello Anteprima): la pagina si aggiorna mentre scrivi; gira isolata e non può leggere i tuoi file.
 
 ## Trovare e correggere gli errori
@@ -87,9 +87,19 @@ Il programma è sempre lo stesso: cambiano solo cosa si vede e quanto aiuto arri
 - **Test Explorer** (pannello Test): trova i test di Python (pytest/unittest), Rust, Go e JavaScript e li esegue; «↻ Falliti» riesegue solo quelli falliti. I test falliti finiscono anche in Problemi.
 - **Profiler** (palette «Esegui con il profiler»): per Python usa cProfile e mostra le funzioni che prendono più tempo.
 
-## Git e repository
+## CodeFlow: codice, versioni e repository
 
-Scheda **Utili** in basso: **Repository** (Clona, Recenti, Apri repository locale) e **Gestione Git** (stato, commit, rami, merge, Fetch, Pull, Push, cronologia, remoti). Gli errori di git sono spiegati in italiano. Eliminare un ramo con commit non uniti chiede una doppia conferma. Push e operazioni in rete partono solo quando premi il pulsante.
+La scheda **CodeFlow** in basso (prima si chiamava Utili) raccoglie tutto quello che riguarda il codice del progetto e le sue versioni. Il motore è **Git**: ogni operazione è un comando git vero, niente è simulato.
+
+- **Repository:** Clona (GitHub, GitLab, Bitbucket o altro server), Repository recenti, Apri repository locale; se la cartella non è ancora un repository, **Inizializza repository**.
+- **Stato del progetto:** ramo, file cambiati (elenco a destra, con il significato di ogni lettera passandoci sopra), commit da inviare e da ricevere, conflitti. Da qui: **Attività…** (commit, snapshot ed esecuzioni del progetto in ordine di tempo), **Messe da parte…** e **Snapshot…**.
+- **Elenco a destra:** per ogni file **Diff**, **+ Stage**, **− Unstage**, **Annulla modifiche** (il file torna come nell'ultimo commit: chiede conferma e propone prima uno snapshot di sicurezza; i file nuovi non vengono mai cancellati), e per i conflitti **Tieni la mia** / **Tieni la loro**. In fondo: **Stage di tutto** e **Metti da parte tutto…**.
+- **Messe da parte (stash):** salva le modifiche, anche i file nuovi, e riporta i file all'ultimo commit; poi **Riprendi** (e togli dall'elenco), **Applica e tieni** o **Elimina** (con conferma). Utile per cambiare ramo o fare un pull senza perdere il lavoro a metà.
+- **Commit e cronologia:** messaggio, autore, **Commit di ciò che è in stage**; **Cronologia dei commit…** (le modifiche di ogni commit e le differenze con l'ultimo); **Versioni di un file…** (confronta due versioni del file aperto, anche quella dell'editor, e rimette una versione vecchia nell'editor: la salvi tu, Ctrl+Z annulla).
+- **Rami e merge:** cambia ramo (anche un ramo del server), Nuovo ramo, Elimina ramo (mai quello attuale, mai sul server), **Unisci un ramo in questo…** con snapshot di sicurezza proposto; durante un merge **Concludi merge** o **Annulla merge**.
+- **Sincronizzazione:** server remoti (collega, togli), **Fetch**, **Pull** (con snapshot di sicurezza proposto) e **Push…** (mostra cosa verrà inviato), sempre con il comando visibile e la conferma. Password e token non vengono salvati.
+- **Altri strumenti** (in fondo): strumenti per sviluppatori, dipendenze, installa compilatori, crea programma, aggiornamenti.
+- Anche nel pannello destro, **Cronologia** del file: ogni commit si può confrontare con l'editor e rimettere nell'editor.
 
 ## Sicurezza, snapshot e cronologia
 
@@ -101,7 +111,7 @@ Scheda **Utili** in basso: **Repository** (Clona, Recenti, Apri repository local
 
 ## Strumenti
 
-**Utili → Altri strumenti → Strumenti** (o palette): calcolatrice, convertitore di unità, JSON (controlla, formatta, CSV), XML, SQL, codifiche (Base64, URL, HTML, hash, UUID, date), generatore di classi e strutture, riferimenti rapidi di Python, JavaScript, C, Rust, Git, SQL ed espressioni regolari. «Prendi dall'editor» e «Inserisci nell'editor» lavorano sul testo selezionato. Tutto funziona senza rete e senza eseguire codice.
+**CodeFlow → Altri strumenti → Strumenti** (o palette): calcolatrice, convertitore di unità, JSON (controlla, formatta, CSV), XML, SQL, codifiche (Base64, URL, HTML, hash, UUID, date), generatore di classi e strutture, riferimenti rapidi di Python, JavaScript, C, Rust, Git, SQL ed espressioni regolari. «Prendi dall'editor» e «Inserisci nell'editor» lavorano sul testo selezionato. Tutto funziona senza rete e senza eseguire codice.
 
 Altri strumenti: **Dipendenze del progetto** (elenco, installa, aggiorna, aggiungi con il gestore ufficiale), **Catalogo linguaggi** (scheda in basso: oltre 70 linguaggi, per ciascuno la scheda con cosa serve e cosa manca).
 
@@ -129,7 +139,7 @@ Pannello **Laboratorio** a destra. Gli esercizi stanno in una raccolta (file `.l
 ## Installare, aggiornare e disinstallare
 
 - **Installare:** `LoneCode-Setup.exe` installa in `C:\Program Files\LoneCode` o nella cartella che scegli, con collegamento nel menu Start e, se vuoi, sul desktop e «Apri con LoneCode» per i file di codice.
-- **Aggiornamenti** (Utili → Aggiornamenti…): controllo solo quando lo chiedi (o all'avvio, se lo accendi); il pacchetto si installa solo se la sua impronta SHA-256 è corretta, dopo una copia di sicurezza, e se la nuova versione non parte LoneCode torna alla precedente. Se LoneCode è installato con l'installatore (o in Programmi), l'aggiornamento scarica e verifica l'installatore nuovo e lo avvia dopo la tua conferma. «Salta questa versione» evita l'avviso per quella versione; al primo avvio della versione nuova compaiono le novità. Progetti e impostazioni non vengono toccati.
+- **Aggiornamenti** (CodeFlow → Aggiornamenti…): controllo solo quando lo chiedi (o all'avvio, se lo accendi); il pacchetto si installa solo se la sua impronta SHA-256 è corretta, dopo una copia di sicurezza, e se la nuova versione non parte LoneCode torna alla precedente. Se LoneCode è installato con l'installatore (o in Programmi), l'aggiornamento scarica e verifica l'installatore nuovo e lo avvia dopo la tua conferma. «Salta questa versione» evita l'avviso per quella versione; al primo avvio della versione nuova compaiono le novità. Progetti e impostazioni non vengono toccati.
 - **Modalità portatile:** un file vuoto `portable.txt` accanto al programma fa salvare impostazioni e dati nella cartella `dati` accanto all'exe (per esempio su una chiavetta).
 - **Disinstallare:** Pannello di controllo → Programmi → LoneCode, oppure `Uninstall.exe`. Vengono tolti solo i file installati; i tuoi progetti e le impostazioni restano. Se LoneCode ha scaricato compilatori portatili, ti chiede se togliere anche quelli. I compilatori installati con winget si tolgono da Impostazioni → App.
 - **LoneCode completo:** la versione in più parti (`LoneCode-completo-parte1.zip`, `parte2.zip`…) contiene già i compilatori portatili: estrai tutte le parti nella stessa cartella e avvia `LoneCode-App.exe`.

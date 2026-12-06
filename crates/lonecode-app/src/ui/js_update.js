@@ -51,7 +51,7 @@ async function updateAutoCheck() {
   try {
     if (!(await callJ("update_auto_due")).due) return;
     const s = await callJ("update_check", {confirm: "1"});
-    if (s.phase === "available" && s.release && s.skip !== s.release.version) toast("Aggiornamento disponibile: v." + s.release.version + " (Utili → Aggiornamenti)");
+    if (s.phase === "available" && s.release && s.skip !== s.release.version) toast("Aggiornamento disponibile: v." + s.release.version + " (CodeFlow → Aggiornamenti)");
   } catch (e) { /* controllo automatico: errori solo nel registro */ }
 }
 

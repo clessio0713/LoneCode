@@ -41,7 +41,7 @@ async function guideDialog() {
   ];
   const box = el("div", {});
   steps.forEach(([t, d, bl, fn]) => box.appendChild(el("div", {style: "margin:0 0 10px"}, [el("b", {textContent: t}), el("div", {className: "note", textContent: d})].concat(bl ? [el("button", {className: "btn sm", textContent: bl, onclick: () => { closeModal && closeModal(null); setTimeout(fn, 0); }})] : []))));
-  await dialog("Primi passi", [box, el("div", {className: "note", textContent: "La guida si riapre dalla palette dei comandi («Primi passi») o da Utili."})], [{label: "Ho capito", cls: "primary", value: true}], {wide: true});
+  await dialog("Primi passi", [box, el("div", {className: "note", textContent: "La guida si riapre dalla palette dei comandi («Primi passi») o da CodeFlow."})], [{label: "Ho capito", cls: "primary", value: true}], {wide: true});
 }
 
 /* ---------- Esempi commentati ---------- */
@@ -114,7 +114,7 @@ const ERRX = [
   [/ZeroDivisionError|division by zero/i, "Divisione per zero: il numero sotto la divisione vale 0. Controlla prima con un if."],
   [/list index out of range|IndexError/, "Chiedi un elemento oltre la fine della lista. Una lista di n elementi ha posizioni da 0 a n-1."],
   [/KeyError: (.+)/, "La chiave $1 non c'è nel dizionario. Controlla come è scritta, oppure usa diz.get(chiave) che non dà errore."],
-  [/No module named '([\w.]+)'/, "Il modulo «$1» non è installato (o il nome è sbagliato). Si installa con: pip install $1 (Utili → Dipendenze del progetto)."],
+  [/No module named '([\w.]+)'/, "Il modulo «$1» non è installato (o il nome è sbagliato). Si installa con: pip install $1 (CodeFlow → Dipendenze del progetto)."],
   [/'(\w+)' object has no attribute '(\w+)'/, "I valori di tipo $1 non hanno «$2». Forse il nome è scritto male, oppure la variabile contiene un tipo diverso da quello che pensi."],
   [/invalid literal for int\(\)/, "int() ha ricevuto un testo che non è un numero intero (es. \"ciao\" o \"3.5\"). Controlla cosa è stato scritto, o usa float() per i decimali."],
   [/RecursionError|maximum recursion depth/, "La funzione chiama sé stessa all'infinito: manca (o non viene mai raggiunto) il caso in cui si ferma."],
@@ -158,7 +158,7 @@ function beginnerHint(kind) {
   if (t) setMsg(t);
 }
 
-/* Utili in modalità Beginner: solo gli strumenti utili per imparare (Git resta in Developer/Education) */
+/* CodeFlow in modalità Beginner: solo gli strumenti utili per imparare (Git resta in Developer/Education) */
 function utiliBeginner(f) {
   $("gitb").textContent = "";
   f.appendChild(el("div", {className: "grp", textContent: "Strumenti", style: "margin:2px 0"}));

@@ -27,6 +27,7 @@ const PAGE: &str = concat!(
     include_str!("ui/js5.js"),
     include_str!("ui/js_logo.js"),
     include_str!("ui/js_git.js"),
+    include_str!("ui/js_codeflow.js"),
     include_str!("ui/js_update.js"),
     include_str!("ui/js_pkg.js"),
     include_str!("ui/js_p4.js"),
@@ -823,13 +824,19 @@ mod page_tests {
             "Sicurezza",
             "Cerca",
             "Confronta",
-            "Utili",
+            "CodeFlow",
             "Snapshot",
             "Catalogo",
         ] {
             assert!(tabs.contains(want), "scheda mancante: {want}");
         }
-        for gone in ["Linguaggi", "Scarica linguaggi", "Esegui", "label: \"Git\""] {
+        for gone in [
+            "Linguaggi",
+            "Scarica linguaggi",
+            "Esegui",
+            "label: \"Git\"",
+            "label: \"Utili\"",
+        ] {
             assert!(
                 !tabs.contains(gone),
                 "scheda da rimuovere ancora presente: {gone}"
@@ -845,11 +852,11 @@ mod page_tests {
             PAGE.matches("onclick: cloneDialog").count()
                 + PAGE.matches("onclick: () => cloneDialog()").count(),
             1,
-            "«Clona repository…» compare solo nel gruppo Repository di Utili"
+            "«Clona repository…» compare solo nel gruppo Repository di CodeFlow"
         );
         assert!(
             PAGE.contains("Repository recenti…") && PAGE.contains("function utiliRepoGroup"),
-            "Clona/Recenti vivono in Utili"
+            "Clona/Recenti vivono in CodeFlow"
         );
         assert!(
             PAGE.contains("<span class=\"ver\" title=\"Versione installata\">v.{{VERSION}}")

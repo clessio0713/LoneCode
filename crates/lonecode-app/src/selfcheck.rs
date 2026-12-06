@@ -253,7 +253,7 @@ pub fn report() -> String {
         ),
     });
     let auto_on = crate::updater::auto_enabled();
-    c.push(Check { name: "Rete", ok: Some(true), note: format!("nessuna telemetria; la rete si usa solo quando lo chiedi (clona, fetch/pull/push, installazioni, vulnerabilità note){}", if auto_on { "; il controllo degli aggiornamenti all'avvio è ACCESO (Utili → Aggiornamenti)" } else { "; controllo degli aggiornamenti all'avvio spento" }) });
+    c.push(Check { name: "Rete", ok: Some(true), note: format!("nessuna telemetria; la rete si usa solo quando lo chiedi (clona, fetch/pull/push, installazioni, vulnerabilità note){}", if auto_on { "; il controllo degli aggiornamenti all'avvio è ACCESO (CodeFlow → Aggiornamenti)" } else { "; controllo degli aggiornamenti all'avvio spento" }) });
     c.push(Check { name: "Esecuzione di codice", ok: Some(true), note: "Esegui, test, verifica del laboratorio, debugger visuale e installazioni partono solo dopo la tua conferma; i file aperti da Esplora file vengono solo aperti, mai eseguiti; le estensioni non vengono eseguite.".into() });
     let (log_n, log_ok) = crate::security::log_path().map_or((0, true), |p| {
         let (v, r) = lonecode_audit::file::read(&p);

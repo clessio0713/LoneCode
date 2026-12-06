@@ -1,7 +1,7 @@
 # Guida agli aggiornamenti di LoneCode (GitHub Releases)
 
 Questa guida spiega, passo per passo, come pubblicare una nuova versione di LoneCode
-su GitHub in modo che l'Auto-Updater (scheda **Utili → Aggiornamenti…**) la trovi,
+su GitHub in modo che l'Auto-Updater (scheda **CodeFlow → Aggiornamenti…**) la trovi,
 la scarichi, la verifichi e la installi.
 
 ## Come funziona, in breve
@@ -37,7 +37,7 @@ Nessun controllo avviene se non lo chiedi. Il «controllo all'avvio» è spento 
 1. Vai su <https://github.com>, accedi e premi **New repository**.
 2. Nome, per esempio `lonecode`. Scegli **Public**: l'Auto-Updater non usa password né
    token, quindi con una repository privata non può scaricare (vedi «Limiti»).
-3. Carica il codice: dalla cartella di LoneCode, nella scheda **Utili** di LoneCode
+3. Carica il codice: dalla cartella di LoneCode, nella scheda **CodeFlow** di LoneCode
    (Gestione Git) oppure da terminale:
    ```
    git remote add origin https://github.com/TUO-NOME/lonecode.git
@@ -71,7 +71,7 @@ Nessun controllo avviene se non lo chiedi. Il «controllo all'avvio» è spento 
 
 ## 4. Collegare LoneCode alla repository
 
-1. Apri LoneCode → scheda **Utili** → **Aggiornamenti…**
+1. Apri LoneCode → scheda **CodeFlow** → **Aggiornamenti…**
 2. In «Repository GitHub delle release» scrivi `TUO-NOME/lonecode`
    (va bene anche incollare `https://github.com/TUO-NOME/lonecode`) e premi
    **Salva impostazioni**.

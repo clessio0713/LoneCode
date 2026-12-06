@@ -283,10 +283,10 @@ function toggleBp(line) {
   if (DBG.id && DBG.path === t.path) dbgSend((t.bps.has(line) ? "break " : "clear ") + t.path + ":" + line, null);
 }
 
-/* ---------- schede in basso: Sicurezza, Cerca, Confronta, Utili (ex Git: repository e operazioni Git), Snapshot, Catalogo ---------- */
+/* ---------- schede in basso: Sicurezza, Cerca, Confronta, CodeFlow (ex Utili/Git: codice, versioni, repository), Snapshot, Catalogo ---------- */
 const TOOLS = [
   {id: "scan", label: "Sicurezza"}, {id: "search", label: "Cerca"}, {id: "diff", label: "Confronta"},
-  {id: "git", label: "Utili"}, {id: "snap", label: "Snapshot"}, {id: "cat", label: "Catalogo"}
+  {id: "git", label: "CodeFlow"}, {id: "snap", label: "Snapshot"}, {id: "cat", label: "Catalogo"}
 ];
 let tool = TOOLS[0];
 function openTool(id) { const t = TOOLS.find((x) => x.id === id); if (!t) return; tool = t; buildTabs(); buildForm(); }
@@ -464,36 +464,37 @@ async function formDiff(f) {
 }
 function tabText(t) { return t.ta ? t.ta.value : t.text; }
 
-/* ---------- Git ---------- */
+/* ---------- CodeFlow (ex Utili): gestione del codice e delle versioni, con Git come motore ---------- */
 const GIT = {state: null};
 async function formGit(f) {
   if (typeof modeNow === "function" && modeNow() === "beginner") { utiliBeginner(f); return; }
   const dir = cwd; f.textContent = "";
-  utiliRepoGroup(f);
-  if (!dir) { f.appendChild(el("div", {className: "note", textContent: "Imposta una cartella di lavoro per usare la gestione Git."})); return; }
+  cfHeader(f); utiliRepoGroup(f);
+  if (!dir) { f.appendChild(el("div", {className: "note", textContent: "Imposta una cartella di lavoro per usare CodeFlow."})); return; }
   let st;
   try { st = await callJ("git_state", {dir}); } catch (e) { showOut(e.message, true); f.appendChild(el("div", {className: "note", textContent: e.message})); return; }
   if (tool.id !== "git") return;
-  GIT.state = st; f.textContent = ""; utiliRepoGroup(f);
-  if (!st.git) { f.appendChild(el("div", {className: "note", textContent: "Git non è installato (o non è nel PATH): senza non posso usare il pannello. Vedi Catalogo."})); $("gitb").textContent = ""; return; }
+  GIT.state = st; f.textContent = ""; cfHeader(f); utiliRepoGroup(f);
+  if (!st.git) { f.appendChild(el("div", {className: "note", textContent: "Git non è installato (o non è nel PATH): CodeFlow lo usa come motore. Installalo da CodeFlow → Installa compilatori (Git per Windows) o dal Catalogo."})); $("gitb").textContent = ""; return; }
   if (!st.repo) {
-    f.appendChild(el("div", {className: "note", textContent: "Questa cartella non è un repository Git."}));
-    f.appendChild(el("button", {className: "btn primary", textContent: "Inizializza repository", onclick: async () => { try { await call("git_init", {dir}); formGit(f); } catch (e) { showOut(e.message, true); } }}));
+    f.appendChild(el("div", {className: "note", textContent: "Questa cartella non è ancora un repository: CodeFlow può crearne uno (Git)."}));
+    f.appendChild(el("button", {className: "btn primary", textContent: "Inizializza repository", onclick: async () => { try { await call("git_init", {dir, confirm: "1"}); formGit(f); } catch (e) { showOut(e.message, true); } }}));
     $("gitb").textContent = ""; showOut("Nessun repository qui.", false); return;
   }
   $("gitb").textContent = "⎇ " + st.branch;
   const S = SET();
-  f.appendChild(el("div", {className: "grp", textContent: "Gestione Git", style: "margin:6px 0 2px"}));
-  const sel = el("select", {}, (st.branches.length ? st.branches : [st.branch]).map((b) => el("option", {value: b, textContent: b}))); sel.value = st.branch;
-  (st.remote_branches || []).map((r) => r.slice(r.indexOf("/") + 1)).filter((n, i, a) => a.indexOf(n) === i && !st.branches.includes(n)).forEach((n) => sel.appendChild(el("option", {value: n, textContent: "↓ " + n + " (dal server)"})));
-  sel.value = st.branch;
-  sel.onchange = async () => { if (isAnyDirty() && !(await confirmBox("Cambio ramo", "Ci sono file con modifiche non salvate nell'editor: salvale prima, altrimenti Git potrebbe rifiutare o ricaricare i file.\n\nContinuare comunque?", "Continua"))) { sel.value = st.branch; return; } try { showOut(await call("git_checkout", {dir, name: sel.value}), false); await reloadClean(); } catch (e) { showOut(e.message, true); } formGit(f); };
-  f.appendChild(labelOf("Ramo attuale", sel));
-  f.appendChild(el("button", {className: "btn", textContent: "Nuovo ramo…", onclick: async () => { const n = await askText("Nuovo ramo", "Nome del ramo", ""); if (!n) return; try { showOut(await call("git_branch_new", {dir, name: n}), false); } catch (e) { showOut(e.message, true); } formGit(f); }}));
-  const others = st.branches.filter((b) => b !== st.branch);
-  if (others.length) f.appendChild(el("button", {className: "btn", textContent: "Elimina ramo…", title: "Elimina un ramo locale (mai quello attuale); i rami sul server non vengono toccati", onclick: () => gitBranchDelete(dir, others, () => formGit(f))}));
+  const grp = (t) => f.appendChild(el("div", {className: "grp", textContent: t, style: "margin:8px 0 2px"}));
+  /* --- stato del progetto --- */
+  grp("Stato del progetto");
+  f.appendChild(el("div", {className: "note", textContent: "Ramo «" + st.branch + "» · " + (st.entries.length ? st.entries.length + (st.entries.length === 1 ? " file cambiato" : " file cambiati") + " (elenco a destra)" : "nessuna modifica") + (st.upstream ? " · " + st.ahead + " commit da inviare, " + st.behind + " da ricevere" : "")}));
   const conflicts = st.entries.filter((e) => e.conflict);
-  if (conflicts.length) f.appendChild(el("div", {className: "note", style: "color:var(--err2)", textContent: "⚠ Conflitti da risolvere a mano in: " + conflicts.map((c) => c.path).join(", ") + ". Apri il file, scegli le parti tra <<<<<<< e >>>>>>>, poi mettilo in stage."}));
+  if (conflicts.length) f.appendChild(el("div", {className: "note", style: "color:var(--err2)", textContent: "⚠ Conflitti da risolvere in: " + conflicts.map((c) => c.path).join(", ") + ". A destra: «Tieni la mia», «Tieni la loro», oppure apri il file e scegli le parti tra <<<<<<< e >>>>>>>, poi mettilo in stage."}));
+  f.appendChild(el("div", {className: "row2"}, [
+    el("button", {className: "btn", textContent: "Attività…", title: "Commit, snapshot ed esecuzioni del progetto, in ordine di tempo", onclick: () => cfActivity(dir)}),
+    el("button", {className: "btn", textContent: "Messe da parte…", title: "Stash: metti da parte le modifiche e riprendile dopo", onclick: () => cfStashDialog(dir, f, st)}),
+    el("button", {className: "btn", textContent: "Snapshot…", title: "Copie complete del progetto (scheda Snapshot)", onclick: () => openTool("snap")})]));
+  /* --- commit e cronologia --- */
+  grp("Commit e cronologia");
   const msg = el("textarea", {placeholder: "Messaggio del commit", rows: 2});
   const nm = txt("Il tuo nome", S.gitName), em = txt("La tua email", S.gitEmail);
   f.appendChild(msg); f.appendChild(labelOf("Autore (resta salvato nelle impostazioni)", nm)); f.appendChild(em);
@@ -503,6 +504,23 @@ async function formGit(f) {
     try { showOut(await call("git_commit", {dir, message: msg.value.trim(), name: nm.value.trim(), email: em.value.trim()}), false); } catch (e) { showOut(e.message, true); }
     formGit(f);
   }}));
+  f.appendChild(el("div", {className: "row2"}, [
+    el("button", {className: "btn", textContent: "Cronologia dei commit…", onclick: () => gitHistory(dir)}),
+    el("button", {className: "btn", textContent: "Versioni di un file…", title: "Confronta due versioni di un file o rimettine una vecchia nell'editor", onclick: () => cfFileVersions()})]));
+  /* --- rami e merge --- */
+  grp("Rami e merge");
+  const sel = el("select", {}, (st.branches.length ? st.branches : [st.branch]).map((b) => el("option", {value: b, textContent: b}))); sel.value = st.branch;
+  (st.remote_branches || []).map((r) => r.slice(r.indexOf("/") + 1)).filter((n, i, a) => a.indexOf(n) === i && !st.branches.includes(n)).forEach((n) => sel.appendChild(el("option", {value: n, textContent: "↓ " + n + " (dal server)"})));
+  sel.value = st.branch;
+  sel.onchange = async () => { if (isAnyDirty() && !(await confirmBox("Cambio ramo", "Ci sono file con modifiche non salvate nell'editor: salvale prima, altrimenti Git potrebbe rifiutare o ricaricare i file.\n\nContinuare comunque?", "Continua"))) { sel.value = st.branch; return; } try { showOut(await call("git_checkout", {dir, name: sel.value}), false); await reloadClean(); } catch (e) { showOut(e.message, true); } formGit(f); };
+  f.appendChild(labelOf("Ramo attuale", sel));
+  const others = st.branches.filter((b) => b !== st.branch);
+  f.appendChild(el("div", {className: "row2"}, [
+    el("button", {className: "btn", textContent: "Nuovo ramo…", onclick: async () => { const n = await askText("Nuovo ramo", "Nome del ramo", ""); if (!n) return; try { showOut(await call("git_branch_new", {dir, name: n}), false); } catch (e) { showOut(e.message, true); } formGit(f); }})]
+    .concat(others.length ? [el("button", {className: "btn", textContent: "Elimina ramo…", title: "Elimina un ramo locale (mai quello attuale); i rami sul server non vengono toccati", onclick: () => gitBranchDelete(dir, others, () => formGit(f))})] : [])));
+  gitMergeBlock(f, st, dir);
+  /* --- sincronizzazione --- */
+  grp("Sincronizzazione");
   gitExtras(f, st, dir);
   // elenco file a destra
   const o = $("out"); o.textContent = "";
@@ -510,15 +528,16 @@ async function formGit(f) {
   st.entries.forEach((e) => {
     const staged = e.i !== " " && e.i !== "?", dirty = e.w !== " ";
     const row = el("div", {className: "row2"});
-    row.appendChild(el("span", {className: "pv", textContent: (e.i + e.w).replace(/ /g, "·"), style: "font-family:monospace;min-width:24px"}));
+    row.appendChild(el("span", {className: "pv", textContent: (e.i + e.w).replace(/ /g, "·"), style: "font-family:monospace;min-width:24px", title: cfStatusWord(e)}));
     row.appendChild(el("span", {className: "path", textContent: (e.conflict ? "⚠ " : "") + e.path, title: "Apri", onclick: () => openFile(join(st.root, e.path))}));
     row.appendChild(el("button", {className: "btn sm", textContent: "Diff", onclick: async () => { try { const d = await call("git_diff", {dir, path: e.path, staged: staged && !dirty ? "1" : ""}); await dialog("Diff: " + e.path, [diffNode(d)], [{label: "Chiudi", cls: "primary", value: true}], {wide: true}); } catch (er) { showMsg(er.message); } }}));
     if (dirty || e.i === "?") row.appendChild(el("button", {className: "btn sm", textContent: "+ Stage", onclick: async () => { try { await call("git_stage", {dir, paths: e.path}); } catch (er) { showMsg(er.message); } formGit(f); }}));
     if (e.conflict) gitConflictButtons(row, dir, e.path, st, f);
     if (staged) row.appendChild(el("button", {className: "btn sm", textContent: "− Unstage", onclick: async () => { try { await call("git_unstage", {dir, paths: e.path}); } catch (er) { showMsg(er.message); } formGit(f); }}));
+    if (!e.conflict && e.i !== "?" && e.i !== "A") row.appendChild(el("button", {className: "btn sm danger", textContent: "Annulla modifiche", title: "Riporta il file com'era nell'ultimo commit", onclick: () => cfDiscard(dir, st, [e.path], f)}));
     o.appendChild(row);
   });
-  if (st.entries.length) o.appendChild(el("div", {className: "row2"}, [el("button", {className: "btn sm", textContent: "Stage di tutto", onclick: async () => { try { await call("git_stage", {dir, paths: st.entries.filter((e) => !e.conflict).map((e) => e.path).join("\n")}); } catch (er) { showMsg(er.message); } formGit(f); }}), el("button", {className: "btn sm", textContent: "Aggiorna", onclick: () => formGit(f)})]));
+  if (st.entries.length) o.appendChild(el("div", {className: "row2"}, [el("button", {className: "btn sm", textContent: "Stage di tutto", onclick: async () => { try { await call("git_stage", {dir, paths: st.entries.filter((e) => !e.conflict).map((e) => e.path).join("\n")}); } catch (er) { showMsg(er.message); } formGit(f); }}), el("button", {className: "btn sm", textContent: "Metti da parte tutto…", title: "Stash: le modifiche vanno da parte e i file tornano come nell'ultimo commit", onclick: () => cfStashPush(dir, f)}), el("button", {className: "btn sm", textContent: "Aggiorna", onclick: () => formGit(f)})]));
 }
 const isAnyDirty = () => tabs.some(isDirty);
 async function reloadClean() { for (const t of tabs) if (!isDirty(t)) await reloadTab(t, true); }

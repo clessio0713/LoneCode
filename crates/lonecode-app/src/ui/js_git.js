@@ -138,7 +138,7 @@ async function openRepoLocal() {
   if (await setCwd(st.root)) openTool("git");
 }
 
-/* ---------- blocco «server remoto» nel pannello Git ---------- */
+/* ---------- gruppo «Sincronizzazione» di CodeFlow (server remoto) ---------- */
 const gitAuthor = async () => {
   const S = SET(); let n = S.gitName, e = S.gitEmail;
   if (!n || !e) {
@@ -153,7 +153,6 @@ const GIT_SEEN = new Set();
 function gitExtras(f, st, dir) {
   if (!GIT_SEEN.has(st.root)) { GIT_SEEN.add(st.root); call("repo_recent_add", {path: st.root}).catch(() => {}); }
   const refresh = async () => { await reloadClean(); formGit(f); };
-  f.appendChild(el("h4", {textContent: "Server remoto"}));
   if (st.health) f.appendChild(el("div", {className: "note", style: "color:var(--err2)", textContent: "⚠ Repository con problemi: " + st.health + ". Non modifico nulla: controlla la cartella .git."}));
   if (!st.remotes.length) {
     f.appendChild(el("div", {className: "note", textContent: "Nessun server remoto collegato: con uno puoi usare Fetch, Pull e Push."}));
@@ -165,7 +164,8 @@ function gitExtras(f, st, dir) {
       if (isAnyDirty() && (op === "pull") && !(await confirmBox(label, "Ci sono file con modifiche non salvate nell'editor: salvale prima, il pull può cambiare i file su disco.\n\nContinuare comunque?", "Continua"))) return;
       const tf = tokenField(); const params = {op, dir};
       let ex = [el("details", {}, [el("summary", {textContent: "Accesso con token"}), ...tf.nodes])];
-      if (op === "pull") { const a = await gitAuthor(); if (!a) return; params.name = a.name; params.email = a.email; }
+      let snapBox = null;
+      if (op === "pull") { const a = await gitAuthor(); if (!a) return; params.name = a.name; params.email = a.email; snapBox = cfSafetyBox(); ex.push(snapBox[1]); }
       if (op === "push") {
         let pv; try { pv = await callJ("git_push_preview", {dir}); } catch (e) { toast(e.message); return; }
         params.head = pv.head;
@@ -179,6 +179,7 @@ function gitExtras(f, st, dir) {
       let pv2; try { pv2 = await callJ("net_preview", Object.assign({}, params)); } catch (e) { toast(e.message); return; }
       const go = await dialog(label, [el("p", {textContent: "LoneCode userà Git (reale) con questo comando:"}), el("pre", {textContent: pv2.display}), ...ex, el("div", {className: "note", textContent: "Password e token non vengono salvati da LoneCode."})], [{label: "Annulla", value: false}, {label: "Conferma ed esegui", cls: "primary", value: true}], {wide: true});
       if (!go) return;
+      if (snapBox && snapBox[0].checked && !(await cfSafety(op))) return;
       Object.assign(params, tf.get()); tf.clear();
       const r = await gitNetRun(params, pv2.label); params.token = "";
       if (!r.ok) await showText(pv2.label, (r.stopped ? "Operazione annullata." : (r.text || "Operazione non riuscita.")) + "\n\n" + gitHint(r.raw), false);
@@ -194,7 +195,10 @@ function gitExtras(f, st, dir) {
       el("button", {className: "btn primary", textContent: "Push…", title: "Mostra cosa verrà inviato e chiede conferma", onclick: () => net("push", "Push")})
     ]));
   }
-  /* merge in corso / unione di rami */
+}
+/* merge in corso / unione di rami (gruppo «Rami e merge» di CodeFlow) */
+function gitMergeBlock(f, st, dir) {
+  const refresh = async () => { await reloadClean(); formGit(f); };
   if (st.merging) {
     f.appendChild(el("div", {className: "note", style: "color:var(--err2)", textContent: "Merge in corso: risolvi i conflitti (a destra), poi concludi. Oppure annulla per tornare com'eri prima."}));
     f.appendChild(el("div", {className: "row2"}, [
@@ -204,13 +208,13 @@ function gitExtras(f, st, dir) {
   } else if (st.branches.length > 1) {
     f.appendChild(el("button", {className: "btn", textContent: "Unisci un ramo in questo…", onclick: async () => {
       const sel = el("select", {}, st.branches.filter((b) => b !== st.branch).map((b) => el("option", {value: b, textContent: b})));
-      const v = await dialog("Unisci un ramo", [labelOf("Ramo da unire in «" + st.branch + "»", sel), el("div", {className: "note", textContent: "Se ci sono conflitti li risolvi tu, e puoi annullare il merge."})], [{label: "Annulla", value: null}, {label: "Unisci", cls: "primary", value: true}]);
+      const sb = cfSafetyBox();
+      const v = await dialog("Unisci un ramo", [labelOf("Ramo da unire in «" + st.branch + "»", sel), el("div", {className: "note", textContent: "Se ci sono conflitti li risolvi tu, e puoi annullare il merge."}), sb[1]], [{label: "Annulla", value: null}, {label: "Unisci", cls: "primary", value: true}]);
       if (!v) return; const a = await gitAuthor(); if (!a) return;
+      if (sb[0].checked && !(await cfSafety("merge-" + sel.value))) return;
       try { toast(await call("git_merge", {dir, name: sel.value, author: a.name, email: a.email, confirm: "1"})); } catch (e) { await showText("Merge", e.message, false); } refresh();
     }}));
   }
-  // Clona e Recenti stanno nel gruppo «Repository» in cima alla scheda Utili
-  f.appendChild(el("div", {className: "row2"}, [el("button", {className: "btn", textContent: "Cronologia…", onclick: () => gitHistory(dir)})]));
 }
 /* pulsanti per un file in conflitto */
 function gitConflictButtons(row, dir, path, st, f) {
@@ -257,13 +261,13 @@ async function remoteManage(dir, f, st) {
   if (v) remoteAdd(dir, f);
 }
 
-/* ---------- gruppo «Repository» della scheda Utili (usa le stesse funzioni di prima) ---------- */
+/* ---------- gruppo «Repository» di CodeFlow ---------- */
 function utiliRepoGroup(f) {
   f.appendChild(el("div", {className: "grp", textContent: "Repository", style: "margin:2px 0"}));
   f.appendChild(el("button", {className: "btn", textContent: "Clona repository…", title: "Scarica una repository Git (GitHub, GitLab, Bitbucket…)", onclick: () => cloneDialog()}));
   f.appendChild(el("button", {className: "btn", textContent: "Repository recenti…", onclick: () => recentReposDialog()}));
   f.appendChild(el("button", {className: "btn", textContent: "Apri repository locale…", onclick: () => openRepoLocal()}));
-  // «Altri strumenti» sta sempre in fondo (order nel contenitore flex), dopo «Gestione Git»
+  // «Altri strumenti» sta sempre in fondo (order nel contenitore flex), dopo i gruppi di CodeFlow
   f.appendChild(el("div", {style: "order:99;display:flex;flex-direction:column;gap:7px"}, [
     el("div", {className: "grp", textContent: "Altri strumenti", style: "margin:6px 0 2px"}),
     el("button", {className: "btn primary", textContent: "Strumenti: calcolatrice, unità, JSON, XML, SQL, codifiche…", title: "Strumenti per sviluppatori: tutto in locale, senza rete", onclick: () => toolsDialog()}),

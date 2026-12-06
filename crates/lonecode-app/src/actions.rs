@@ -410,6 +410,7 @@ pub fn dispatch(name: &str, p: &Params) -> Res {
             snap_guard(Path::new(dir), flag(p, "confirm_big"))?;
             lonecode_snapshot::create(Path::new(dir), &store(dir), id)
                 .map_err(|e| format!("{e:?}"))?;
+            crate::api2::hide_snapshots(Path::new(dir));
             reply(format!("Snapshot '{id}' creato."))
         }
         "snap_list" => {

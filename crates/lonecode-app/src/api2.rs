@@ -141,6 +141,11 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "git_merge_abort" => git_merge_end(p, false),
         "git_merge_continue" => git_merge_end(p, true),
         "git_resolve" => git_resolve(p),
+        "git_discard" => git_discard(p),
+        "git_stash_push" => git_stash_push(p),
+        "git_stash_list" => git_stash_list(p),
+        "git_stash_apply" => git_stash_apply(p),
+        "git_stash_drop" => git_stash_drop(p),
         "net_preview" => (|| {
             let mut q = p.clone();
             q.insert("confirm".into(), "1".into());
@@ -658,6 +663,18 @@ fn is_conflict(i: char, w: char) -> bool {
     i == 'U' || w == 'U' || (i == 'A' && w == 'A') || (i == 'D' && w == 'D')
 }
 
+/// Gli snapshot di LoneCode (`.lonecode-snapshots`) stanno dentro il progetto: se il
+/// progetto è un repository Git, vanno ignorati, altrimenti finirebbero tra i file da
+/// committare e negli stash. Si usa `.git/info/exclude` (solo su questo computer).
+pub(crate) fn hide_snapshots(dir: &Path) {
+    let has = |d: &Path| d.join(".lonecode-snapshots").is_dir();
+    let r = Repo::open(dir);
+    let Ok(top) = r.toplevel() else { return };
+    if has(dir) || has(Path::new(&top)) {
+        let _ = Repo::open(&top).exclude_locally(".lonecode-snapshots/");
+    }
+}
+
 fn git_state(p: &Params) -> Res {
     let dir = arg(p, "dir")?;
     if !Path::new(dir).is_dir() {
@@ -668,6 +685,7 @@ fn git_state(p: &Params) -> Res {
         return ok(format!(r#"{{"repo":false,"git":{}}}"#, b(git)));
     };
     let r = Repo::open(&top);
+    hide_snapshots(Path::new(dir));
     let st = r.status().map_err(|e| e.to_string())?;
     let entries: Vec<String> = st
         .iter()
@@ -788,7 +806,9 @@ fn git_merge(p: &Params) -> Res {
     let n = arg(p, "name")?;
     match r.merge(n, arg(p, "author")?, arg(p, "email")?) {
         Ok(()) => ok(format!("«{n}» unito nel ramo attuale.")),
-        Err(e) if r.merge_in_progress() => Err(format!("Il merge ha creato dei conflitti: risolvili nella scheda Git (o annulla il merge). {e}")),
+        Err(e) if r.merge_in_progress() => Err(format!(
+            "Il merge ha creato dei conflitti: risolvili in CodeFlow (o annulla il merge). {e}"
+        )),
         Err(e) => Err(e.to_string()),
     }
 }
@@ -832,6 +852,109 @@ fn git_resolve(p: &Params) -> Res {
     };
     r.resolve_with(path, ours).map_err(|e| e.to_string())?;
     ok(format!("«{path}» risolto."))
+}
+
+/// CodeFlow: annulla le modifiche locali (file come nell'ultimo commit). Solo con conferma;
+/// i file nuovi (mai salvati in un commit) vengono rifiutati: non si cancellano da qui.
+fn git_discard(p: &Params) -> Res {
+    if !flag(p, "confirm") {
+        return Err(
+            "serve la tua conferma: le modifiche non salvate in un commit andranno perse".into(),
+        );
+    }
+    let r = git_root(p)?;
+    let paths: Vec<&str> = p
+        .get("paths")
+        .map(String::as_str)
+        .unwrap_or("")
+        .lines()
+        .filter(|s| !s.is_empty())
+        .collect();
+    if paths.is_empty() {
+        return Err("nessun file indicato".into());
+    }
+    let st = r.status().map_err(|e| e.to_string())?;
+    for path in &paths {
+        match st.iter().find(|e| e.path == *path) {
+            None => return Err(format!("«{path}» non ha modifiche")),
+            Some(e) if e.index == '?' => {
+                return Err(format!("«{path}» è un file nuovo, mai salvato in un commit: non lo cancello. Se non ti serve, eliminalo tu."))
+            }
+            Some(e) if e.index == 'A' => {
+                return Err(format!("«{path}» è nuovo (solo in stage): usa «Unstage», poi eliminalo tu se non ti serve."))
+            }
+            Some(e) if is_conflict(e.index, e.worktree) => {
+                return Err(format!("«{path}» è in conflitto: usa «Tieni la mia» / «Tieni la loro» o annulla il merge."))
+            }
+            _ => {}
+        }
+    }
+    r.discard(&paths).map_err(|e| e.to_string())?;
+    ok(format!(
+        "Modifiche annullate: {} come nell'ultimo commit.",
+        if paths.len() == 1 {
+            format!("«{}» è tornato", paths[0])
+        } else {
+            format!("{} file sono tornati", paths.len())
+        }
+    ))
+}
+
+fn git_stash_push(p: &Params) -> Res {
+    let r = git_root(p)?;
+    if r.status().map_err(|e| e.to_string())?.is_empty() {
+        return Err("non ci sono modifiche da mettere da parte".into());
+    }
+    r.stash_push(
+        p.get("message").map(String::as_str).unwrap_or(""),
+        arg(p, "author")?,
+        arg(p, "email")?,
+    )
+    .map_err(|e| e.to_string())?;
+    ok("Modifiche messe da parte: i file sono tornati come nell'ultimo commit. Le riprendi da «Modifiche messe da parte».")
+}
+
+fn git_stash_list(p: &Params) -> Res {
+    let r = git_root(p)?;
+    let l = r.stash_list().map_err(|e| e.to_string())?;
+    let items: Vec<String> = l
+        .iter()
+        .map(|(i, t, d)| format!(r#"{{"index":{i},"time":{t},"desc":{}}}"#, json_str(d)))
+        .collect();
+    ok(format!("[{}]", items.join(",")))
+}
+
+fn stash_index(p: &Params) -> Result<usize, String> {
+    arg(p, "index")?
+        .parse::<usize>()
+        .ok()
+        .filter(|i| *i < 10_000)
+        .ok_or_else(|| "numero dello stash non valido".to_string())
+}
+
+fn git_stash_apply(p: &Params) -> Res {
+    let r = git_root(p)?;
+    let i = stash_index(p)?;
+    let drop = flag(p, "drop");
+    match r.stash_apply(i, drop) {
+        Ok(()) => ok(if drop {
+            "Modifiche riprese (e tolte dall'elenco).".to_string()
+        } else {
+            "Modifiche riprese (restano anche nell'elenco).".to_string()
+        }),
+        Err(e) => Err(format!(
+            "Non riesco a riprendere le modifiche (forse toccano gli stessi punti di modifiche che hai adesso: salvale in un commit o mettile da parte prima). Lo stash resta nell'elenco. {e}"
+        )),
+    }
+}
+
+fn git_stash_drop(p: &Params) -> Res {
+    if !flag(p, "confirm") {
+        return Err("serve la tua conferma: le modifiche messe da parte andranno perse".into());
+    }
+    let r = git_root(p)?;
+    r.stash_drop(stash_index(p)?).map_err(|e| e.to_string())?;
+    ok("Stash eliminato.")
 }
 
 fn git_init(p: &Params) -> Res {
@@ -1990,6 +2113,169 @@ mod tests {
         assert_eq!(
             fs::read_to_string(proj.join("a.txt")).unwrap(),
             "versione 2 IMPORTANTE"
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn codeflow_discards_changes_and_stashes_them_with_a_real_repository() {
+        if lonecode_run::find_working("git").is_none() {
+            return;
+        }
+        let (_g, d) = sandbox("codeflow");
+        let pd = d.join("repo");
+        let pds = pd.to_str().unwrap();
+        let t = |name: &str, kv: &[(&str, &str)]| {
+            handle(name, &params(kv))
+                .expect("azione nota")
+                .map(|r| r.text)
+        };
+        fs::create_dir_all(&pd).unwrap();
+        t("git_init", &[("dir", pds), ("confirm", "1")]).unwrap();
+        fs::write(pd.join("a.txt"), "uno\n").unwrap();
+        t("git_stage", &[("dir", pds), ("paths", "a.txt")]).unwrap();
+        t(
+            "git_commit",
+            &[
+                ("dir", pds),
+                ("message", "primo"),
+                ("name", "T"),
+                ("email", "t@e.com"),
+            ],
+        )
+        .unwrap();
+        // annulla modifiche: serve conferma, rifiuta i file nuovi, rimette il file del commit
+        fs::write(pd.join("a.txt"), "cambiato\n").unwrap();
+        fs::write(pd.join("nuovo.txt"), "mio\n").unwrap();
+        assert!(t("git_discard", &[("dir", pds), ("paths", "a.txt")])
+            .unwrap_err()
+            .contains("conferma"));
+        assert!(t(
+            "git_discard",
+            &[("dir", pds), ("paths", "nuovo.txt"), ("confirm", "1")]
+        )
+        .unwrap_err()
+        .contains("file nuovo"));
+        assert!(pd.join("nuovo.txt").exists());
+        t("git_stage", &[("dir", pds), ("paths", "a.txt")]).unwrap();
+        t(
+            "git_discard",
+            &[("dir", pds), ("paths", "a.txt"), ("confirm", "1")],
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(pd.join("a.txt")).unwrap(), "uno\n");
+        assert!(t(
+            "git_discard",
+            &[("dir", pds), ("paths", "a.txt"), ("confirm", "1")]
+        )
+        .unwrap_err()
+        .contains("non ha modifiche"));
+        // stash: mette da parte anche i file nuovi, li riprende, si elimina solo con conferma
+        fs::write(pd.join("a.txt"), "lavoro a metà\n").unwrap();
+        t(
+            "git_stash_push",
+            &[
+                ("dir", pds),
+                ("message", "prova"),
+                ("author", "T"),
+                ("email", "t@e.com"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(pd.join("a.txt")).unwrap(), "uno\n");
+        assert!(!pd.join("nuovo.txt").exists());
+        let l = call("git_stash_list", &[("dir", pds)]).unwrap();
+        assert_eq!(l.as_array().unwrap().len(), 1);
+        assert!(s(l.idx(0).unwrap(), "desc").contains("prova"));
+        assert!(t(
+            "git_stash_push",
+            &[("dir", pds), ("author", "T"), ("email", "t@e.com")]
+        )
+        .unwrap_err()
+        .contains("non ci sono"));
+        t("git_stash_apply", &[("dir", pds), ("index", "0")]).unwrap();
+        assert_eq!(
+            fs::read_to_string(pd.join("a.txt")).unwrap(),
+            "lavoro a metà\n"
+        );
+        assert_eq!(fs::read_to_string(pd.join("nuovo.txt")).unwrap(), "mio\n");
+        assert_eq!(
+            call("git_stash_list", &[("dir", pds)])
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            1,
+            "apply lo lascia nell'elenco"
+        );
+        assert!(t("git_stash_drop", &[("dir", pds), ("index", "0")])
+            .unwrap_err()
+            .contains("conferma"));
+        assert!(t("git_stash_apply", &[("dir", pds), ("index", "x")])
+            .unwrap_err()
+            .contains("non valido"));
+        t(
+            "git_stash_drop",
+            &[("dir", pds), ("index", "0"), ("confirm", "1")],
+        )
+        .unwrap();
+        assert!(call("git_stash_list", &[("dir", pds)])
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .is_empty());
+        // pop: riprende e toglie
+        t(
+            "git_stash_push",
+            &[("dir", pds), ("author", "T"), ("email", "t@e.com")],
+        )
+        .unwrap();
+        t(
+            "git_stash_apply",
+            &[("dir", pds), ("index", "0"), ("drop", "1")],
+        )
+        .unwrap();
+        assert!(call("git_stash_list", &[("dir", pds)])
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            fs::read_to_string(pd.join("a.txt")).unwrap(),
+            "lavoro a metà\n"
+        );
+        // gli snapshot dentro il repository vengono ignorati (solo .git/info/exclude)
+        fs::create_dir_all(pd.join(".lonecode-snapshots").join("x")).unwrap();
+        fs::write(pd.join(".lonecode-snapshots").join("x").join("f"), "copia").unwrap();
+        let st = call("git_state", &[("dir", pds)]).unwrap();
+        let paths: Vec<String> = st
+            .get("entries")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| s(e, "path"))
+            .collect();
+        assert!(
+            paths.iter().all(|p| !p.contains(".lonecode-snapshots")),
+            "{paths:?}"
+        );
+        assert!(
+            fs::read_to_string(pd.join(".git").join("info").join("exclude"))
+                .unwrap()
+                .contains(".lonecode-snapshots/")
+        );
+        assert!(
+            !pd.join(".gitignore").exists(),
+            "il progetto non viene modificato"
+        );
+        call("git_state", &[("dir", pds)]).unwrap();
+        assert_eq!(
+            fs::read_to_string(pd.join(".git").join("info").join("exclude"))
+                .unwrap()
+                .matches(".lonecode-snapshots/")
+                .count(),
+            1
         );
         let _ = fs::remove_dir_all(&d);
     }

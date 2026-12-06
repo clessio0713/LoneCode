@@ -1,4 +1,4 @@
-/* ===================== Punto 12: strumenti per sviluppatori (scheda Utili) =====================
+/* ===================== Punto 12: strumenti per sviluppatori (scheda CodeFlow, gruppo Altri strumenti) =====================
    Tutto gira dentro LoneCode, senza rete e senza eseguire codice: niente eval. */
 
 /* ---------- Calcolatrice: parser vero (precedenza, parentesi, funzioni), niente eval ---------- */

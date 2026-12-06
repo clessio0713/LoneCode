@@ -490,6 +490,107 @@ impl Repo {
         self.git(&["add", "--", path]).map(|_| ())
     }
 
+    /// Fa ignorare a Git un percorso SOLO su questo computer (`.git/info/exclude`, non
+    /// `.gitignore`: il progetto non cambia). Restituisce vero se la riga è stata aggiunta.
+    pub fn exclude_locally(&self, pattern: &str) -> Result<bool, GitError> {
+        if pattern.is_empty() || pattern.contains('\n') || pattern.contains('\0') {
+            return Err(GitError::InvalidArgument(pattern.to_string()));
+        }
+        let rel = self
+            .git(&["rev-parse", "--git-path", "info/exclude"])?
+            .stdout
+            .trim()
+            .to_string();
+        let file = self.path.join(rel);
+        let old = std::fs::read_to_string(&file).unwrap_or_default();
+        if old.lines().any(|l| l.trim() == pattern) {
+            return Ok(false);
+        }
+        if let Some(d) = file.parent() {
+            std::fs::create_dir_all(d).map_err(|e| GitError::Run(RunError::Spawn(e)))?;
+        }
+        let mut text = old;
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(pattern);
+        text.push('\n');
+        std::fs::write(&file, text).map_err(|e| GitError::Run(RunError::Spawn(e)))?;
+        Ok(true)
+    }
+
+    /// Annulla le modifiche locali dei file indicati: indice e file su disco tornano come
+    /// nell'ultimo commit (HEAD). Solo file già nel repository: i file nuovi non vengono
+    /// mai cancellati.
+    pub fn discard(&self, paths: &[&str]) -> Result<(), GitError> {
+        let mut args = vec!["restore", "--source=HEAD", "--staged", "--worktree", "--"];
+        for p in paths {
+            args.push(safe_name(p)?);
+        }
+        if args.len() == 5 {
+            return Err(GitError::InvalidArgument(String::new()));
+        }
+        self.git(&args).map(|_| ())
+    }
+
+    /// Mette da parte le modifiche locali (anche i file nuovi) in uno «stash».
+    pub fn stash_push(
+        &self,
+        message: &str,
+        author_name: &str,
+        author_email: &str,
+    ) -> Result<(), GitError> {
+        let name = format!("user.name={author_name}");
+        let email = format!("user.email={author_email}");
+        let msg = if message.trim().is_empty() {
+            "LoneCode"
+        } else {
+            message.trim()
+        };
+        if msg.contains('\0') || msg.contains('\n') {
+            return Err(GitError::InvalidArgument(msg.to_string()));
+        }
+        self.git(&[
+            "-c",
+            &name,
+            "-c",
+            &email,
+            "stash",
+            "push",
+            "--include-untracked",
+            "-m",
+            msg,
+        ])
+        .map(|_| ())
+    }
+
+    /// Stash salvati: (numero, timestamp unix, descrizione), dal più recente.
+    pub fn stash_list(&self) -> Result<Vec<(usize, i64, String)>, GitError> {
+        let out = self.git(&["stash", "list", "--format=%ct%x09%gs"])?;
+        Ok(out
+            .stdout
+            .lines()
+            .enumerate()
+            .filter_map(|(i, l)| {
+                let (t, d) = l.split_once('\t')?;
+                Some((i, t.parse().ok()?, d.to_string()))
+            })
+            .collect())
+    }
+
+    /// Riprende uno stash. Con `drop` lo toglie dall'elenco se è stato applicato senza conflitti.
+    pub fn stash_apply(&self, index: usize, drop: bool) -> Result<(), GitError> {
+        let r = format!("stash@{{{index}}}");
+        self.git(&["stash", if drop { "pop" } else { "apply" }, &r])
+            .map(|_| ())
+    }
+
+    /// Elimina uno stash (le sue modifiche vanno perse).
+    pub fn stash_drop(&self, index: usize) -> Result<(), GitError> {
+        let r = format!("stash@{{{index}}}");
+        self.git(&["stash", "drop", &r]).map(|_| ())
+    }
+
     /// Controlla che il repository sia leggibile (`git fsck` veloce sulla struttura). Ritorna il problema, se c'è.
     pub fn health(&self) -> Option<String> {
         match self.git(&["rev-parse", "--git-dir"]) {

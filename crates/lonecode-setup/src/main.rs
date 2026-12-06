@@ -379,7 +379,7 @@ fn install(exe: &Path, args: &[String]) -> i32 {
     0
 }
 
-const COMPILERS_HINT: &str = "I compilatori (Python, C/C++, Java, Rust…) non sono dentro l'installatore: LoneCode li installa quando vuoi, con la finestra «Installa compilatori» (menu Utili). Ogni linguaggio è una casella: scegli tu cosa installare, niente parte senza la tua conferma.";
+const COMPILERS_HINT: &str = "I compilatori (Python, C/C++, Java, Rust…) non sono dentro l'installatore: LoneCode li installa quando vuoi, con la finestra «Installa compilatori» (scheda CodeFlow). Ogni linguaggio è una casella: scegli tu cosa installare, niente parte senza la tua conferma.";
 
 /// Crea `LoneCode.lnk` nella cartella speciale indicata e ne ritorna il percorso.
 fn shortcut(folder: &str, target: &Path, workdir: &Path) -> Option<PathBuf> {

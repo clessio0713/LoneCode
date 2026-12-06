@@ -351,19 +351,35 @@ fn install(exe: &Path, args: &[String]) -> i32 {
     }
     // da amministratore non si avvia LoneCode (girerebbe con privilegi elevati)
     if has(args, "--elevated") {
-        ui::info(&title, &done);
-    } else if ui::ask(
+        ui::info(&title, &format!("{done}\n\n{COMPILERS_HINT}"));
+        return 0;
+    }
+    match ui::ask(
         &title,
         "Installazione completata",
-        &done,
-        &["Avvia LoneCode", "Chiudi"],
+        &format!("{done}\n\n{COMPILERS_HINT}"),
+        &[
+            "Avvia LoneCode",
+            "Avvia LoneCode e installa i compilatori",
+            "Chiudi",
+        ],
         false,
-    ) == Some(0)
-    {
-        let _ = Command::new(&app).current_dir(&dest).spawn();
+    ) {
+        Some(0) => {
+            let _ = Command::new(&app).current_dir(&dest).spawn();
+        }
+        Some(1) => {
+            let _ = Command::new(&app)
+                .arg("--compilatori")
+                .current_dir(&dest)
+                .spawn();
+        }
+        _ => {}
     }
     0
 }
+
+const COMPILERS_HINT: &str = "I compilatori (Python, C/C++, Java, Rust…) non sono dentro l'installatore: LoneCode li installa quando vuoi, con la finestra «Installa compilatori» (menu Utili). Ogni linguaggio è una casella: scegli tu cosa installare, niente parte senza la tua conferma.";
 
 /// Crea `LoneCode.lnk` nella cartella speciale indicata e ne ritorna il percorso.
 fn shortcut(folder: &str, target: &Path, workdir: &Path) -> Option<PathBuf> {
@@ -389,6 +405,33 @@ fn shortcut(folder: &str, target: &Path, workdir: &Path) -> Option<PathBuf> {
 }
 
 // ---------------------------------------------------------- disinstallazione
+
+/// `%LOCALAPPDATA%\\LoneCode\\compilatori`, solo se è davvero la cartella dei
+/// compilatori di LoneCode (contiene `percorsi.txt`).
+fn portable_compilers() -> Option<PathBuf> {
+    let c = lonecode_run::bundled::user_root()?;
+    let ok = c.ends_with(Path::new("LoneCode").join(lonecode_run::bundled::DIR_NAME))
+        && c.join(lonecode_run::bundled::MANIFEST).is_file();
+    ok.then_some(c)
+}
+
+fn dir_size(d: &Path) -> u64 {
+    let mut total = 0;
+    let mut stack = vec![d.to_path_buf()];
+    while let Some(p) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&p) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            match e.file_type() {
+                Ok(t) if t.is_dir() => stack.push(e.path()),
+                Ok(t) if t.is_file() => total += e.metadata().map(|m| m.len()).unwrap_or(0),
+                _ => {}
+            }
+        }
+    }
+    total
+}
 
 fn uninstall(exe: &Path, args: &[String]) -> i32 {
     let title = "Disinstalla LoneCode";
@@ -498,6 +541,29 @@ fn uninstall(exe: &Path, args: &[String]) -> i32 {
         ));
     }
     msg.push_str("\nI tuoi progetti e le tue impostazioni non sono stati toccati (restano in %APPDATA%\\LoneCode e %LOCALAPPDATA%\\LoneCode: se non ti servono più puoi cancellarle a mano).");
+    // compilatori portatili scaricati da LoneCode: solo se lo chiedi
+    if let Some(c) = portable_compilers() {
+        let mb = dir_size(&c) / (1024 * 1024);
+        let remove = match arg_val(args, "--compilatori") {
+            Some(v) => v == "1",
+            None if auto => false,
+            None => ui::ask(title, "Togliere anche i compilatori scaricati da LoneCode?", &format!("Nella cartella «{}» ci sono i compilatori in versione portatile che LoneCode ha scaricato (circa {mb} MB). Se scegli SI la cartella viene cancellata. I compilatori installati con winget restano: si tolgono da Impostazioni → App.", c.display()), &["SI", "NO"], false) == Some(0),
+        };
+        if remove {
+            match std::fs::remove_dir_all(&c) {
+                Ok(()) => msg.push_str(&format!("\nCompilatori portatili tolti ({mb} MB).")),
+                Err(e) => msg.push_str(&format!(
+                    "\nNon riesco a togliere «{}»: {e}. Puoi cancellarla a mano.",
+                    c.display()
+                )),
+            }
+        } else {
+            msg.push_str(&format!(
+                "\nI compilatori portatili restano in «{}».",
+                c.display()
+            ));
+        }
+    }
     if !p.skipped.is_empty() {
         msg.push_str(&format!(
             "\n\nRighe dell'elenco ignorate per sicurezza: {}",

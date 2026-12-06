@@ -6,6 +6,7 @@ pub mod api2;
 pub mod catalog;
 pub mod catinfo;
 pub mod checker;
+pub mod compilers;
 pub mod cross;
 pub mod deplist;
 pub mod docgen;

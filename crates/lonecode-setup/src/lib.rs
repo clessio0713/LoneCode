@@ -35,6 +35,8 @@ pub const PAYLOAD: &[&str] = &[
     "lonecode.exe",
     "README.md",
     "GUIDA-AGGIORNAMENTI.md",
+    // punto 21: terminale con LoneCode (e i suoi compilatori) nel PATH
+    "lonecode-terminale.bat",
 ];
 
 /// Estensioni che Windows ESEGUE con il doppio clic: LoneCode non si registra mai

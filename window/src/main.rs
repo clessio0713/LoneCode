@@ -46,6 +46,9 @@ fn wait_until(flag: &AtomicBool) {
 }
 
 fn main() {
+    // Compilatori portatili di LoneCode (cartelle «compilatori»): nel PATH di questo
+    // processo prima di avviare qualunque thread, così Esegui e il terminale li vedono.
+    lonecode_app::compilers::startup();
     // Se LoneCode è già aperto, i file vanno a quella finestra e questo processo esce.
     let Some(files) = lonecode_app::instance::startup() else {
         return;

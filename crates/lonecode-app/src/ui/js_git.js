@@ -268,6 +268,7 @@ function utiliRepoGroup(f) {
     el("div", {className: "grp", textContent: "Altri strumenti", style: "margin:6px 0 2px"}),
     el("button", {className: "btn primary", textContent: "Strumenti: calcolatrice, unità, JSON, XML, SQL, codifiche…", title: "Strumenti per sviluppatori: tutto in locale, senza rete", onclick: () => toolsDialog()}),
     el("button", {className: "btn", textContent: "Dipendenze del progetto…", title: "Elenco dai file Cargo.toml, package.json, requirements.txt, go.mod, .csproj… e comandi per installarle o aggiornarle (con conferma)", onclick: () => depsDialog()}),
+    el("button", {className: "btn", textContent: "Installa compilatori…", title: "Python, C/C++, Java, Rust, C#… una casella per linguaggio, installati solo con la tua conferma", onclick: () => compilersInstallDialog(false)}),
     el("button", {className: "btn", textContent: "Crea programma…", title: "Compila il file aperto in versione Release e prepara una cartella da distribuire, con le DLL necessarie", onclick: () => packageDialog()}),
     el("button", {className: "btn", textContent: "Aggiornamenti…", title: "Controlla, scarica e installa nuove versioni di LoneCode (solo quando lo chiedi)", onclick: () => updateDialog()})]));
 }

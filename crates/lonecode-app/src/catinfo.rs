@@ -23,13 +23,10 @@ fn doc_type(cat: &str) -> &'static str {
 
 /// Voce di «Compilatori e interpreti» da cui installare lo strumento.
 fn install_entry(lang: &str) -> Option<&'static crate::setup::Entry> {
-    let key = match lang {
-        "C" | "C++" | "Fortran" => "C/C++",
-        "C#" | "F#" | "Visual Basic" => "C#/.NET",
-        "JavaScript" | "JSX" | "TypeScript" | "TSX" => "Node.js",
-        other => other,
-    };
-    crate::setup::CATALOG.iter().find(|e| e.language == key)
+    crate::setup::CATALOG
+        .iter()
+        .find(|e| e.covers.contains(&lang))
+        .or_else(|| crate::setup::find(lang))
 }
 
 fn tools_json(names: &[&str]) -> (String, Vec<String>) {

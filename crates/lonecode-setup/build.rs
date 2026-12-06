@@ -16,12 +16,13 @@ fn main() {
 /// programmi già compilati, questi vengono INCORPORATI in LoneCode-Setup.exe, che
 /// allora basta da solo (niente cartella, niente compilazione per chi installa).
 fn payload() {
-    const NAMES: [&str; 5] = [
+    const NAMES: [&str; 6] = [
         "LoneCode-App.exe",
         "LoneCode-IDE.exe",
         "lonecode.exe",
         "README.md",
         "GUIDA-AGGIORNAMENTI.md",
+        "lonecode-terminale.bat",
     ];
     println!("cargo:rerun-if-env-changed=LONECODE_PAYLOAD_DIR");
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("payload.rs");

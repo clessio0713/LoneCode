@@ -17,6 +17,7 @@ const USAGE: &str = "LoneCode v.{VERSION}
 Uso:
   lonecode --version                          mostra la versione
   lonecode toolchains
+  lonecode compilatori [--cmd]                compilatori portatili di LoneCode (--cmd: righe «set» per cmd.exe)
   lonecode setup [--install]                  linguaggi mancanti (--install: winget, solo Windows)
   lonecode scan <cartella>                    esce con 1 se trova credenziali
   lonecode search <cartella> <testo> [-i] [-w]  -i ignora maiuscole, -w parola intera
@@ -62,6 +63,40 @@ fn run(args: &[String]) -> Result<u8, String> {
     match a.as_slice() {
         ["--version"] | ["-V"] | ["version"] => {
             println!("LoneCode v.{VERSION}");
+            Ok(0)
+        }
+        ["compilatori"] => {
+            let a = lonecode_run::bundled::last();
+            if a.roots.is_empty() {
+                println!("Nessuna cartella «compilatori» con percorsi.txt (cercate: accanto a lonecode.exe e in %LOCALAPPDATA%\\LoneCode).");
+                return Ok(0);
+            }
+            for r in &a.roots {
+                println!("cartella: {}", r.display());
+            }
+            println!("linguaggi: {}", a.langs.join(", "));
+            for d in &a.dirs {
+                println!("PATH  {}", d.display());
+            }
+            for (k, v) in &a.envs {
+                println!("{k}={}", v.display());
+            }
+            for r in &a.rejected {
+                println!("ignorato: {r}");
+            }
+            Ok(0)
+        }
+        ["compilatori", "--cmd"] => {
+            // per lonecode-terminale.bat: il PATH di questo processo contiene già le cartelle
+            let a = lonecode_run::bundled::last();
+            if !a.dirs.is_empty() {
+                if let Some(p) = std::env::var_os("PATH") {
+                    println!("set \"PATH={}\"", p.to_string_lossy());
+                }
+            }
+            for (k, v) in &a.envs {
+                println!("set \"{k}={}\"", v.display());
+            }
             Ok(0)
         }
         ["toolchains"] => {
@@ -212,10 +247,7 @@ fn run(args: &[String]) -> Result<u8, String> {
 }
 
 fn installed_languages() -> Vec<(&'static str, PathBuf)> {
-    lonecode_run::detect_toolchains()
-        .into_iter()
-        .map(|t| (t.language, t.path))
-        .collect()
+    setup::found_all()
 }
 
 fn setup_status() -> u8 {
@@ -299,6 +331,8 @@ fn setup_install() -> Result<u8, String> {
 }
 
 fn main() -> ExitCode {
+    // compilatori portatili di LoneCode (cartelle «compilatori» con percorsi.txt)
+    lonecode_run::bundled::apply(&lonecode_run::bundled::default_roots());
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = run(&args);
     // Su Windows, con il doppio clic la finestra si chiuderebbe subito: senza

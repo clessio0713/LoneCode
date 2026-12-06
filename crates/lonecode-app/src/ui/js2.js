@@ -705,5 +705,5 @@ async function compilersDialog() {
     if (custom === "1") side.appendChild(el("button", {className: "btn sm", textContent: "Rimuovi", onclick: async (ev) => { ev.stopPropagation(); await api("lang_remove", {name}); await loadLogo(); compilersDialog(); }}));
     row.appendChild(side); box.appendChild(row);
   });
-  await dialog("Compilatori e interpreti", [el("pre", {textContent: r1 + "\n\n" + r2}), confL, box, el("button", {className: "btn sm", textContent: "Aggiungi linguaggio…", onclick: async () => { await customLangDialog(); compilersDialog(); }}), el("div", {className: "note", textContent: "Nulla viene installato senza che tu spunti la conferma e premi «Installa»."})], [{label: "Chiudi", cls: "primary", value: true}], {wide: true});
+  await dialog("Compilatori e interpreti", [el("pre", {textContent: r1 + "\n\n" + r2}), confL, box, el("button", {className: "btn sm", textContent: "Installa più linguaggi insieme…", onclick: () => compilersInstallDialog(false)}), el("button", {className: "btn sm", textContent: "Aggiungi linguaggio…", onclick: async () => { await customLangDialog(); compilersDialog(); }}), el("div", {className: "note", textContent: "Nulla viene installato senza che tu spunti la conferma e premi «Installa»."})], [{label: "Chiudi", cls: "primary", value: true}], {wide: true});
 }

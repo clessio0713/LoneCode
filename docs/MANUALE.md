@@ -63,6 +63,7 @@ Il programma è sempre lo stesso: cambiano solo cosa si vede e quanto aiuto arri
 - **Configurazione di esecuzione** (palette «Esegui: configurazione…»): argomenti, cartella di lavoro, variabili d'ambiente per quel file; si salva nel progetto.
 - **Compila (Debug / Release)** per C, C++, Rust e Go (Ctrl+Maiusc+B per Debug): il programma va in `build\debug` o `build\release`. Gli errori finiscono nel pannello Problemi.
 - **Compilatori e interpreti** (palette): mostra cosa è installato e, con la tua conferma, installa quello che manca.
+- **Installa compilatori** (Utili, o la palette): una casella per ogni linguaggio. Quelli che ci sono già hanno ✓. Scegli, spunta la conferma e premi **Installa**: i linguaggi arrivano uno alla volta (con winget, oppure in versione portatile dal sito ufficiale, controllata con SHA-256) e alla fine vedi cosa è andato bene. Le versioni portatili stanno nella cartella `compilatori` e LoneCode le usa senza installarle in Windows.
 - **Crea programma** (Utili → Crea programma…): prepara la cartella `dist\Nome` con il programma e le librerie che gli servono, da copiare su un altro PC; anche per Linux e Mac quando il linguaggio lo permette. Il file `pacchetto-info.txt` spiega come avviarlo e cosa manca.
 - **Anteprima HTML** (pannello Anteprima): la pagina si aggiorna mentre scrivi; gira isolata e non può leggere i tuoi file.
 
@@ -130,7 +131,8 @@ Pannello **Laboratorio** a destra. Gli esercizi stanno in una raccolta (file `.l
 - **Installare:** `LoneCode-Setup.exe` installa in `C:\Program Files\LoneCode` o nella cartella che scegli, con collegamento nel menu Start e, se vuoi, sul desktop e «Apri con LoneCode» per i file di codice.
 - **Aggiornamenti** (Utili → Aggiornamenti…): controllo solo quando lo chiedi (o all'avvio, se lo accendi); il pacchetto si installa solo se la sua impronta SHA-256 è corretta, dopo una copia di sicurezza, e se la nuova versione non parte LoneCode torna alla precedente. Se LoneCode è installato con l'installatore (o in Programmi), l'aggiornamento scarica e verifica l'installatore nuovo e lo avvia dopo la tua conferma. «Salta questa versione» evita l'avviso per quella versione; al primo avvio della versione nuova compaiono le novità. Progetti e impostazioni non vengono toccati.
 - **Modalità portatile:** un file vuoto `portable.txt` accanto al programma fa salvare impostazioni e dati nella cartella `dati` accanto all'exe (per esempio su una chiavetta).
-- **Disinstallare:** Pannello di controllo → Programmi → LoneCode, oppure `Uninstall.exe`. Vengono tolti solo i file installati; i tuoi progetti e le impostazioni restano.
+- **Disinstallare:** Pannello di controllo → Programmi → LoneCode, oppure `Uninstall.exe`. Vengono tolti solo i file installati; i tuoi progetti e le impostazioni restano. Se LoneCode ha scaricato compilatori portatili, ti chiede se togliere anche quelli. I compilatori installati con winget si tolgono da Impostazioni → App.
+- **LoneCode completo:** la versione in più parti (`LoneCode-completo-parte1.zip`, `parte2.zip`…) contiene già i compilatori portatili: estrai tutte le parti nella stessa cartella e avvia `LoneCode-App.exe`.
 - **Aprire file da Esplora file:** «Apri con LoneCode»; se LoneCode è già aperto il file va nella stessa finestra. I file vengono solo aperti, mai eseguiti.
 
 ## Privacy e sicurezza

@@ -91,46 +91,65 @@ fn read_text(path: &str) -> Result<String, String> {
 }
 
 fn installed() -> Vec<(&'static str, PathBuf)> {
-    lonecode_run::detect_toolchains()
-        .into_iter()
-        .map(|t| (t.language, t.path))
-        .collect()
+    setup::found_all()
 }
 
-/// Installa un linguaggio del catalogo con winget. Solo Windows, solo ID del
-/// catalogo, solo dopo conferma esplicita (`confirm=1`).
+/// Installa un linguaggio: con winget (Windows), oppure in versione portatile con
+/// `scarica-compilatori.ps1` (solo i linguaggi del catalogo). Solo dopo conferma
+/// esplicita (`confirm=1`).
 fn lang_install(p: &Params) -> Res {
     let name = arg(p, "lang")?;
     let custom = userlangs::file()
         .map(|f| userlangs::load(&f))
         .unwrap_or_default();
-    let (language, winget, manual): (String, Option<String>, String) =
-        match setup::CATALOG.iter().find(|e| e.language == name) {
-            Some(e) => (
-                e.language.into(),
-                e.winget.map(String::from),
-                e.manual.into(),
-            ),
-            None => {
-                let c = custom
-                    .iter()
-                    .find(|c| c.name == name)
-                    .ok_or("linguaggio non presente nell'elenco")?;
-                (
-                    c.name.clone(),
-                    Some(c.winget.clone()).filter(|w| !w.is_empty()),
-                    if c.url.is_empty() {
-                        "il sito ufficiale del linguaggio".into()
-                    } else {
-                        c.url.clone()
-                    },
-                )
+    enum How {
+        Winget(String),
+        Script(&'static str),
+        Manual,
+    }
+    let (language, method, manual): (String, How, String) = match setup::find(name) {
+        Some(e) => (
+            e.language.into(),
+            match e.method() {
+                setup::Method::Winget(id) => How::Winget(id.into()),
+                setup::Method::Script(k) => How::Script(k),
+                setup::Method::Manual => How::Manual,
+            },
+            e.manual.into(),
+        ),
+        None => {
+            let c = custom
+                .iter()
+                .find(|c| c.name == name)
+                .ok_or("linguaggio non presente nell'elenco")?;
+            let manual = if c.url.is_empty() {
+                "il sito ufficiale del linguaggio".to_string()
+            } else {
+                c.url.clone()
+            };
+            if c.winget.is_empty() {
+                return Err(format!(
+                    "{} non si installa con winget: scaricalo da {manual}",
+                    c.name
+                ));
             }
-        };
-    let Some(id) = winget.as_deref() else {
-        return Err(format!(
-            "{language} non si installa con winget: scaricalo da {manual}"
-        ));
+            // l'ID personale è stato controllato quando il linguaggio è stato aggiunto
+            (c.name.clone(), How::Winget(c.winget.clone()), manual)
+        }
+    };
+    let id = match method {
+        How::Manual => {
+            return Err(format!(
+                "{language} non si installa da LoneCode: scaricalo da {manual}"
+            ))
+        }
+        How::Script(key) => {
+            if !flag(p, "confirm") {
+                return Err(format!("serve la tua conferma: LoneCode scaricherà {language} dal sito ufficiale (versione portatile, controllata con SHA-256) nella cartella {}", crate::compilers::install_root().map_or("compilatori".into(), |d| d.display().to_string())));
+            }
+            return crate::compilers::install_script(&language, key).and_then(reply);
+        }
+        How::Winget(id) => id,
     };
     if !flag(p, "confirm") {
         return Err(format!("serve la tua conferma: verrà eseguito «winget install -e --id {id}», che scarica e installa software"));
@@ -142,7 +161,7 @@ fn lang_install(p: &Params) -> Res {
     }
     // L'ambiente viene svuotato dal runner: winget ha bisogno di queste variabili.
     let env = crate::runner::host_env();
-    let args = setup::winget_args(id);
+    let args = setup::winget_args(&id);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let cfg = lonecode_run::RunConfig {
         timeout: std::time::Duration::from_secs(30 * 60),
@@ -151,32 +170,39 @@ fn lang_install(p: &Params) -> Res {
     };
     let out = lonecode_run::run("winget", &args, &cfg).map_err(|e| match e {
         lonecode_run::RunError::Spawn(_) => {
-            "winget non trovato: è incluso in Windows 10/11 aggiornato (App Installer)".to_string()
+            "winget non trovato: è incluso in Windows 10/11 aggiornato (App Installer). Puoi anche scaricare il linguaggio dal sito ufficiale.".to_string()
         }
         lonecode_run::RunError::Wait(e) => e.to_string(),
     })?;
-    let tail = |t: &str| {
-        t.lines()
-            .rev()
-            .take(15)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
+    let tail = |t: &str| crate::compilers::tail(t, 15);
     if out.timed_out {
         return Err("winget ha impiegato più di 30 minuti ed è stato fermato".into());
     }
-    if out.exit_code == Some(0) {
+    // winget: 0 = installato; -1978335189 (0x8A15002B) = già installato, niente da aggiornare
+    if out.exit_code == Some(0) || out.exit_code == Some(-1978335189) {
+        lonecode_run::bundled::refresh_path_from_registry();
+        crate::compilers::append_known_dirs();
+        let seen = crate::compilers::detected(&language);
         reply(format!(
-            "{language} installato. Riapri LoneCode per fargli vedere il nuovo PATH.\n{}",
+            "{language} installato.{}\n{}",
+            if seen {
+                " LoneCode lo trova già: puoi usarlo subito."
+            } else {
+                " Se LoneCode non lo vede ancora, chiudi e riapri LoneCode (alcuni installatori aggiornano il PATH solo dopo)."
+            },
             tail(&out.stdout)
         ))
     } else {
         Err(format!(
-            "winget non è riuscito (codice {:?}):\n{}{}",
-            out.exit_code,
+            "winget non è riuscito (codice {}){}:\n{}{}",
+            out.exit_code.map_or("sconosciuto".to_string(), |c| c.to_string()),
+            match out.exit_code {
+                // 0x8A150014: nessun pacchetto con quell'ID
+                Some(-1978335212) => ": winget non trova il pacchetto (forse ha cambiato nome): usa il sito ufficiale",
+                // annullato (anche il no all'autorizzazione di amministratore)
+                Some(1602) | Some(1223) => ": installazione annullata",
+                _ => "",
+            },
             tail(&out.stdout),
             tail(&out.stderr)
         ))
@@ -298,7 +324,7 @@ pub fn dispatch(name: &str, p: &Params) -> Res {
                         e.language,
                         u8::from(path.is_some()),
                         path.unwrap_or_default(),
-                        e.winget.unwrap_or(""),
+                        e.winget.or(e.script.map(|_| "portatile")).unwrap_or(""),
                         e.manual
                     )
                 })
@@ -719,16 +745,19 @@ mod tests {
         let py = t.lines().find(|l| l.starts_with("Python\t")).unwrap();
         let f: Vec<&str> = py.split('\t').collect();
         assert_eq!(f.len(), 5);
-        assert_eq!(f[3], "Python.Python.3.12");
+        assert_eq!(f[3], "Python.Python.3.13");
         assert!(f[4].starts_with("https://"));
-        assert!(
+        let col = |lang: &str| {
             t.lines()
-                .find(|l| l.starts_with("Kotlin\t"))
+                .find(|l| l.starts_with(&format!("{lang}\t")))
                 .unwrap()
                 .split('\t')
                 .nth(3)
-                == Some("")
-        );
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(col("Kotlin"), "portatile");
+        assert_eq!(col("Haskell"), "");
     }
 
     #[test]
@@ -736,7 +765,11 @@ mod tests {
         let err = |kv: &[(&str, &str)]| dispatch("lang_install", &params(kv)).unwrap_err();
         assert!(err(&[]).contains("manca il parametro"));
         assert!(err(&[("lang", "Cobol"), ("confirm", "1")]).contains("non presente"));
-        assert!(err(&[("lang", "Kotlin"), ("confirm", "1")]).contains("scaricalo da"));
+        assert!(err(&[("lang", "Haskell"), ("confirm", "1")]).contains("scaricalo da"));
+        assert!(err(&[("lang", "Kotlin")]).contains("serve la tua conferma"));
+        if !cfg!(windows) {
+            assert!(err(&[("lang", "Kotlin"), ("confirm", "1")]).contains("solo su Windows"));
+        }
         assert!(err(&[("lang", "Python")]).contains("conferma"));
         if !cfg!(windows) {
             assert!(err(&[("lang", "Python"), ("confirm", "1")]).contains("solo su Windows"));
@@ -815,9 +848,9 @@ mod tests {
         let f = d.join("cfg").join("linguaggi.cfg");
         assert!(lang_add(
             &params(&[
-                ("name", "Nim"),
-                ("program", "nim"),
-                ("url", "https://nim-lang.org")
+                ("name", "Gleam"),
+                ("program", "gleam"),
+                ("url", "https://gleam.run")
             ]),
             Some(&f)
         )

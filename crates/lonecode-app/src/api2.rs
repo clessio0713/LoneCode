@@ -168,6 +168,9 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         n if n.starts_with("doc_") => {
             return crate::docgen::api(n, p).map(|r| r.map(|text| Reply { text }))
         }
+        n if n.starts_with("comp_") => {
+            return crate::compilers::api(n, p).map(|r| r.map(|text| Reply { text }))
+        }
         n if n.starts_with("vis_") => {
             return crate::visual::api(n, p).map(|r| r.map(|text| Reply { text }))
         }
@@ -2251,12 +2254,22 @@ fn validate_paths(args: Vec<String>) -> (Vec<String>, Vec<String>) {
 pub const MAX_OPEN_AT_ONCE: usize = 50;
 
 pub fn set_startup(args: Vec<String>) {
+    // `--compilatori`: avviato dall'installatore per aprire «Installa compilatori»
+    if args.iter().any(|a| a == "--compilatori") {
+        COMPILERS_REQ.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
     *STARTUP.lock().unwrap() = validate_paths(args);
 }
+
+static COMPILERS_REQ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// File inviati da un secondo avvio di LoneCode (doppio clic su un altro file):
 /// si aggiungono alla coda e la finestra già aperta viene portata in primo piano.
 pub fn push_external(args: Vec<String>) -> usize {
+    if args.iter().any(|a| a == "--compilatori") {
+        COMPILERS_REQ.store(true, std::sync::atomic::Ordering::SeqCst);
+        FOCUS.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
     let (ok, bad) = validate_paths(args);
     let n = ok.len() + bad.len();
     let mut q = STARTUP.lock().unwrap();
@@ -2318,8 +2331,9 @@ fn take_startup() -> String {
         .collect();
     let bads: Vec<String> = bad.iter().map(|b| json_str(b)).collect();
     format!(
-        r#"{{"files":[{}],"rejected":[{}]}}"#,
+        r#"{{"files":[{}],"rejected":[{}],"compilers":{}}}"#,
         items.join(","),
-        bads.join(",")
+        bads.join(","),
+        COMPILERS_REQ.swap(false, std::sync::atomic::Ordering::SeqCst)
     )
 }

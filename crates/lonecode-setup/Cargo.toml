@@ -17,3 +17,4 @@ path = "src/main.rs"
 
 [dependencies]
 lonecode-app = { path = "../lonecode-app" }
+lonecode-run = { path = "../lonecode-run" }

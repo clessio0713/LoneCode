@@ -4,6 +4,7 @@
 //! limite all'output catturato e l'ambiente ripulito; l'isolamento reale
 //! (namespaces, seccomp, Landlock, Seatbelt, AppContainer) è previsto in FASE 7.
 
+pub mod bundled;
 pub mod session;
 pub use session::{Chunk, Poll, Session, SessionConfig};
 

@@ -15,6 +15,8 @@ set "WV1=%HERE%\LoneCode-App.exe.WebView2"
 set "WV2=%LOCALAPPDATA%\LoneCode-App.exe"
 set "TMP1=%TEMP%\lonecode-finestra"
 set "TMP2=%TEMP%\lonecode-url.txt"
+set "CP1=%HERE%\compilatori"
+set "CP2=%LOCALAPPDATA%\LoneCode\compilatori"
 
 echo.
 echo ================== Disinstalla LoneCode ==================
@@ -29,19 +31,24 @@ echo        recupero dopo chiusura improvvisa, estensioni)
 echo   [2] Dati della finestra (WebView2) e file temporanei di LoneCode
 echo   [3] Programma: LoneCode-App.exe, LoneCode-IDE.exe, lonecode.exe, le cartelle "target"
 echo       e la voce "Apri con LoneCode" di Windows (se l'hai aggiunta)
-echo   [4] TUTTO: [1] + [2] + l'intera cartella di LoneCode (anche codice sorgente e questo file)
+echo   [4] TUTTO: [1] + [2] + [5] + l'intera cartella di LoneCode (anche codice sorgente e questo file)
+echo   [5] Compilatori portatili scaricati da LoneCode (cartelle "compilatori")
+echo       %CP1%
+echo       %CP2%
 echo   [0] Esci senza cancellare niente
 echo.
 echo NON viene mai toccato: i tuoi progetti, le cartelle ".lonecode-snapshots" e ".lonecode"
-echo dentro i progetti, Rust, Git e i compilatori che hai installato.
+echo dentro i progetti, Rust, Git e i compilatori installati con winget o a mano
+echo (quelli si tolgono da Impostazioni - App).
 echo.
 set "SCELTA="
-set /p SCELTA=Scegli 0, 1, 2, 3 o 4 e premi Invio: 
+set /p SCELTA=Scegli 0, 1, 2, 3, 4 o 5 e premi Invio: 
 if "%SCELTA%"=="0" goto fine
 if "%SCELTA%"=="1" goto conferma
 if "%SCELTA%"=="2" goto conferma
 if "%SCELTA%"=="3" goto conferma
 if "%SCELTA%"=="4" goto conferma
+if "%SCELTA%"=="5" goto chiedi
 echo Scelta non valida. Non ho cancellato niente.
 goto fine
 
@@ -83,6 +90,8 @@ if "%SCELTA%"=="3" call :programma
 if "%SCELTA%"=="4" call :registro
 if "%SCELTA%"=="4" call :dati
 if "%SCELTA%"=="4" call :finestra
+if "%SCELTA%"=="4" call :compilatori
+if "%SCELTA%"=="5" call :compilatori
 if "%SCELTA%"=="4" call :tutto
 goto fine
 
@@ -110,6 +119,17 @@ exit /b 0
 :programma
 for %%F in ("%HERE%\LoneCode-App.exe" "%HERE%\LoneCode-IDE.exe" "%HERE%\lonecode.exe") do if exist "%%~F" del /q "%%~F" && echo Tolto: %%~F
 for %%D in ("%HERE%\target" "%HERE%\window\target") do if exist "%%~D\" rd /s /q "%%~D" && echo Tolto: %%~D
+exit /b 0
+
+:compilatori
+REM solo cartelle "compilatori" scritte da LoneCode (contengono percorsi.txt)
+for %%D in ("%CP1%" "%CP2%") do (
+  if exist "%%~D\percorsi.txt" (
+    rd /s /q "%%~D" && echo Tolto: %%~D
+  ) else (
+    if exist "%%~D\" echo Non tocco %%~D: non contiene percorsi.txt, non sembra di LoneCode.
+  )
+)
 exit /b 0
 
 :tutto

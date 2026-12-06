@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.36». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.37». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 
@@ -400,3 +400,7 @@ Test: `tests_js/strumenti.test.js` (eseguito con Node.js dal test Rust `develope
 - `updater.rs`: `installer_mode` (c'è `file_installati.txt` o la cartella non è scrivibile) → `download_verify_setup` (asset `LoneCode-Setup.exe` + `.sha256` della stessa release, indirizzi solo sotto `github.com/<repo>/releases/download/`, SHA-256, intestazione «MZ», versione più recente) e `update_install` lo avvia con `--dir <cartella>` (nessuna shell; l'installatore chiede l'elevazione da solo); l'interfaccia chiede conferma e chiude LoneCode (`quitNow`). Cartella normale: `plan_files` (coppie destinazione/sorgente, alias `LoneCode.exe` ← `LoneCode-App.exe`, VERSION per ultimo), controllo che il programma in uso sia nel pacchetto, `restart` accetta solo se il file di conferma contiene la versione nuova. `Config.skip` + API `update_skip`; `novita.txt` (versione + note) scritto all'installazione e mostrato una volta (`news` in `update_info`, `update_news_seen`). `ALLOWED` con `LoneCode.exe`, `lonecode-terminale.bat`, `GUIDA-AGGIORNAMENTI.md`.
 - Non provato qui: download reale da GitHub e installatore su Windows (i test usano un finto GitHub e file finti).
 
+
+## Compilatori portatili (punto 21)
+
+`lonecode-run::bundled`: legge `compilatori/percorsi.txt` (righe `lingua<TAB>PATH<TAB>cartella` e `lingua<TAB>ENV<TAB>VARIABILE<TAB>cartella`, solo percorsi relativi dentro `compilatori`, solo `RUSTUP_HOME`, `CARGO_HOME`, `JAVA_HOME`, `DOTNET_ROOT`) e all'avvio di LoneCode, della finestra e della riga di comando mette le cartelle all'inizio del PATH del processo. Cartelle guardate: accanto all'exe e `%LOCALAPPDATA%\LoneCode\compilatori`. `refresh_path_from_registry` rilegge il PATH di Windows dopo winget. `lonecode-app::compilers`: elenco per «Installa compilatori» (`comp_list`), esecuzione di `scarica-compilatori.ps1` (incluso nel programma con `include_str!`, scritto in una cartella temporanea privata e cancellato dopo). `setup.rs`: per ogni linguaggio winget, script portatile o solo link. `crea-pacchetto-completo.ps1` crea le parti di «LoneCode completo» sotto i 2 GB.

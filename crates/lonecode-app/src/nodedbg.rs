@@ -27,6 +27,9 @@ struct State {
     reason: String,
     exc: String,
     frames: Vec<Json>,
+    /// una variabile è stata cambiata durante questa fermata: gli oggetti degli scope
+    /// mandati da V8 alla fermata sono copie, quindi i valori si rileggono uno per uno
+    changed: bool,
 }
 
 #[derive(Default)]
@@ -378,6 +381,7 @@ fn reader(mut inp: TcpStream, sess: Arc<Session>) {
                 };
                 let mut st = sh.state.lock().unwrap();
                 st.paused = true;
+                st.changed = false;
                 st.reason = reason;
                 st.exc = exc;
                 st.frames = p
@@ -583,7 +587,7 @@ fn frame_file(sh: &Shared, f: &Json) -> String {
 
 /// Stato del debug: fermo o no, dove, perché, call stack e variabili del livello scelto.
 fn state_json(sess: &Session, frame: usize) -> String {
-    let (version, paused, ended, reason, exc, frames) = {
+    let (version, paused, ended, reason, exc, frames, changed) = {
         let st = sess.shared.state.lock().unwrap();
         (
             st.version,
@@ -592,6 +596,7 @@ fn state_json(sess: &Session, frame: usize) -> String {
             st.reason.clone(),
             st.exc.clone(),
             st.frames.clone(),
+            st.changed,
         )
     };
     // i livelli interni di Node (file «node:…») non interessano: si mostrano solo quelli del programma
@@ -652,7 +657,20 @@ fn state_json(sess: &Session, frame: usize) -> String {
                     if v.get("type").and_then(Json::as_str) == Some("function") {
                         continue;
                     }
-                    vars.push((n.to_string(), show(v)));
+                    let fresh = changed
+                        .then(|| f.get("callFrameId").and_then(Json::as_str))
+                        .flatten()
+                        .and_then(|cf| {
+                            sess.request(
+                                "Debugger.evaluateOnCallFrame",
+                                &format!(r#"{{"callFrameId":{},"expression":{},"generatePreview":true,"silent":true}}"#, json_str(cf), json_str(n)),
+                                Duration::from_secs(5),
+                            )
+                            .ok()
+                        })
+                        .filter(|r| r.get("exceptionDetails").is_none())
+                        .and_then(|r| r.get("result").map(show));
+                    vars.push((n.to_string(), fresh.unwrap_or_else(|| show(v))));
                 }
             }
         }
@@ -763,6 +781,123 @@ fn handle_text(name: &str, p: &crate::actions::Params) -> Option<Result<String, 
                     .and_then(|x| x.get("description"))
                     .and_then(Json::as_str)
                     .or_else(|| e.get("text").and_then(Json::as_str))
+                    .unwrap_or("errore");
+                return Err(d.lines().next().unwrap_or("errore").to_string());
+            }
+            Ok(r.get("result").map(show).unwrap_or_default())
+        })(),
+        "ndbg_setvar" => (|| {
+            // cambia una variabile del programma fermo: Debugger.setVariableValue nello scope che la
+            // contiene (locale, closure, catch, blocco); per le globali si usa un'assegnazione
+            let s = get(p)?;
+            let name = p.get("name").map(|v| v.trim()).unwrap_or("");
+            let value = p.get("value").map(|v| v.trim()).unwrap_or("");
+            if name.is_empty()
+                || value.is_empty()
+                || !name
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+            {
+                return Err("servono il nome di una variabile e il nuovo valore".into());
+            }
+            let f = {
+                let st = s.shared.state.lock().unwrap();
+                st.frames.get(frame()).cloned()
+            }
+            .ok_or("il programma non è fermo: le variabili si cambiano quando è fermo")?;
+            let cf = f
+                .get("callFrameId")
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .to_string();
+            let t = Duration::from_secs(10);
+            let r = s.request(
+                "Debugger.evaluateOnCallFrame",
+                &format!(
+                    r#"{{"callFrameId":{},"expression":{}}}"#,
+                    json_str(&cf),
+                    json_str(&format!("({value})"))
+                ),
+                t,
+            )?;
+            if let Some(e) = r.get("exceptionDetails") {
+                let d = e
+                    .get("exception")
+                    .and_then(|x| x.get("description"))
+                    .and_then(Json::as_str)
+                    .or_else(|| e.get("text").and_then(Json::as_str))
+                    .unwrap_or("errore");
+                return Err(format!(
+                    "valore non valido: {}",
+                    d.lines().next().unwrap_or("errore")
+                ));
+            }
+            let ro = r.get("result").cloned().unwrap_or(Json::Null);
+            let arg = if let Some(id) = ro.get("objectId").and_then(Json::as_str) {
+                format!(r#"{{"objectId":{}}}"#, json_str(id))
+            } else if let Some(u) = ro.get("unserializableValue").and_then(Json::as_str) {
+                format!(r#"{{"unserializableValue":{}}}"#, json_str(u))
+            } else if let Some(v) = ro.get("value") {
+                format!(r#"{{"value":{}}}"#, v.dump())
+            } else {
+                "{}".to_string()
+            };
+            for (i, sc) in f
+                .get("scopeChain")
+                .and_then(Json::as_array)
+                .unwrap_or(&[])
+                .iter()
+                .enumerate()
+            {
+                let kind = sc.get("type").and_then(Json::as_str).unwrap_or("");
+                if !matches!(kind, "local" | "closure" | "catch" | "block") {
+                    continue;
+                }
+                let Some(oid) = sc
+                    .get("object")
+                    .and_then(|o| o.get("objectId"))
+                    .and_then(Json::as_str)
+                else {
+                    continue;
+                };
+                let props = s.request(
+                    "Runtime.getProperties",
+                    &format!(r#"{{"objectId":{},"ownProperties":true}}"#, json_str(oid)),
+                    t,
+                )?;
+                let has = props
+                    .get("result")
+                    .and_then(Json::as_array)
+                    .unwrap_or(&[])
+                    .iter()
+                    .any(|x| x.get("name").and_then(Json::as_str) == Some(name));
+                if !has {
+                    continue;
+                }
+                s.shared.state.lock().unwrap().changed = true;
+                s.request(
+                    "Debugger.setVariableValue",
+                    &format!(r#"{{"scopeNumber":{i},"variableName":{},"newValue":{arg},"callFrameId":{}}}"#, json_str(name), json_str(&cf)),
+                    t,
+                )?;
+                return Ok(show(&ro));
+            }
+            // non è locale: variabile globale o del modulo
+            s.shared.state.lock().unwrap().changed = true;
+            let r = s.request(
+                "Debugger.evaluateOnCallFrame",
+                &format!(
+                    r#"{{"callFrameId":{},"expression":{}}}"#,
+                    json_str(&cf),
+                    json_str(&format!("{name} = ({value})"))
+                ),
+                t,
+            )?;
+            if let Some(e) = r.get("exceptionDetails") {
+                let d = e
+                    .get("exception")
+                    .and_then(|x| x.get("description"))
+                    .and_then(Json::as_str)
                     .unwrap_or("errore");
                 return Err(d.lines().next().unwrap_or("errore").to_string());
             }

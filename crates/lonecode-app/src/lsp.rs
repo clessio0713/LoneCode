@@ -137,11 +137,16 @@ impl Server {
             if let Some(r) = map.remove(&id) {
                 return match r.get("error") {
                     Some(e) => Err(format!(
-                        "{}: {}",
+                        "{}: {}{}",
                         self.name,
                         e.get("message")
                             .and_then(Json::as_str)
-                            .unwrap_or("errore del server")
+                            .unwrap_or("errore del server"),
+                        if e.get("code").and_then(Json::as_f64) == Some(-32601.0) {
+                            " [-32601]"
+                        } else {
+                            ""
+                        }
                     )),
                     None => Ok(r.get("result").cloned().unwrap_or(Json::Null)),
                 };
@@ -441,7 +446,7 @@ fn get_server(spec: &'static Spec, root: &str, confirm: bool) -> Result<Arc<Serv
             let _ = s.send(&body);
         }
     });
-    let caps = r#"{"textDocument":{"synchronization":{"didSave":false},"hover":{"contentFormat":["plaintext","markdown"]},"definition":{"linkSupport":false},"references":{},"completion":{"completionItem":{"snippetSupport":false}},"signatureHelp":{"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true}}},"rename":{"prepareSupport":false},"publishDiagnostics":{},"rangeFormatting":{},"codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract","refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}},"resolveSupport":{"properties":["edit"]},"dataSupport":true}},"workspace":{"configuration":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true}}}"#;
+    let caps = r#"{"textDocument":{"synchronization":{"didSave":false},"hover":{"contentFormat":["plaintext","markdown"]},"definition":{"linkSupport":false},"references":{},"completion":{"completionItem":{"snippetSupport":false}},"signatureHelp":{"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true}}},"rename":{"prepareSupport":false},"implementation":{"linkSupport":false},"callHierarchy":{},"publishDiagnostics":{},"rangeFormatting":{},"codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract","refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}},"resolveSupport":{"properties":["edit"]},"dataSupport":true}},"workspace":{"symbol":{},"configuration":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true}}}"#;
     let init = format!(
         r#"{{"processId":{},"rootUri":{},"capabilities":{caps},"workspaceFolders":[{{"uri":{},"name":"progetto"}}],"clientInfo":{{"name":"LoneCode"}}}}"#,
         std::process::id(),
@@ -661,6 +666,68 @@ fn locations(r: &Json) -> String {
         })
         .collect();
     format!("[{}]", out.join(","))
+}
+
+/// Un errore «metodo sconosciuto» del server diventa una frase chiara.
+fn not_supported(name: &str, e: &str, what: &str) -> String {
+    let l = e.to_lowercase();
+    if e.contains("-32601")
+        || l.contains("unhandled method")
+        || l.contains("method not found")
+        || l.contains("not supported")
+        || l.contains("unsupported")
+    {
+        format!("{name} non sa {what}")
+    } else {
+        e.to_string()
+    }
+}
+
+/// Nome italiano del tipo di simbolo LSP (SymbolKind).
+fn symbol_kind(k: u64) -> &'static str {
+    match k {
+        2 => "modulo",
+        3 => "namespace",
+        4 => "pacchetto",
+        5 => "classe",
+        6 => "metodo",
+        7 => "proprietà",
+        8 => "campo",
+        9 => "costruttore",
+        10 => "enum",
+        11 => "interfaccia",
+        12 => "funzione",
+        13 => "variabile",
+        14 => "costante",
+        22 => "valore enum",
+        23 => "struct",
+        24 => "evento",
+        25 => "operatore",
+        26 => "tipo",
+        _ => "simbolo",
+    }
+}
+
+fn call_item(it: &Json) -> String {
+    let path = it
+        .get("uri")
+        .and_then(Json::as_str)
+        .map(uri_to_path)
+        .unwrap_or_default();
+    let start = it
+        .get("selectionRange")
+        .or_else(|| it.get("range"))
+        .and_then(|r| r.get("start"));
+    let line = start.map(|x| num(x.get("line"))).unwrap_or(0);
+    let col = start.map(|x| num(x.get("character"))).unwrap_or(0);
+    format!(
+        r#"{{"name":{},"kind":{},"detail":{},"path":{},"line":{},"col":{col}}}"#,
+        json_str(it.get("name").and_then(Json::as_str).unwrap_or("?")),
+        json_str(symbol_kind(num(it.get("kind")))),
+        json_str(it.get("detail").and_then(Json::as_str).unwrap_or("")),
+        json_str(&path),
+        line + 1
+    )
 }
 
 fn hover_text(c: &Json) -> String {
@@ -884,6 +951,98 @@ fn query_with(spec: &'static Spec, p: &Params) -> Res {
             &format!("{{{td},\"position\":{at},\"context\":{{\"includeDeclaration\":true}}}}"),
             wait,
         )?),
+        "implementation" => locations(
+            &srv.request(
+                "textDocument/implementation",
+                &format!("{{{td},\"position\":{at}}}"),
+                wait,
+            )
+            .map_err(|e| not_supported(srv.name, &e, "trovare le implementazioni"))?,
+        ),
+        "workspace_symbol" => {
+            let q = p.get("q").map(String::as_str).unwrap_or("");
+            let r = srv
+                .request(
+                    "workspace/symbol",
+                    &format!(r#"{{"query":{}}}"#, json_str(q)),
+                    wait,
+                )
+                .map_err(|e| not_supported(srv.name, &e, "cercare i simboli nel progetto"))?;
+            let out: Vec<String> = r
+                .as_array()
+                .unwrap_or(&[])
+                .iter()
+                .take(500)
+                .filter_map(|s| {
+                    let loc = s.get("location")?;
+                    let path = uri_to_path(loc.get("uri")?.as_str()?);
+                    let line = loc
+                        .get("range")
+                        .and_then(|r| r.get("start"))
+                        .map(|x| num(x.get("line")))
+                        .unwrap_or(0);
+                    Some(format!(
+                        r#"{{"name":{},"kind":{},"container":{},"path":{},"line":{}}}"#,
+                        json_str(s.get("name")?.as_str()?),
+                        json_str(symbol_kind(num(s.get("kind")))),
+                        json_str(s.get("containerName").and_then(Json::as_str).unwrap_or("")),
+                        json_str(&path),
+                        line + 1
+                    ))
+                })
+                .collect();
+            format!("[{}]", out.join(","))
+        }
+        "calls" => {
+            // gerarchia delle chiamate: chi chiama questa funzione (in) o chi chiama lei (out)
+            let prep = srv
+                .request(
+                    "textDocument/prepareCallHierarchy",
+                    &format!("{{{td},\"position\":{at}}}"),
+                    wait,
+                )
+                .map_err(|e| not_supported(srv.name, &e, "mostrare la gerarchia delle chiamate"))?;
+            let Some(item) = prep.as_array().and_then(|a| a.first()).cloned() else {
+                return Ok(Reply {
+                    text: r#"{"item":null,"calls":[]}"#.into(),
+                });
+            };
+            let outgoing = p.get("dir").is_some_and(|d| d == "out");
+            let (method, key) = if outgoing {
+                ("callHierarchy/outgoingCalls", "to")
+            } else {
+                ("callHierarchy/incomingCalls", "from")
+            };
+            let r = srv
+                .request(method, &format!(r#"{{"item":{}}}"#, item.dump()), wait)
+                .map_err(|e| not_supported(srv.name, &e, "mostrare la gerarchia delle chiamate"))?;
+            let calls: Vec<String> = r
+                .as_array()
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(|c| {
+                    let it = c.get(key)?;
+                    // per «in» le righe sono nel chiamante; per «out» nel file della funzione di partenza
+                    let at: Vec<String> = c
+                        .get("fromRanges")
+                        .and_then(Json::as_array)
+                        .unwrap_or(&[])
+                        .iter()
+                        .map(|r| (num(r.get("start").and_then(|s| s.get("line"))) + 1).to_string())
+                        .collect();
+                    Some(format!(
+                        r#"{{"item":{},"at":[{}]}}"#,
+                        call_item(it),
+                        at.join(",")
+                    ))
+                })
+                .collect();
+            format!(
+                r#"{{"item":{},"calls":[{}]}}"#,
+                call_item(&item),
+                calls.join(",")
+            )
+        }
         "hover" => {
             let r = srv.request(
                 "textDocument/hover",
@@ -1322,6 +1481,97 @@ while True:
     elif i is not None:
         send({"jsonrpc": "2.0", "id": i, "result": None})
 "#;
+
+    #[test]
+    fn real_pyright_workspace_symbols_call_hierarchy_and_unsupported_implementation() {
+        let _g = test_lock();
+        if lonecode_run::find_working("pyright-langserver").is_none() {
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("lc_lsp_ch_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(
+            d.join("util.py"),
+            "def calcola_totale(x):\n    return x * 2\n",
+        )
+        .unwrap();
+        let f = d.join("main.py");
+        let src = "from util import calcola_totale\n\ndef stampa():\n    print(calcola_totale(3))\n\ndef avvio():\n    stampa()\n\navvio()\n";
+        fs::write(&f, src).unwrap();
+        let (fp, root) = (f.to_str().unwrap(), d.to_str().unwrap());
+        let q = |kind: &str, line: &str, col: &str, extra: &[(&str, &str)]| {
+            let mut kv = vec![
+                ("path", fp),
+                ("text", src),
+                ("root", root),
+                ("kind", kind),
+                ("line", line),
+                ("col", col),
+                ("confirm", "1"),
+            ];
+            kv.extend_from_slice(extra);
+            query(
+                &kv.iter()
+                    .map(|(a, b)| (a.to_string(), b.to_string()))
+                    .collect(),
+            )
+        };
+        // simboli del progetto: trova anche quello dell'altro file
+        // pyright indicizza la cartella in background: si riprova per qualche secondo
+        let mut ws = Vec::new();
+        for _ in 0..40 {
+            ws = json::parse(
+                &q("workspace_symbol", "0", "0", &[("q", "calcola")])
+                    .unwrap()
+                    .text,
+            )
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .to_vec();
+            if !ws.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        assert!(
+            ws.iter().any(
+                |s| s.get("name").unwrap().as_str() == Some("calcola_totale")
+                    && s.get("path")
+                        .unwrap()
+                        .as_str()
+                        .unwrap()
+                        .ends_with("util.py")
+            ),
+            "{ws:?}"
+        );
+        // chi chiama stampa(): avvio, alla riga 7
+        let inc = json::parse(&q("calls", "2", "5", &[("dir", "in")]).unwrap().text).unwrap();
+        assert_eq!(
+            inc.get("item").unwrap().get("name").unwrap().as_str(),
+            Some("stampa")
+        );
+        let calls = inc.get("calls").unwrap().as_array().unwrap();
+        assert_eq!(calls.len(), 1, "{inc:?}");
+        assert_eq!(
+            calls[0].get("item").unwrap().get("name").unwrap().as_str(),
+            Some("avvio")
+        );
+        assert_eq!(
+            calls[0].get("at").unwrap().idx(0).unwrap().as_f64(),
+            Some(7.0)
+        );
+        // chi è chiamato da stampa(): calcola_totale (e print)
+        let out = q("calls", "2", "5", &[("dir", "out")]).unwrap().text;
+        assert!(out.contains("calcola_totale"), "{out}");
+        // pyright non offre «vai all'implementazione»: messaggio chiaro, non un errore tecnico
+        match q("implementation", "3", "12", &[]) {
+            Err(e) => assert!(e.contains("non sa trovare le implementazioni"), "{e}"),
+            Ok(r) => assert!(r.text.starts_with('['), "{}", r.text),
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn a_server_that_fails_at_start_reports_its_own_message_and_how_to_install() {

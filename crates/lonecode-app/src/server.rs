@@ -29,6 +29,8 @@ const PAGE: &str = concat!(
     include_str!("ui/js_git.js"),
     include_str!("ui/js_codeflow.js"),
     include_str!("ui/js_convert.js"),
+    include_str!("ui/js_nav.js"),
+    include_str!("ui/js_tpl.js"),
     include_str!("ui/js_update.js"),
     include_str!("ui/js_pkg.js"),
     include_str!("ui/js_p4.js"),
@@ -813,6 +815,50 @@ mod page_tests {
         missing.sort();
         missing.dedup();
         assert!(missing.is_empty(), "id mancanti nella pagina: {missing:?}");
+    }
+
+    #[test]
+    fn ide_navigation_templates_and_debug_commands_are_wired_once() {
+        let page = PAGE;
+        for f in [
+            "function crumbsUpdate()",
+            "function symProject()",
+            "function goImplementation()",
+            "function typeHierarchy()",
+            "function callHierarchy()",
+            "function tplTab(t, onlyExpand)",
+            "function fmtBeforeSave(t)",
+            "function dbgSetVar(name0)",
+        ] {
+            assert_eq!(
+                page.matches(f).count(),
+                1,
+                "{f} deve esserci una volta sola"
+            );
+        }
+        let cmds = include_str!("ui/js3.js");
+        for id in [
+            "\"goimpl\"",
+            "\"symproj\"",
+            "\"typehier\"",
+            "\"callhier\"",
+            "\"crumbs\"",
+            "\"tplins\"",
+            "\"tplmgr\"",
+            "\"fmtsave\"",
+            "\"dbgsetvar\"",
+        ] {
+            assert_eq!(cmds.matches(id).count(), 1, "comando {id}");
+        }
+        assert!(include_str!("ui/head.html").contains("<nav id=\"crumbs\""));
+        // i ganci nell'editor: Tab dei modelli, percorso a ogni spostamento del cursore, formatta prima di salvare
+        let js1 = include_str!("ui/js1.js");
+        assert!(
+            js1.contains("tplTab(t, false)")
+                && js1.contains("tplTab(t, true)")
+                && js1.contains("crumbsSchedule()")
+                && js1.contains("await fmtBeforeSave(t)")
+        );
     }
 
     #[test]

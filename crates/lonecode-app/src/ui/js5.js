@@ -347,7 +347,7 @@ function dbgStopped(seg) {
   const m = /^> (.+?)\((\d+)\)[^\n]*$/m.exec(seg);
   if (m) dbgGoto(m[1], parseInt(m[2], 10));
   dbgSend("w", (s2) => { DQ.stack = s2.trim(); renderRight(); });
-  dbgSend("!print('\\n'.join(f'{k} = {v!r:.200}' for k, v in locals().items() if not k.startswith('__') and not callable(v) and type(v).__name__ != 'module'))", (s2) => { DQ.vars = s2.trim() || "(nessuna variabile)"; DQ.vmap = dbgVarMap(DQ.vars); renderRight(); schedulePaint(); });
+  dbgSend(PDB_LOCALS, (s2) => { DQ.vars = s2.trim() || "(nessuna variabile)"; DQ.vmap = dbgVarMap(DQ.vars); renderRight(); schedulePaint(); });
   watchEval(); renderRight();
 }
 /* comando del pulsante → comando del debugger in uso */
@@ -401,6 +401,7 @@ function rDbg2(b) {
   if (on && DQ.exc) b.appendChild(el("div", {className: "note", style: "color:var(--err2);font-weight:600", textContent: "⚠ " + DQ.exc}));
   b.appendChild(el("div", {className: "grp", textContent: "Variabili locali", style: "color:var(--silver);font-weight:600"}));
   b.appendChild(el("pre", {textContent: on ? (DQ.vars || "(si aggiornano a ogni fermata)") : "(il debug non è attivo)", style: "white-space:pre-wrap;font-size:12px;margin:2px 0 6px;max-height:140px;overflow:auto"}));
+  if (on) b.appendChild(el("div", {className: "row"}, [el("button", {className: "btn sm", textContent: "Cambia valore…", title: "Cambia il valore di una variabile nel programma fermo", disabled: !DBG.line, onclick: () => dbgSetVar()})]));
   b.appendChild(el("div", {className: "grp", textContent: "Call stack", style: "color:var(--silver);font-weight:600"}));
   const st = el("div", {}); b.appendChild(st);
   if (!on || !DQ.stack) st.appendChild(el("div", {className: "note", textContent: on ? "(si aggiorna a ogni fermata)" : "(il debug non è attivo)"}));

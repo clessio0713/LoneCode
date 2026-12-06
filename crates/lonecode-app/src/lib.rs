@@ -29,6 +29,7 @@ pub mod selfcheck;
 pub mod server;
 pub mod setup;
 pub mod store;
+pub mod symbols;
 pub mod userlangs;
 pub mod visual;
 

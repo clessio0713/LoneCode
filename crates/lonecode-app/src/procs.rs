@@ -1734,6 +1734,43 @@ mod tests {
             .handle("ndbg_eval", &params(&[("id", &id), ("expr", "nonEsiste")]))
             .unwrap()
             .is_err());
+        // cambia una variabile locale (let) e una che non c'è
+        let sv = pr
+            .handle(
+                "ndbg_setvar",
+                &params(&[("id", &id), ("name", "tot"), ("value", "40 + 1")]),
+            )
+            .unwrap()
+            .unwrap()
+            .text;
+        assert_eq!(sv, "41");
+        let ev = pr
+            .handle("ndbg_eval", &params(&[("id", &id), ("expr", "tot")]))
+            .unwrap()
+            .unwrap()
+            .text;
+        assert_eq!(ev, "41");
+        let st2 = call(&pr, "ndbg_state", &[("id", &id)]).unwrap();
+        assert!(
+            st2.get("vars").unwrap().dump().contains(r#"["tot","41"]"#),
+            "{st2:?}"
+        );
+        let sv = pr
+            .handle(
+                "ndbg_setvar",
+                &params(&[("id", &id), ("name", "tot"), ("value", "6")]),
+            )
+            .unwrap()
+            .unwrap()
+            .text;
+        assert_eq!(sv, "6", "si rimette il valore per i controlli che seguono");
+        assert!(pr
+            .handle(
+                "ndbg_setvar",
+                &params(&[("id", &id), ("name", "tot"), ("value", "nonEsiste +")])
+            )
+            .unwrap()
+            .is_err());
         // passo dentro la funzione
         let v = num(&st, "version");
         call(&pr, "ndbg_cmd", &[("id", &id), ("cmd", "s")]).unwrap();

@@ -188,6 +188,13 @@ footer .sp{flex:1}
 #splittext{overflow:hidden;color:var(--text)}
 #splitta{background:transparent;color:transparent;caret-color:var(--text);resize:none;outline:0;overflow:auto}
 #splitta::selection{background:rgba(253,130,1,.32)}
+#crumbs{display:flex;align-items:center;gap:2px;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;padding:2px 8px;min-height:24px;font-size:12px;background:var(--bg);border-bottom:1px solid var(--line);color:var(--silver)}
+#crumbs[hidden]{display:none}
+#crumbs .crb{background:none;border:0;color:var(--fg);font:inherit;padding:1px 4px;border-radius:4px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+#crumbs .crb:hover{background:var(--panel)}
+#crumbs .crsep{opacity:.6;padding:0 1px}
+#crumbs .crd{padding:1px 2px}
+.navk{display:inline-block;min-width:14px;text-align:center;font-size:10px;font-weight:700;border-radius:3px;padding:0 2px;margin-right:4px;background:var(--panel);color:var(--silver);border:1px solid var(--line)}
 #minimap{flex:none;width:84px;height:100%;cursor:pointer;background:var(--bg);border-left:1px solid var(--line)}
 #minimap[hidden]{display:none}
 #splittext .k{color:#c18cff}#splittext .s{color:#8fe86a}#splittext .c{color:#6b6f7b;font-style:italic}#splittext .n{color:#ffd24a}#splittext .f{color:#4cd8ff}#splittext .t{color:#5ee6b8}
@@ -247,6 +254,7 @@ header .name{background:linear-gradient(90deg,#FA160B,#FD8201,#FDD405,#38E356,#1
         <label><input type="checkbox" id="fcs"> Maiuscole</label><label><input type="checkbox" id="fww"> Parola intera</label><label title="Espressione regolare JavaScript; nella sostituzione $1, $2… sono i gruppi"><input type="checkbox" id="fre"> Regex</label><span class="cnt" id="fcnt"></span>
         <button class="btn" id="fclose" title="Chiudi (Esc)">&times;</button>
       </div>
+      <nav id="crumbs" hidden aria-label="Percorso nel codice"></nav>
       <div id="editwrap">
         <div id="gut" hidden><pre id="gutt">1</pre></div>
         <div id="code"><pre id="ov" aria-hidden="true"></pre><div id="curline"></div><div id="dbgline"></div><pre id="hl" aria-hidden="true"></pre><div id="ac" hidden role="listbox"></div></div>

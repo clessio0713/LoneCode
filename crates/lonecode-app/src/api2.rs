@@ -136,6 +136,10 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "lsp_servers" => crate::lsp::servers(p),
         "conv_targets" => crate::convert::api_targets(p),
         "conv_run" => crate::convert::api_run(p),
+        "sym_project" => crate::symbols::api_project(p),
+        "sym_hierarchy" => crate::symbols::api_hierarchy(p),
+        "sym_impls" => crate::symbols::api_impls(p),
+        "sym_file" => crate::symbols::api_file(p),
         "git_log" => git_log(p),
         "git_remote_add" => git_remote(p, true),
         "git_remote_remove" => git_remote(p, false),
@@ -1083,7 +1087,7 @@ fn git_show(p: &Params) -> Res {
 
 // ------------------------------------------------------------------ «Vai al file» (Ctrl+P)
 
-const LIST_SKIP: [&str; 10] = [
+pub(crate) const LIST_SKIP: [&str; 10] = [
     "target",
     "node_modules",
     ".git",

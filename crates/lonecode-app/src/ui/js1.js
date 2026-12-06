@@ -129,7 +129,7 @@ function diffNode(text) {
 }
 
 /* ---------- impostazioni e profili (salvati sul disco, per profilo) ---------- */
-const DEF = {fontSize: 13.5, tab: 4, autoIndent: true, autoClose: true, suggest: true, occ: true, bracket: true, lineNums: true, runSecs: 0, gitName: "", gitEmail: "", lastLang: "Python", reopenLast: true, restoreTabs: true, defaultDir: "", showWs: false, autoSave: "off", autoSaveSecs: 30, minimap: true};
+const DEF = {breadcrumbs: true, fmtOnSave: false, fmtOnSaveExts: "", liveTemplatesOn: true, fontSize: 13.5, tab: 4, autoIndent: true, autoClose: true, suggest: true, occ: true, bracket: true, lineNums: true, runSecs: 0, gitName: "", gitEmail: "", lastLang: "Python", reopenLast: true, restoreTabs: true, defaultDir: "", showWs: false, autoSave: "off", autoSaveSecs: 30, minimap: true};
 let PROF = {active: "Predefinito", list: {"Predefinito": {settings: {}, keys: {}}}};
 const SET = () => Object.assign({}, DEF, PROF.list[PROF.active].settings);
 const USERKEYS = () => PROF.list[PROF.active].keys || {};
@@ -145,6 +145,7 @@ async function loadProfiles() {
 }
 function applySettings() {
   const s = SET();
+  if (typeof crumbsSchedule === "function") crumbsSchedule();
   document.documentElement.style.setProperty("--fs", s.fontSize + "px");
   let st = $("dyn"); if (!st) { st = el("style", {id: "dyn"}); document.head.appendChild(st); }
   st.textContent = "#code pre,#code textarea,#splittext,#splitta{tab-size:" + s.tab + "}";
@@ -350,6 +351,7 @@ async function closeTab(i) {
 
 /* ---------- salvataggio ---------- */
 async function saveTab(t, force) {
+  if (typeof fmtBeforeSave === "function") await fmtBeforeSave(t);
   const params = {path: t.path, content: t.text, enc: t.enc, eol: t.eol};
   if (t.mtime && !force) params.mtime = String(t.mtime);
   if (force) params.force = "1";
@@ -717,7 +719,7 @@ function updateOv() {
   ov.scrollTop = a.scrollTop; ov.scrollLeft = a.scrollLeft;
 }
 let caretQ = false;
-function onCaret() { if (caretQ) return; caretQ = true; requestAnimationFrame(() => { caretQ = false; status(); updateOv(); curLine(); hintUpdate(); if (typeof probCaret === "function") probCaret(); }); }
+function onCaret() { if (caretQ) return; caretQ = true; requestAnimationFrame(() => { caretQ = false; status(); updateOv(); curLine(); hintUpdate(); if (typeof probCaret === "function") probCaret(); if (typeof crumbsSchedule === "function") crumbsSchedule(); }); }
 function status() {
   const t = curTab();
   if (!t) { $("pos").textContent = "Nessun file"; $("slang").textContent = ""; $("senc").textContent = ""; $("seol").textContent = ""; if (typeof logoUpdate === "function") logoUpdate(); return; }
@@ -830,6 +832,7 @@ function onEditorKey(e, t) {
   if (AC.open) {
     if (e.key === "ArrowDown") { e.preventDefault(); AC.sel = (AC.sel + 1) % AC.items.length; acRender(); return; }
     if (e.key === "ArrowUp") { e.preventDefault(); AC.sel = (AC.sel - 1 + AC.items.length) % AC.items.length; acRender(); return; }
+    if (e.key === "Tab" && typeof tplTab === "function" && tplTab(t, true)) { e.preventDefault(); acClose(); return; }
     if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); acAccept(); return; }
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); acClose(); return; }
   }
@@ -837,6 +840,7 @@ function onEditorKey(e, t) {
   const text = a.value, s = a.selectionStart, en = a.selectionEnd;
   if (e.key === "Tab") {
     e.preventDefault();
+    if (!e.shiftKey && s === en && typeof tplTab === "function" && tplTab(t, false)) return;
     if (s !== en && text.slice(s, en).indexOf("\n") >= 0 || e.shiftKey) { indentSel(a, e.shiftKey); return; }
     const ls = text.lastIndexOf("\n", s - 1) + 1; let col = 0;
     for (let i = ls; i < s; i++) col += text[i] === "\t" ? S.tab - (col % S.tab) : 1;

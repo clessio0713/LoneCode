@@ -68,23 +68,93 @@ async function lspRename() {
   const r = await lspAsk("rename", {new_name: nn}); if (!r || r.error) return true;
   const files = r.data.files.filter((f) => f.edits.length);
   if (!files.length) { toast(i.name + " non può rinominare questo simbolo."); return true; }
+  if (!(await lspApplyFiles("Conferma la rinomina", files))) return true;
+  toast("Rinominato «" + w + "» → «" + nn + "» in " + files.length + " file. Non salvato: Ctrl+Z annulla.");
+  return true;
+}
+/* anteprima e applicazione delle modifiche proposte da un server (rinomina, azioni rapide):
+   si vede la differenza di ogni file, poi le modifiche vanno nell'editor (Ctrl+Z annulla), senza salvare */
+async function lspApplyFiles(title, files, note) {
+  files = files.filter((f) => f.edits && f.edits.length);
+  if (!files.length) return false;
   const texts = [];
   for (const f of files) {
-    let tab = tabs.find((x) => x.path === f.path), text;
-    if (tab) text = tab.ta.value; else { try { text = (await callJ("open", {path: f.path})).text; } catch (e) { toast("Non riesco a leggere " + f.path); return true; } }
-    const ed = f.edits.map((e) => ({s: offsetOf(text, e.sl, e.sc), e: offsetOf(text, e.el, e.ec), t: e.text})).sort((a, b) => b.s - a.s);
+    const tab = tabs.find((x) => samePath(x.path, f.path)); let text;
+    if (tab) text = tab.ta.value; else { try { text = (await callJ("open", {path: f.path})).text; } catch (e) { toast("Non riesco a leggere " + f.path); return false; } }
+    const ed = f.edits.map((e) => ({s: offsetOf(text, e.sl, e.sc), e: offsetOf(text, e.el, e.ec), t: e.text})).sort((a, b) => b.s - a.s || b.e - a.e);
     let nt = text; ed.forEach((e) => { nt = nt.slice(0, e.s) + e.t + nt.slice(e.e); });
-    texts.push({f, tab, text, nt});
+    if (nt !== text) texts.push({f, tab, text, nt});
   }
-  const kids = [];
+  if (!texts.length) { toast("Niente da cambiare."); return false; }
+  const kids = note ? [el("p", {className: "note", textContent: note})] : [];
   for (const x of texts) { kids.push(el("p", {textContent: baseName(x.f.path) + ": " + x.f.edits.length + " modifiche"})); kids.push(diffNode(await call("diff_text", {a: x.text, b: x.nt}))); }
-  if (!(await dialog("Conferma la rinomina", kids, [{label: "Annulla", value: false}, {label: "Applica", cls: "primary", value: true}], {wide: true}))) return true;
+  kids.push(el("div", {className: "note", textContent: "Le modifiche vanno nell'editor e non vengono salvate: Ctrl+Z annulla."}));
+  if (!(await dialog(title, kids, [{label: "Annulla", value: false}, {label: "Applica", cls: "primary", value: true}], {wide: true}))) return false;
   for (const x of texts) {
-    let tab = x.tab; if (!tab) { await openFile(x.f.path); tab = tabs.find((y) => y.path === x.f.path); }
+    let tab = x.tab; if (!tab) { await openFile(x.f.path); tab = tabs.find((y) => samePath(y.path, x.f.path)); }
     if (!tab) continue; activate(tabs.indexOf(tab)); replaceRange(tab.ta, 0, tab.ta.value.length, x.nt);
   }
-  toast("Rinominato «" + w + "» → «" + nn + "» in " + texts.length + " file. Non salvato: Ctrl+Z annulla.");
   return true;
+}
+/* azioni rapide del server (correzioni, refactoring) sulla selezione o sulla riga del cursore */
+async function lspCodeActionsList(t, ask) {
+  const i = await lspReady(t, ask); if (!i) return null;
+  const a = t.ta, v = a.value, s = a.selectionStart, e = a.selectionEnd;
+  const ls = v.lastIndexOf("\n", s - 1) + 1, le = v.lastIndexOf("\n", e - 1) + 1;
+  try {
+    const l = await callJ("lsp_query", {path: t.path, text: v, root: cwd || "", kind: "codeactions", line: lineOf(v, s) - 1, col: s - ls, end_line: lineOf(v, e) - 1, end_col: e - le, confirm: "1"});
+    return {server: i.name, list: l.filter((x) => !x.disabled)};
+  } catch (err) { return {server: i.name, error: err.message, list: []}; }
+}
+async function lspRunAction(t, server, x) {
+  setMsg(server + ": preparo «" + x.title + "»…");
+  let r; try { r = await callJ("lsp_query", {path: t.path, text: t.ta.value, root: cwd || "", kind: "codeaction_apply", index: String(x.i), confirm: "1"}); } catch (e) { setMsg(""); showMsg(e.message); return; } finally { setMsg(""); }
+  const note = r.skipped ? "Il server chiede anche di creare, rinominare o cancellare " + r.skipped + " file: LoneCode non lo fa da solo, mostra solo le modifiche al testo." : "";
+  if (!r.files.length) { toast(server + ": «" + x.title + "» non cambia il testo." + (r.skipped ? " " + note : "")); return; }
+  if (await lspApplyFiles(x.title + " (" + server + ")", r.files, note)) toast("«" + x.title + "» applicata. Non salvato: Ctrl+Z annulla.");
+}
+async function lspCodeActions() {
+  const t = curTab(); if (!t || !t.ta) { toast("Apri un file."); return; }
+  const i = await lspInfo(t);
+  if (!i) { toast("Per questo tipo di file non c'è un server dei linguaggi previsto: restano le correzioni rapide di LoneCode (Ctrl+.)."); return; }
+  if (!i.installed) { lspServersDialog(); return; }
+  setMsg(i.name + ": cerco le azioni…");
+  const r = await lspCodeActionsList(t, true); setMsg("");
+  if (!r) return;
+  if (r.error) { showMsg(r.server + ": " + r.error); return; }
+  if (!r.list.length) { toast(r.server + " non propone azioni qui (prova sulla riga di un errore o selezionando del codice)."); return; }
+  const box = el("div", {className: "plist"});
+  r.list.forEach((x) => box.appendChild(el("div", {onclick: () => closeModal && closeModal(x)}, [el("span", {textContent: (x.preferred ? "★ " : "") + x.title}), el("small", {textContent: x.kind})])));
+  const x = await dialog("Azioni di " + r.server, [box, el("div", {className: "note", textContent: "Proposte dal server del linguaggio. Prima di applicarle vedi le differenze."})], [{label: "Chiudi", value: null}], {wide: true});
+  if (x) lspRunAction(t, r.server, x);
+}
+async function lspOrganizeImports() {
+  const t = curTab(); if (!t || !t.ta) { toast("Apri un file."); return; }
+  const i = await lspInfo(t);
+  if (!i || !i.installed) { toast("Serve il server dei linguaggi di questo file: intanto c'è «Organizza gli import» di LoneCode in Correzioni rapide (Ctrl+.)."); return; }
+  const r = await lspAsk("organize_imports"); if (!r || r.error) return;
+  if (!r.data.files.length) { toast(r.server + ": gli import sono già in ordine."); return; }
+  if (await lspApplyFiles("Organizza gli import (" + r.server + ")", r.data.files)) toast("Import organizzati. Non salvato: Ctrl+Z annulla.");
+}
+/* server dei linguaggi: quali sono previsti, installati, accesi; ferma o riavvia; come installarli */
+async function lspServersDialog() {
+  let l; try { l = await callJ("lsp_servers"); } catch (e) { showMsg(e.message); return; }
+  const box = el("div", {className: "plist"});
+  const draw = () => {
+    box.textContent = "";
+    l.forEach((s) => {
+      const st = s.running ? "acceso" : s.path ? "installato" : "non installato";
+      const kids = [el("span", {className: "path", textContent: s.name + "  ·  ." + s.exts.join(" .") + "  ·  " + st + (s.tested ? "" : "  ·  non ancora provato da LoneCode")})];
+      if (s.running) kids.push(el("button", {className: "btn sm", textContent: "Ferma", title: "Si riavvia (con la tua conferma) alla prossima richiesta", onclick: async () => { try { toast(await call("lsp_stop", {name: s.name})); LSP.ok[s.name] = false; l = await callJ("lsp_servers"); draw(); } catch (e) { showMsg(e.message); } }}));
+      if (s.running && s.log) kids.push(el("button", {className: "btn sm", textContent: "Messaggi", onclick: () => showText(s.name + ": messaggi del server", s.log, false)}));
+      if (!s.path) kids.push(el("button", {className: "btn sm", textContent: "Come installarlo", onclick: () => showText("Installare " + s.name, "Si installa con:\n\n" + s.install + "\n\nDopo l'installazione riapri LoneCode (o il terminale) perché trovi il programma nel PATH.", false)}));
+      box.appendChild(el("div", {className: "row2"}, kids));
+      if (s.path) box.appendChild(el("div", {className: "note", textContent: s.path}));
+      if (s.error) box.appendChild(el("div", {className: "note", style: "color:var(--err2)", textContent: "Ultimo errore: " + s.error}));
+    });
+  };
+  draw();
+  await dialog("Server dei linguaggi (LSP)", [box, el("div", {className: "note", textContent: "Danno definizione, riferimenti, informazioni, completamento, rinomina, azioni rapide e diagnostica precisi. LoneCode usa i server veri installati sul computer e li avvia solo dopo la tua conferma; senza, resta la ricerca testuale. «Non ancora provato» vuol dire che LoneCode li sa avviare ma non li ha verificati con test automatici."})], [{label: "Chiudi", cls: "primary", value: true}], {wide: true});
 }
 /* diagnostica dal server: se è già acceso (o l'utente conferma, quando chiede lui il controllo) */
 async function lspDiag(t, ask) {

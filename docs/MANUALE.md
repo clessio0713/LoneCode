@@ -57,6 +57,16 @@ Il programma è sempre lo stesso: cambiano solo cosa si vede e quanto aiuto arri
 - **Definizione e riferimenti:** F12 vai alla definizione, Ctrl+F12 alla dichiarazione, Alt+← e Alt+→ per tornare indietro e avanti.
 - **Informazioni sul simbolo:** Ctrl+Alt+I.
 
+### Server dei linguaggi (LSP)
+
+Per i linguaggi che ne hanno uno, LoneCode usa il **server dei linguaggi ufficiale** installato sul computer: definizione, riferimenti, informazioni, completamento, firma della funzione, rinomina, azioni rapide e diagnostica diventano precisi (capiscono tipi e import). Il server parte solo dopo la tua conferma, gira con i tuoi permessi e si chiude quando esci. Senza server resta tutto quello che LoneCode fa da solo (ricerca testuale, correttore, correzioni rapide).
+
+- **Elenco dei server:** palette «Server dei linguaggi (LSP): elenco, stato e installazione…». Per ogni server: i linguaggi, se è installato e dove, se è acceso, l'ultimo errore (con il messaggio del server), i messaggi che scrive mentre lavora, «Ferma» (si riavvia, con la tua conferma, alla prossima richiesta) e «Come installarlo».
+- **Server previsti:** pyright (Python), rust-analyzer (Rust), gopls (Go), typescript-language-server (JavaScript, TypeScript), clangd (C, C++), jdtls (Java), intelephense (PHP), lua-language-server (Lua), bash-language-server (Bash), csharp-ls (C#), kotlin-language-server (Kotlin), zls (Zig), solargraph (Ruby), dart (Dart). Quelli con «non ancora provato da LoneCode» LoneCode li sa avviare, ma non sono stati verificati con test automatici.
+- **Azioni rapide del server:** Ctrl+. (Correzioni rapide) mostra in cima le azioni proposte dal server per la riga o la selezione (correzioni, estrai, riscrivi…; ★ = quella consigliata). Se il server è spento c'è la voce per avviarlo. Anche dalla palette: «Azioni del server dei linguaggi (LSP)…».
+- **Organizza gli import con il server:** palette «Organizza gli import con il server dei linguaggi (LSP)». Se il server non lo offre (per esempio pyright, la versione libera) lo dice; resta «Organizza gli import» di LoneCode in Ctrl+.
+- **Sempre con anteprima:** rinomina e azioni del server mostrano le differenze di ogni file prima di applicare. Le modifiche vanno nell'editor e non vengono salvate (Ctrl+Z annulla, file per file). Se il server chiede di creare, rinominare o cancellare file, LoneCode non lo fa e lo dice.
+
 ## Eseguire e compilare
 
 - **Esegui (F5):** salva, chiede conferma e avvia il file nel terminale in basso. Output in tempo reale, errori in rosso, input da tastiera, «Fine input», **Stop** (ferma anche i processi figli), **↻ Riesegui** e **Cronologia** delle esecuzioni.

@@ -502,6 +502,14 @@ async function quickFixMenu() {
   const t = curTab(); if (!t) { toast("Apri un file."); return; }
   if (foldGuard()) return;
   const acts = quickFixActions(), box = el("div", {className: "plist"});
+  const li = await lspInfo(t);
+  if (li && li.installed) {
+    if (li.running || LSP.ok[li.name]) {
+      setMsg(li.name + ": cerco le azioni…");
+      const r = await lspCodeActionsList(t, false); setMsg("");
+      if (r) r.list.slice(0, 15).reverse().forEach((x) => acts.unshift([li.name + ": " + (x.preferred ? "★ " : "") + x.title, () => lspRunAction(t, r.server, x)]));
+    } else acts.push(["Azioni di " + li.name + " (avvia il server dei linguaggi)…", lspCodeActions]);
+  }
   acts.forEach((a, i) => box.appendChild(el("div", {onclick: () => closeModal && closeModal(i)}, [el("span", {textContent: a[0]})])));
   const i = await dialog("Correzioni rapide", [box, el("div", {className: "note", textContent: "Vedi sempre un'anteprima: niente cambia senza la tua conferma."})], [{label: "Chiudi", value: null}], {wide: true});
   if (i != null) acts[i][1]();

@@ -133,6 +133,7 @@ pub fn handle(name: &str, p: &Params) -> Option<Res> {
         "lsp_info" => crate::lsp::info(p),
         "lsp_query" => crate::lsp::query(p),
         "lsp_stop" => crate::lsp::stop(p),
+        "lsp_servers" => crate::lsp::servers(p),
         "git_log" => git_log(p),
         "git_remote_add" => git_remote(p, true),
         "git_remote_remove" => git_remote(p, false),

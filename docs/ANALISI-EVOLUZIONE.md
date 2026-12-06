@@ -13,9 +13,9 @@ Legenda dello **stato reale**: ✅ funziona ed è verificato da test o da prove 
 
 | Funzionalità | Stato reale | Problemi individuati | Miglioramento necessario | Diff. | Prior. |
 |---|---|---|---|---|---|
-| Client LSP (pyright, rust-analyzer, gopls, typescript-language-server, clangd) | 🟡 | 5 server; completamento, definizione, hover, riferimenti, rinomina, firma, diagnostica. Avvio e arresto ci sono, ma senza pannello di stato né riavvio dopo un crash | Gestione server: stato, avvio/arresto/riavvio, errori, server mancanti con «Installa»; più server (jdtls, csharp-ls/OmniSharp, intelephense, lua-language-server…) | M | 1 |
+| Client LSP (pyright, rust-analyzer, gopls, typescript-language-server, clangd) | ✅ (v.0.1.40: 14 server, elenco con stato, ferma/riavvia, ultimo errore e messaggi del server, come installarli) — prima 🟡 | 5 server; completamento, definizione, hover, riferimenti, rinomina, firma, diagnostica. Avvio e arresto ci sono, ma senza pannello di stato né riavvio dopo un crash | Gestione server: stato, avvio/arresto/riavvio, errori, server mancanti con «Installa»; più server (jdtls, csharp-ls/OmniSharp, intelephense, lua-language-server…) | M | 1 |
 | Completamento senza LSP | 🟡 | Parole del file e snippet: non conosce tipi né import | Resta come ripiego; dire chiaramente quando c'è l'LSP | B | 2 |
-| Azioni rapide dal server (code actions) | ❌ | Ctrl+. mostra solo le correzioni del Correttore | `textDocument/codeAction` con anteprima | M | 1 |
+| Azioni rapide dal server (code actions) | ✅ (v.0.1.40, con anteprima; resolve, comandi e applyEdit gestiti) — prima ❌ | Ctrl+. mostra solo le correzioni del Correttore | `textDocument/codeAction` con anteprima | M | 1 |
 | Errori semantici evidenziati | 🟡 | Diagnostica LSP nel pannello Problemi e sottolineata | Aggiornamento mentre scrivi più affidabile; mostrare la fonte | B | 2 |
 
 ### 3. Refactoring
@@ -24,7 +24,7 @@ Legenda dello **stato reale**: ✅ funziona ed è verificato da test o da prove 
 |---|---|---|---|---|---|
 | Rinomina simbolo | 🟡 | Via LSP (se c'è il server); senza server solo cerca/sostituisci | Anteprima delle modifiche su più file, annulla tutto in un colpo | M | 1 |
 | Trova riferimenti / occorrenze | ✅ (LSP) / ✅ (testo) | — | Elenco raggruppato per file | B | 2 |
-| Estrai funzione, organizza import | 🟡 | «Organizza import» per alcuni linguaggi a regole; estrai funzione no | Code actions LSP (`refactor.extract`, `source.organizeImports`) | M | 1 |
+| Estrai funzione, organizza import | ✅ (v.0.1.40: dal server con le code actions, se il server li offre; pyright libero no) — prima 🟡 | «Organizza import» per alcuni linguaggi a regole; estrai funzione no | Code actions LSP (`refactor.extract`, `source.organizeImports`) | M | 1 |
 | Codice inutilizzato | 🟡 | Dagli avvisi del compilatore/LSP | Filtro dedicato nel pannello Problemi | B | 3 |
 
 ### 4. Debugger

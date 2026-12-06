@@ -56,6 +56,31 @@ impl Json {
     }
 }
 
+impl Json {
+    /// Riscrive il valore come testo JSON (serve per rimandare a un server ciò che ha mandato lui).
+    pub fn dump(&self) -> String {
+        match self {
+            Json::Null => "null".into(),
+            Json::Bool(b) => b.to_string(),
+            Json::Num(n) if n.fract() == 0.0 && n.abs() < 9e15 => format!("{}", *n as i64),
+            Json::Num(n) if n.is_finite() => format!("{n}"),
+            Json::Num(_) => "null".into(),
+            Json::Str(s) => crate::server::json_str(s),
+            Json::Arr(a) => format!(
+                "[{}]",
+                a.iter().map(Json::dump).collect::<Vec<_>>().join(",")
+            ),
+            Json::Obj(o) => format!(
+                "{{{}}}",
+                o.iter()
+                    .map(|(k, v)| format!("{}:{}", crate::server::json_str(k), v.dump()))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+        }
+    }
+}
+
 const MAX_DEPTH: usize = 64;
 
 struct P<'a> {

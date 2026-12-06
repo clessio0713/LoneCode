@@ -22,7 +22,7 @@ Se è la prima volta, la guida «Primi passi» (palette: «Aiuto: Primi passi»)
 - **Barra in alto:** logo e versione, etichetta della modalità (Developer / Education / Beginner: clic per cambiarla), messaggi, **Comandi** (palette), **Esegui**, **Salva**, **Esci**.
 - **Barra laterale a sinistra:** cartella di lavoro, + Nuovo file, + Cartella, Rinomina, **Pulisci codice** (svuota l'editor con conferma, si annulla), Apri file…, elenco dei file aperti e delle cartelle recenti.
 - **Editor al centro:** schede dei file aperti (si riordinano trascinandole), numeri di riga, segni nel margine (errori, segnalibri, breakpoint, ripiegamento).
-- **Pannello a destra** (Ctrl+B per mostrarlo o nasconderlo): Funzioni, Cronologia, Problemi, Test, Attività, Debug, Anteprima, Laboratorio, Flusso, Estensioni.
+- **Pannello a destra** (pulsante **Pannello** in alto, tra Comandi ed Esegui, oppure Ctrl+B): Funzioni, Cronologia, Problemi, Test, Attività, Debug, Anteprima, Laboratorio, Flusso, Estensioni.
 - **Schede in basso:** Sicurezza, Cerca, Confronta, CodeFlow, Snapshot, Catalogo, e il terminale di Esegui.
 - **Barra di stato in fondo:** percorso del file, riga e colonna, linguaggio (clic per cambiarlo), codifica e fine riga (clic per cambiarli), stato di Git.
 - **Palette dei comandi** (Ctrl+Maiusc+P o pulsante Comandi): tutti i comandi di LoneCode con la loro scorciatoia. Scrivi una parola per trovarli.
@@ -109,6 +109,7 @@ Per i linguaggi che ne hanno uno, LoneCode usa il **server dei linguaggi ufficia
 
 La scheda **CodeFlow** in basso (prima si chiamava Utili) raccoglie tutto quello che riguarda il codice del progetto e le sue versioni. Il motore è **Git**: ogni operazione è un comando git vero, niente è simulato.
 
+- **Codice → Converti codice…** (anche dalla palette: «CodeFlow: Converti codice…»): vedi sotto.
 - **Repository:** Clona (GitHub, GitLab, Bitbucket o altro server), Repository recenti, Apri repository locale; se la cartella non è ancora un repository, **Inizializza repository**.
 - **Stato del progetto:** ramo, file cambiati (elenco a destra, con il significato di ogni lettera passandoci sopra), commit da inviare e da ricevere, conflitti. Da qui: **Attività…** (commit, snapshot ed esecuzioni del progetto in ordine di tempo), **Messe da parte…** e **Snapshot…**.
 - **Elenco a destra:** per ogni file **Diff**, **+ Stage**, **− Unstage**, **Annulla modifiche** (il file torna come nell'ultimo commit: chiede conferma e propone prima uno snapshot di sicurezza; i file nuovi non vengono mai cancellati), e per i conflitti **Tieni la mia** / **Tieni la loro**. In fondo: **Stage di tutto** e **Metti da parte tutto…**.
@@ -119,6 +120,21 @@ La scheda **CodeFlow** in basso (prima si chiamava Utili) raccoglie tutto quello
 - **Altri strumenti** (in fondo): strumenti per sviluppatori, dipendenze, installa compilatori, crea programma, aggiornamenti.
 - Anche nel pannello destro, **Cronologia** del file: ogni commit si può confrontare con l'editor e rimettere nell'editor.
 
+
+### Converti codice (Universal Code Converter)
+
+Riscrive il programma aperto nell'editor in un altro linguaggio. Non sostituisce le parole chiave: il programma viene **analizzato** (struttura, funzioni, classi, tipi dei valori, librerie), trasformato in una rappresentazione intermedia e **riscritto** con le regole del nuovo linguaggio; poi il risultato viene **controllato con il compilatore vero**.
+
+1. Apri (o scrivi) il programma nell'editor e premi **CodeFlow → Codice → Converti codice…**.
+2. Nella finestra **Converti il tuo codice** vedi il linguaggio rilevato (dal Catalogo), il file e la sua estensione. Scegli il linguaggio di destinazione: compaiono **solo** i linguaggi che il convertitore sa convertire davvero. Il nuovo file prende l'estensione giusta; se un file con quel nome esiste già, ne viene scelto un altro (non si sovrascrive mai niente).
+3. **OK**: il nuovo programma si apre in una nuova scheda (con colori, Esegui e server dei linguaggi del nuovo linguaggio), **non ancora salvato**: salvalo con Ctrl+S. Il programma originale resta aperto e non viene toccato.
+4. Il **resoconto** mostra: linguaggi e file, elementi convertiti, librerie sostituite, dipendenze mancanti, modifiche fatte, cose da controllare a mano, risultato del compilatore, verifica del comportamento e limiti del nuovo linguaggio. Lo stato è **CONVERSIONE RIUSCITA** (superate le verifiche eseguite), **CONVERSIONE CON AVVISI** (ci sono cose da controllare, oppure il compilatore non è installato e il codice non è stato controllato) o **CONVERSIONE NON COMPLETATA** (niente file, o il codice non ha superato le verifiche). Le righe indicate sono quelle del programma originale.
+
+**Opzioni avanzate:** mantenere i nomi originali (o adattarli alle convenzioni: `somma_totale` → `sommaTotale`), mantenere commenti e documentazione, scrivere in testa al nuovo file cosa è cambiato, mostrare le differenze tra i due programmi, **verificare il comportamento** (esegue il programma originale e quello convertito con lo stesso input e confronta l'output: con i tuoi permessi, in una cartella temporanea, 15 secondi al massimo; non si fa se il programma usa numeri casuali) e il numero di tentativi di **correzione automatica** degli errori del compilatore (le correzioni sono elencate nel resoconto e non cambiano la logica).
+
+**Conversioni disponibili:** Python → JavaScript (Node.js) e Python → Java. Il comportamento di Python viene mantenuto dove l'altro linguaggio è diverso: divisione intera e resto con i negativi, numeri decimali stampati come in Python (2.0), True/False/None, liste e dizionari stampati come in Python, errori ValueError, ZeroDivisionError, IndexError, KeyError, input da tastiera. Per Java i tipi vengono dedotti (int → long, float → double, list → ArrayList, dict → LinkedHashMap); se una variabile cambia tipo, la conversione si ferma e lo dice. Librerie: `math`, `random` e `sys.exit` hanno un equivalente; le altre (numpy, os, json…) vengono segnalate, mai inventate.
+
+**Cosa non si converte ancora** (viene segnalato con la riga): progetti con più file, `with` e file, lambda, generatori, `async`, decoratori, set, `match`, ereditarietà multipla, funzioni passate come valori. Limiti dei linguaggi: in JavaScript gli interi sono esatti fino a 2^53, in Java fino a 2^63 (oltre, errore invece di un risultato sbagliato).
 ## Sicurezza, snapshot e cronologia
 
 - **Sicurezza** (scheda in basso): scansione del progetto (credenziali esposte, sempre oscurate; codice rischioso per linguaggio), dipendenze, sandbox, controllo dei file sensibili, registro sicurezza. Non modifica né cancella mai file.

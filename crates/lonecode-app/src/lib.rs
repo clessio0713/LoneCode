@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod catinfo;
 pub mod checker;
 pub mod compilers;
+pub mod convert;
 pub mod cross;
 pub mod deplist;
 pub mod docgen;

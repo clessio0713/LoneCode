@@ -28,6 +28,7 @@ const PAGE: &str = concat!(
     include_str!("ui/js_logo.js"),
     include_str!("ui/js_git.js"),
     include_str!("ui/js_codeflow.js"),
+    include_str!("ui/js_convert.js"),
     include_str!("ui/js_update.js"),
     include_str!("ui/js_pkg.js"),
     include_str!("ui/js_p4.js"),
@@ -812,6 +813,37 @@ mod page_tests {
         missing.sort();
         missing.dedup();
         assert!(missing.is_empty(), "id mancanti nella pagina: {missing:?}");
+    }
+
+    #[test]
+    fn convert_code_button_lives_only_in_codeflow() {
+        // il pulsante è nel gruppo «Codice» di CodeFlow (e nella vista Beginner di CodeFlow)
+        let cf = include_str!("ui/js_codeflow.js");
+        assert!(
+            cf.contains("function cfCodeGroup(f)")
+                && cf.contains("textContent: \"Converti codice…\"")
+        );
+        assert!(include_str!("ui/js_p13.js").contains("onclick: () => convertCode()"));
+        // non nella barra in alto né altrove nella pagina HTML
+        let head = include_str!("ui/head.html");
+        assert!(
+            !head.contains("Converti"),
+            "il pulsante non va nella barra principale"
+        );
+        let js = include_str!("ui/js_convert.js");
+        for want in [
+            "\"Converti il tuo codice\"",
+            "CONVERSIONE RIUSCITA",
+            "CONVERSIONE CON AVVISI",
+            "CONVERSIONE NON COMPLETATA",
+            "\"conv_targets\"",
+            "\"conv_run\"",
+            "newTab(p,",
+        ] {
+            assert!(js.contains(want), "manca {want}");
+        }
+        // l'originale non viene mai scritto dal convertitore
+        assert!(!js.contains("saveTab(t") && !js.contains("\"save\""));
     }
 
     #[test]

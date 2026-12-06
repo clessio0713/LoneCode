@@ -141,7 +141,7 @@ async function monitor() {
     const st = await callJ("stat_many", {paths: tabs.map((t) => t.path).join("\n")});
     for (let i = 0; i < tabs.length; i++) {
       const t = tabs[i], s = st[i];
-      if (!s) { if (!t.missing) { t.missing = true; renderTabs(); toast("«" + baseName(t.path) + "» non esiste più sul disco. Il contenuto resta nell'editor: salvalo per ricrearlo."); } continue; }
+      if (!s) { if (t.fresh && !t.mtime) continue; if (!t.missing) { t.missing = true; renderTabs(); toast("«" + baseName(t.path) + "» non esiste più sul disco. Il contenuto resta nell'editor: salvalo per ricrearlo."); } continue; }
       if (t.missing) { t.missing = false; renderTabs(); }
       if (s[0] !== t.mtime && s[0] !== t.asked) {
         t.asked = s[0];
@@ -195,7 +195,7 @@ const CMDS = [
   ["zoomin", "Vista: ingrandisci testo (Ctrl++ o Ctrl+rotellina)", "", () => zoomBy(1)], ["zoomout", "Vista: riduci testo (Ctrl+-)", "", () => zoomBy(-1)], ["zoom0", "Vista: dimensione testo predefinita (Ctrl+0)", "", zoomReset],
   ["showws", "Vista: mostra/nascondi spazi, tabulazioni e a capo", "", toggleWs], ["format", "Modifica: formatta documento", "Alt+Shift+F", formatDoc],
   ["eolpick", "File: fine riga (LF / CRLF / CR)…", "", () => pickMeta("eol")], ["encpick", "File: codifica (UTF-8, UTF-16, Latin-1…)…", "", () => pickMeta("enc")], ["diaginfo", "Aiuto: diagnostica interna di LoneCode", "", diagInfoDialog],
-  ["clone", "CodeFlow: Clona repository…", "", cloneDialog], ["recentrepos", "CodeFlow: Repository recenti…", "", recentReposDialog], ["openrepo", "CodeFlow: Apri repository locale…", "", openRepoLocal],
+  ["convert", "CodeFlow: Converti codice…", "", convertCode], ["clone", "CodeFlow: Clona repository…", "", cloneDialog], ["recentrepos", "CodeFlow: Repository recenti…", "", recentReposDialog], ["openrepo", "CodeFlow: Apri repository locale…", "", openRepoLocal],
   ["compilers", "Compilatori e interpreti (rileva / installa)", "", compilersDialog], ["compinst", "Installa compilatori… (scegli i linguaggi)", "", () => compilersInstallDialog(false)], ["theme", "Vista: cambia tema…", "", themePick], ["dbgview", "Vista: pannello Debug", "", () => showRight(true, "dbg")], ["langcard", "Catalogo linguaggi: scheda del linguaggio del file aperto", "", () => { const t = curTab(); const n = t && langName(t.ext); if (n) catInfoDialog(n); else openTool("cat"); }],
   ["workspace", "Workspace: salva lo stato ora", "", async () => { wsSave(); toast("Stato dell'area di lavoro salvato (cartella e file aperti)."); }],
   ["settings", "Impostazioni e scorciatoie…", "Ctrl+,", settingsDialog], ["palette", "Palette dei comandi", "Ctrl+Shift+P", paletteOpen],
@@ -413,7 +413,7 @@ async function pickMeta(kind) {
 }
 ["senc", "seol"].forEach((id) => { const e = $(id), k = id === "senc" ? "enc" : "eol"; e.onclick = () => pickMeta(k); e.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pickMeta(k); } }; });
 $("gitb").onclick = () => openTool("git");
-$("rtog").onclick = () => showRight($("rside").hidden); $("rtog").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showRight($("rside").hidden); } };
+$("rtog").onclick = () => showRight($("rside").hidden);
 
 /* ---------- collegamenti dei pulsanti ---------- */
 $("save").onclick = save; $("run").onclick = runCurrent; $("pal").onclick = paletteOpen;

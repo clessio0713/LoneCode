@@ -4,6 +4,12 @@
    la proposta di uno snapshot di sicurezza del progetto. */
 function cfHeader(f) {
   f.appendChild(el("div", {className: "note", textContent: "CodeFlow: codice, versioni e repository. Il motore è Git: ogni operazione è un comando git vero."}));
+  cfCodeGroup(f);
+}
+/* gruppo «Codice»: strumenti che lavorano sul documento aperto nell'editor */
+function cfCodeGroup(f) {
+  f.appendChild(el("div", {className: "grp", textContent: "Codice", style: "margin:2px 0"}));
+  f.appendChild(el("button", {className: "btn primary", textContent: "Converti codice…", title: "Riscrive il programma aperto nell'editor in un altro linguaggio (Universal Code Converter): l'originale resta com'è, il risultato si apre in una nuova scheda", onclick: () => convertCode()}));
 }
 function cfStatusWord(e) {
   if (e.conflict) return "in conflitto";

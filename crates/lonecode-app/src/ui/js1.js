@@ -265,7 +265,7 @@ function wsSave() {
 }
 
 function newTab(path, o) {
-  const t = Object.assign({path, text: "", saved: "", enc: "UTF-8", eol: "LF", mtime: 0, mixed: false, metaDirty: false, missing: false, bps: new Set(), words: new Set(), sy: 0, sx: 0, ss: 0, se: 0, asked: 0, draft: ""}, o || {});
+  const t = Object.assign({path, text: "", saved: "", enc: "UTF-8", eol: "LF", mtime: 0, mixed: false, metaDirty: false, missing: false, bps: new Set(), bpc: {}, words: new Set(), sy: 0, sx: 0, ss: 0, se: 0, asked: 0, draft: ""}, o || {});
   t.ext = extOf(path);
   t.ta = makeTa(t);
   return t;
@@ -629,7 +629,7 @@ function gutter() {
   g.querySelectorAll(".bp,.arrow,.fold,.pm,.bm").forEach((x) => x.remove());
   if (typeof bmGutter === "function") bmGutter(g, t);
   if (typeof probGutter === "function") probGutter(g, t);
-  t.bps.forEach((ln) => { const r = lineToRow(t, ln); if (r >= 0 && r < n) g.appendChild(el("div", {className: "bp", style: "top:" + (E.padT + r * E.lh) + "px", title: "Breakpoint alla riga " + ln})); });
+  t.bps.forEach((ln) => { const r = lineToRow(t, ln); if (r >= 0 && r < n) { const c = t.bpc[ln]; g.appendChild(el("div", {className: "bp" + (c ? " cond" : ""), style: "top:" + (E.padT + r * E.lh) + "px", title: "Breakpoint alla riga " + ln + bpDesc(c)})); } });
   if (typeof dbgMark === "function") dbgMark(g, t);
   if (t.text.length < 600000) { const regs = foldRegionsLazy(t); for (let r = g0; r < g1; r++) { const ln = nums ? nums[r] : r + 1; if (regs.has(ln - 1)) { const f = t.folds && t.folds.has(ln); g.appendChild(el("div", {className: "fold", textContent: f ? "▸" : "▾", title: f ? "Espandi il blocco" : "Ripiega il blocco", style: "top:" + (E.padT + r * E.lh + 2) + "px", onclick: (ev) => { ev.stopPropagation(); foldToggleAt(t, ln); }})); } } }
   g.style.width = (String(lineCount(t.text)).length * E.cw + 56) + "px";

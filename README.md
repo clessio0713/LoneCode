@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-LoneCode v.0.1.40
+LoneCode v.0.1.41
 Ambiente di sviluppo (IDE) per Windows, gratuito e open source, di Clessio Barone.
 
 LoneCode serve per scrivere, eseguire e correggere programmi in molti linguaggi, in un'unica finestra. È pensato sia per chi programma da tempo sia per studenti, docenti e principianti.
@@ -19,7 +19,7 @@ Cosa sa fare
 - Installa compilatori: per tutti i 90 linguaggi, con winget o in versione portatile dal sito ufficiale (controllata con SHA-256). Per i linguaggi che non hanno bisogno di niente, la finestra spiega perché.
 - Server dei linguaggi (LSP): se sul PC c'è il server ufficiale del linguaggio (pyright, rust-analyzer, gopls, clangd, jdtls, typescript-language-server e altri), completamento, definizione, riferimenti, rinomina e azioni rapide capiscono tipi e import. Parte solo con la tua conferma e ogni modifica si vede prima di applicarla.
 - Correttore: trova gli errori mentre scrivi, li spiega con parole semplici e propone la correzione, che si applica solo dopo averla vista.
-- Debugger: punti di interruzione, passo passo, variabili e watch (Python, C, C++, Rust). Per Python c'è anche il debugger visuale, che va avanti e indietro tra i passi.
+- Debugger: punti di interruzione (anche con una condizione o alla N-esima volta), passo passo, variabili, valori accanto alla riga ferma, watch e pausa sulle eccezioni (Python, JavaScript con Node.js, C, C++, Rust). Per Python c'è anche il debugger visuale, che va avanti e indietro tra i passi.
 - Diagrammi di flusso disegnati dal codice.
 - CodeFlow: la gestione del codice e delle versioni, con Git come motore. Clona e crea repository, stage, commit, cronologia, rami, merge e conflitti, pull e push con conferma, annulla modifiche, metti da parte (stash), versioni di un file, attività del progetto e snapshot di sicurezza prima delle operazioni rischiose.
 - Palette dei comandi (Ctrl+Maiusc+P), terminale, confronto tra file, attività e test.

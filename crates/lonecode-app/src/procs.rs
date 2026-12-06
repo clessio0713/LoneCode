@@ -1,5 +1,5 @@
 //! Processi interattivi di LoneCode: «Esegui», terminale, attività (Tasks) e
-//! debugger Python (pdb). Ogni processo è una `Session` con output a pezzi e
+//! debugger (pdb, gdb, Node.js). Ogni processo è una `Session` con output a pezzi e
 //! input scritto nello stdin del processo vivo.
 //!
 //! SICUREZZA: i processi girano con i PERMESSI DELL'UTENTE (non c'è sandbox) e
@@ -74,6 +74,86 @@ pub struct Procs {
     map: Mutex<BTreeMap<u32, Arc<Entry>>>,
     /// Esecuzioni di «Esegui» in corso: id → file (per la cronologia).
     runs: Mutex<BTreeMap<u32, String>>,
+}
+
+/// Breakpoint del debugger: riga, condizione (facoltativa) e «fermati alla N-esima volta».
+/// Arrivano come `bpx` (JSON: [{"line":5,"cond":"i == 2","hits":3}]) oppure, come prima,
+/// come `lines` (numeri separati da virgola).
+#[derive(Debug, PartialEq)]
+pub struct Bp {
+    pub line: u32,
+    pub cond: String,
+    pub hits: u32,
+}
+
+pub fn breakpoints(p: &Params) -> Result<Vec<Bp>, String> {
+    let mut out = Vec::new();
+    if let Some(j) = p.get("bpx").filter(|s| !s.trim().is_empty()) {
+        let v = crate::json::parse(j).map_err(|e| format!("breakpoint non validi: {e}"))?;
+        for b in v.as_array().ok_or("breakpoint non validi")? {
+            let line = b
+                .get("line")
+                .and_then(crate::json::Json::as_f64)
+                .filter(|n| *n >= 1.0 && *n < 1e7)
+                .ok_or("breakpoint senza un numero di riga valido")? as u32;
+            let cond = b
+                .get("cond")
+                .and_then(crate::json::Json::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if cond.contains(['\n', '\r']) || cond.contains(";;") || cond.chars().count() > 300 {
+                return Err(format!(
+                    "riga {line}: la condizione deve stare su una riga, senza «;;», al massimo 300 caratteri"
+                ));
+            }
+            let hits = b
+                .get("hits")
+                .and_then(crate::json::Json::as_f64)
+                .map(|h| h.clamp(0.0, 1e6) as u32)
+                .unwrap_or(0);
+            out.push(Bp { line, cond, hits });
+        }
+        return Ok(out);
+    }
+    for l in p
+        .get("lines")
+        .map(String::as_str)
+        .unwrap_or("")
+        .split(',')
+        .filter(|s| !s.trim().is_empty())
+    {
+        let line: u32 = l
+            .trim()
+            .parse()
+            .map_err(|_| format!("numero di riga non valido: {l}"))?;
+        out.push(Bp {
+            line,
+            cond: String::new(),
+            hits: 0,
+        });
+    }
+    Ok(out)
+}
+
+/// Comandi pdb (opzione -c) o gdb (opzione -ex) per i breakpoint: numerati da 1 nell'ordine.
+pub fn bp_commands(bps: &[Bp], file: &str, gdb: bool) -> Vec<String> {
+    let mut v = Vec::new();
+    for (k, b) in bps.iter().enumerate() {
+        let mut c = format!("break {file}:{}", b.line);
+        if !b.cond.is_empty() {
+            c += &if gdb {
+                format!(" if {}", b.cond)
+            } else {
+                format!(", {}", b.cond)
+            };
+        }
+        v.push(c);
+        if b.hits > 1 {
+            v.push(format!("ignore {} {}", k + 1, b.hits - 1));
+        }
+    }
+    v
 }
 
 fn reply(text: String) -> Res {
@@ -334,6 +414,7 @@ impl Procs {
             "debug_start" => self.debug_start(p),
             "net_start" => self.net_start(p),
             "proc_poll" => self.poll(p),
+            n if n.starts_with("ndbg_") => return crate::nodedbg::handle(n, p),
             "proc_input" => (|| {
                 let e = self.get(p)?;
                 let t = p.get("text").map(String::as_str).unwrap_or("");
@@ -534,8 +615,11 @@ impl Procs {
         if matches!(ext.as_str(), "c" | "cpp" | "cc" | "cxx" | "rs") {
             return self.gdb_start(path, p);
         }
+        if matches!(ext.as_str(), "js" | "mjs" | "cjs") {
+            return self.node_start(path, p);
+        }
         if ext != "py" {
-            return Err("il debugger funziona con Python (pdb) e con C, C++ e Rust (gdb). Per gli altri linguaggi non c'è ancora un debugger integrato".into());
+            return Err("il debugger funziona con Python (pdb), JavaScript (Node.js) e con C, C++ e Rust (gdb). Per gli altri linguaggi non c'è ancora un debugger integrato".into());
         }
         let (short, exe) = ["python3", "python"]
             .iter()
@@ -544,19 +628,9 @@ impl Procs {
                 "Python non è installato: installalo da «Compilatori e interpreti» (Ctrl+Shift+P)",
             )?;
         let mut args: Vec<String> = vec!["-m".into(), "pdb".into()];
-        for l in p
-            .get("lines")
-            .map(String::as_str)
-            .unwrap_or("")
-            .split(',')
-            .filter(|s| !s.trim().is_empty())
-        {
-            let n: u32 = l
-                .trim()
-                .parse()
-                .map_err(|_| format!("numero di riga non valido: {l}"))?;
+        for c in bp_commands(&breakpoints(p)?, file, false) {
             args.push("-c".into());
-            args.push(format!("break {file}:{n}"));
+            args.push(c);
         }
         args.push(file.to_string());
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -574,6 +648,46 @@ impl Procs {
             &Self::cfg_run(&cwd, 0),
             None,
         )
+    }
+
+    /// Debugger di Node.js: il programma parte fermo (`--inspect-brk`) con l'ispettore solo su
+    /// 127.0.0.1; il resto (breakpoint, passi, variabili) passa da `nodedbg`.
+    fn node_start(&self, path: &Path, p: &Params) -> Res {
+        let node = lonecode_run::find_working("node")
+            .ok_or("Node.js non è installato: installalo da «Installa compilatori» (CodeFlow)")?;
+        let bps = breakpoints(p)?;
+        let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let abs_s = abs.display().to_string();
+        let abs_s = abs_s.strip_prefix(r"\\?\").unwrap_or(&abs_s).to_string();
+        let port = crate::nodedbg::free_port()?;
+        let cwd = abs
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+        let insp = format!("--inspect-brk=127.0.0.1:{port}");
+        let r = self.start(
+            format!("Debug node {name}"),
+            "debug",
+            &node.to_string_lossy(),
+            &[insp.as_str(), abs_s.as_str()],
+            &Self::cfg_run(&cwd, 0),
+            None,
+        )?;
+        let id = crate::json::parse(&r.text)
+            .ok()
+            .and_then(|j| j.get("id").and_then(crate::json::Json::as_f64))
+            .map(|n| (n as u64).to_string())
+            .ok_or("avvio del debug non riuscito")?;
+        if let Err(e) = crate::nodedbg::attach(&id, port, &abs_s, &bps, flag(p, "exceptions")) {
+            if let Ok(n) = id.parse::<u32>() {
+                if let Some(en) = self.map.lock().unwrap().get(&n) {
+                    en.session.stop();
+                }
+            }
+            return Err(e);
+        }
+        Ok(r)
     }
 
     /// Operazione Git di rete (clone, fetch, pull, push) con Git vero. Prepara
@@ -628,22 +742,37 @@ impl Procs {
         .iter()
         .map(|s| s.to_string())
         .collect();
-        for l in p
-            .get("lines")
-            .map(String::as_str)
-            .unwrap_or("")
-            .split(',')
-            .filter(|s| !s.trim().is_empty())
-        {
-            let n: u32 = match l.trim().parse() {
-                Ok(n) => n,
-                Err(_) => {
-                    let _ = std::fs::remove_dir_all(&out_dir);
-                    return Err(format!("numero di riga non valido: {l}"));
-                }
-            };
+        let bps = match breakpoints(p) {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&out_dir);
+                return Err(e);
+            }
+        };
+        args.extend(["-ex".to_string(), "set breakpoint pending on".to_string()]);
+        for c in bp_commands(&bps, &abs.display().to_string(), true) {
             args.push("-ex".into());
-            args.push(format!("break {}:{n}", abs.display()));
+            args.push(c);
+        }
+        // fermarsi quando il programma lancia un'eccezione (C++) o va in panic (Rust)
+        if flag(p, "exceptions") {
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let cmds: &[&str] = match ext.as_str() {
+                "rs" => &[
+                    "break __rustc::rust_begin_unwind",
+                    "break rust_begin_unwind",
+                ],
+                "cpp" | "cc" | "cxx" => &["catch throw"],
+                _ => &[],
+            };
+            for c in cmds {
+                args.push("-ex".into());
+                args.push(c.to_string());
+            }
         }
         args.extend([
             "-ex".to_string(),
@@ -1365,6 +1494,318 @@ mod tests {
                 .unwrap()
                 .is_err());
         }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn breakpoints_with_condition_and_hit_count_become_debugger_commands() {
+        let b = breakpoints(&params(&[(
+            "bpx",
+            r#"[{"line":5,"cond":"i == 2"},{"line":7,"hits":3},{"line":9,"cond":"x > 1","hits":2}]"#,
+        )]))
+        .unwrap();
+        assert_eq!(
+            bp_commands(&b, "/p/a.py", false),
+            [
+                "break /p/a.py:5, i == 2",
+                "break /p/a.py:7",
+                "ignore 2 2",
+                "break /p/a.py:9, x > 1",
+                "ignore 3 1"
+            ]
+        );
+        assert_eq!(
+            bp_commands(&b, "/p/a.c", true)[0],
+            "break /p/a.c:5 if i == 2"
+        );
+        assert_eq!(
+            breakpoints(&params(&[("lines", "3, 8")])).unwrap(),
+            [
+                Bp {
+                    line: 3,
+                    cond: String::new(),
+                    hits: 0
+                },
+                Bp {
+                    line: 8,
+                    cond: String::new(),
+                    hits: 0
+                }
+            ]
+        );
+        for bad in [
+            r#"[{"line":2,"cond":"a\nb"}]"#,
+            r#"[{"line":2,"cond":"a;;c"}]"#,
+            r#"[{"line":0}]"#,
+            "x",
+        ] {
+            assert!(breakpoints(&params(&[("bpx", bad)])).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn real_debuggers_conditional_breakpoints_hit_counts_and_exceptions() {
+        // Python: condizione e «alla 2a volta»; eccezione non gestita → post-mortem sulla riga giusta
+        if lonecode_run::find_working("python3").is_some() {
+            let pr = Procs::new();
+            let d = temp("dbgc");
+            let f = d.join("c.py");
+            fs::write(
+                &f,
+                "def f(x):\n    return 10 / x\n\nfor i in [4, 3, 2, 1, 0]:\n    print(f(i))\n",
+            )
+            .unwrap();
+            let fp = f.to_str().unwrap();
+            let s = call(
+                &pr,
+                "debug_start",
+                &[
+                    ("path", fp),
+                    ("confirm", "1"),
+                    ("bpx", r#"[{"line":5,"cond":"i < 3","hits":2}]"#),
+                ],
+            )
+            .unwrap();
+            let id = num(&s, "id").to_string();
+            let (mut from, mut out) = (0, String::new());
+            collect(&pr, &id, &mut from, &mut out, |o| o.contains("(Pdb)"));
+            out.clear();
+            call(&pr, "proc_input", &[("id", &id), ("text", "c\n")]).unwrap();
+            collect(&pr, &id, &mut from, &mut out, |o| o.contains("(Pdb)"));
+            assert!(out.contains("c.py(5)"), "{out}");
+            out.clear();
+            call(&pr, "proc_input", &[("id", &id), ("text", "p i\n")]).unwrap();
+            collect(&pr, &id, &mut from, &mut out, |o| o.contains("(Pdb)"));
+            assert!(
+                out.starts_with("1\n"),
+                "seconda volta con i < 3 → i = 1: {out:?}"
+            );
+            // si toglie il breakpoint (altrimenti si fermerebbe ancora con i = 0) e si continua
+            call(&pr, "proc_input", &[("id", &id), ("text", "cl 1\nc\n")]).unwrap();
+            collect(&pr, &id, &mut from, &mut out, |o| {
+                o.contains("Entering post mortem")
+            });
+            collect(&pr, &id, &mut from, &mut out, |o| o.contains("c.py(2)f()"));
+            assert!(
+                out.contains("ZeroDivisionError") && out.contains("c.py(2)f()"),
+                "{out}"
+            );
+            pr.kill_all();
+            let _ = fs::remove_dir_all(&d);
+        }
+        // gdb: condizione su C++ e «catch throw»
+        if lonecode_run::find_working("gdb").is_some()
+            && lonecode_run::find_working("g++").is_some()
+        {
+            let pr = Procs::new();
+            let d = temp("dbgx");
+            let f = d.join("t.cpp");
+            fs::write(&f, "#include <stdexcept>\n#include <cstdio>\nint f(int x){\n  if (x > 2) throw std::runtime_error(\"troppo\");\n  return x;\n}\nint main(){\n  int s = 0;\n  for (int i = 0; i < 5; i++) {\n    s += f(i);\n  }\n  printf(\"%d\\n\", s);\n}\n").unwrap();
+            let s = call(
+                &pr,
+                "debug_start",
+                &[
+                    ("path", f.to_str().unwrap()),
+                    ("confirm", "1"),
+                    ("exceptions", "1"),
+                    ("bpx", r#"[{"line":10,"cond":"i == 2"}]"#),
+                ],
+            )
+            .unwrap();
+            let id = num(&s, "id").to_string();
+            let (mut from, mut out) = (0, String::new());
+            collect(&pr, &id, &mut from, &mut out, |o| {
+                o.contains("t.cpp:10") && o.ends_with("(gdb) ")
+            });
+            call(&pr, "proc_input", &[("id", &id), ("text", "print i\n")]).unwrap();
+            collect(&pr, &id, &mut from, &mut out, |o| o.contains("= 2\n"));
+            assert!(out.contains("= 2\n"), "si ferma solo con i == 2: {out}");
+            call(&pr, "proc_input", &[("id", &id), ("text", "continue\n")]).unwrap();
+            collect(&pr, &id, &mut from, &mut out, |o| {
+                o.contains("exception thrown")
+            });
+            assert!(
+                out.contains("Catchpoint") && out.contains("exception thrown"),
+                "{out}"
+            );
+            pr.kill_all();
+            let _ = fs::remove_dir_all(&d);
+        }
+        // gdb: Rust si ferma quando va in panic
+        if lonecode_run::find_working("gdb").is_some()
+            && lonecode_run::find_working("rustc").is_some()
+        {
+            let pr = Procs::new();
+            let d = temp("dbgr");
+            let f = d.join("p.rs");
+            fs::write(&f, "fn main() {\n    let v: Vec<i32> = vec![1];\n    let k = v.len() + 2;\n    println!(\"{}\", v[k]);\n}\n").unwrap();
+            let s = call(
+                &pr,
+                "debug_start",
+                &[
+                    ("path", f.to_str().unwrap()),
+                    ("confirm", "1"),
+                    ("exceptions", "1"),
+                ],
+            )
+            .unwrap();
+            let id = num(&s, "id").to_string();
+            let (mut from, mut out) = (0, String::new());
+            collect(&pr, &id, &mut from, &mut out, |o| {
+                o.contains("Breakpoint 1, ") && o.ends_with("(gdb) ")
+            });
+            out.clear();
+            call(&pr, "proc_input", &[("id", &id), ("text", "bt\n")]).unwrap();
+            collect(&pr, &id, &mut from, &mut out, |o| o.ends_with("(gdb) "));
+            assert!(
+                out.contains("p::main") && out.contains("p.rs:4"),
+                "fermo nel panic, con main nel call stack: {out}"
+            );
+            pr.kill_all();
+            let _ = fs::remove_dir_all(&d);
+        }
+    }
+
+    #[test]
+    fn real_node_debugger_breakpoints_steps_variables_eval_and_exceptions() {
+        if lonecode_run::find_working("node").is_none() {
+            return;
+        }
+        let pr = Procs::new();
+        let d = temp("ndbg dir è");
+        let f = d.join("prova.js");
+        fs::write(&f, "function doppio(n) {\n  const r = n * 2;\n  return r;\n}\nlet tot = 0;\nconst nomi = ['a', 'b'];\nfor (let i = 0; i < 5; i++) {\n  tot += doppio(i);\n}\nconsole.log('totale', tot);\nnull.x;\n").unwrap();
+        let s = call(
+            &pr,
+            "debug_start",
+            &[
+                ("path", f.to_str().unwrap()),
+                ("confirm", "1"),
+                ("exceptions", "1"),
+                ("bpx", r#"[{"line":8,"cond":"i >= 2","hits":2}]"#),
+            ],
+        )
+        .unwrap();
+        let id = num(&s, "id").to_string();
+        let wait = |since: u64| {
+            call(
+                &pr,
+                "ndbg_wait",
+                &[("id", &id), ("since", &since.to_string())],
+            )
+            .unwrap()
+        };
+        // fermo all'inizio
+        let st = wait(0);
+        assert_eq!(st.get("paused").unwrap().as_bool(), Some(true), "{st:?}");
+        assert_eq!(num(&st, "line"), 5, "prima istruzione eseguita");
+        let v = num(&st, "version");
+        call(&pr, "ndbg_cmd", &[("id", &id), ("cmd", "c")]).unwrap();
+        // la condizione è vera con i = 2, 3, 4: alla seconda volta i = 3
+        let mut st = wait(v);
+        while st.get("paused").unwrap().as_bool() != Some(true) {
+            let v = num(&st, "version");
+            st = wait(v);
+        }
+        assert_eq!(num(&st, "line"), 8, "{st:?}");
+        assert!(st
+            .get("file")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .ends_with("prova.js"));
+        let vars = st.get("vars").unwrap().dump();
+        assert!(vars.contains(r#"["i","3"]"#), "{vars}");
+        assert!(
+            vars.contains(r#"["tot","6"]"#) && vars.contains(r#"["nomi","[\"a\", \"b\"]"]"#),
+            "{vars}"
+        );
+        let e = call(&pr, "ndbg_eval", &[("id", &id), ("expr", "tot * 10 + i")]);
+        let ev = pr
+            .handle(
+                "ndbg_eval",
+                &params(&[("id", &id), ("expr", "tot * 10 + i")]),
+            )
+            .unwrap()
+            .unwrap()
+            .text;
+        assert_eq!(ev, "63", "{e:?}");
+        assert!(pr
+            .handle("ndbg_eval", &params(&[("id", &id), ("expr", "nonEsiste")]))
+            .unwrap()
+            .is_err());
+        // passo dentro la funzione
+        let v = num(&st, "version");
+        call(&pr, "ndbg_cmd", &[("id", &id), ("cmd", "s")]).unwrap();
+        let mut st = wait(v);
+        while st.get("paused").unwrap().as_bool() != Some(true) {
+            let v = num(&st, "version");
+            st = wait(v);
+        }
+        assert_eq!(num(&st, "line"), 2, "{st:?}");
+        assert_eq!(
+            st.get("frames")
+                .unwrap()
+                .idx(0)
+                .unwrap()
+                .get("name")
+                .unwrap()
+                .as_str(),
+            Some("doppio")
+        );
+        assert!(st.get("vars").unwrap().dump().contains(r#"["n","3"]"#));
+        // si toglie il breakpoint e si continua: si ferma sull'eccezione non gestita
+        pr.handle(
+            "ndbg_break",
+            &params(&[
+                ("id", &id),
+                ("path", f.to_str().unwrap()),
+                ("line", "8"),
+                ("remove", "1"),
+            ]),
+        )
+        .unwrap()
+        .unwrap();
+        let v = num(&st, "version");
+        call(&pr, "ndbg_cmd", &[("id", &id), ("cmd", "c")]).unwrap();
+        let mut st = wait(v);
+        while st.get("paused").unwrap().as_bool() != Some(true)
+            && st.get("ended").unwrap().as_bool() != Some(true)
+        {
+            let v = num(&st, "version");
+            st = wait(v);
+        }
+        assert_eq!(
+            st.get("reason").unwrap().as_str(),
+            Some("exception"),
+            "{st:?}"
+        );
+        assert!(
+            st.get("exc")
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .contains("TypeError"),
+            "{st:?}"
+        );
+        assert_eq!(num(&st, "line"), 11);
+        // fine: il programma esce (non resta in attesa del debugger)
+        let v = num(&st, "version");
+        call(&pr, "ndbg_cmd", &[("id", &id), ("cmd", "c")]).unwrap();
+        let mut st = wait(v);
+        let t0 = Instant::now();
+        while st.get("ended").unwrap().as_bool() != Some(true)
+            && t0.elapsed() < Duration::from_secs(20)
+        {
+            let v = num(&st, "version");
+            st = wait(v);
+        }
+        assert_eq!(st.get("ended").unwrap().as_bool(), Some(true));
+        let (mut from, mut out) = (0, String::new());
+        let j = collect(&pr, &id, &mut from, &mut out, |_| false);
+        assert_eq!(j.get("running").unwrap().as_bool(), Some(false), "{out}");
+        assert!(out.contains("totale 20"), "{out}");
+        pr.kill_all();
         let _ = fs::remove_dir_all(&d);
     }
 

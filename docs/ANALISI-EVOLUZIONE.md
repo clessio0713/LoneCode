@@ -32,10 +32,10 @@ Legenda dello **stato reale**: ✅ funziona ed è verificato da test o da prove 
 | Funzionalità | Stato reale | Problemi | Miglioramento | Diff. | Prior. |
 |---|---|---|---|---|---|
 | Python (pdb), C/C++/Rust (gdb) | ✅ | Breakpoint, continua, Step Into/Over/Out, variabili, watch, stack | — | — | — |
-| Breakpoint condizionali e con conteggio | ❌ | | `break file:riga if cond` (pdb e gdb) e `ignore` (gdb) / contatore (pdb) | B | 1 |
-| Eccezioni (fermarsi quando avviene) | 🟡 | pdb si ferma alla fine; gdb no `catch throw` | `catch throw` (gdb), post-mortem Python | B | 2 |
-| Valori durante l'esecuzione (in linea) | ❌ | | Valori delle variabili accanto alle righe quando il programma è fermo | M | 2 |
-| Debugger per JavaScript/TypeScript, Go, Java, C#, PHP | ❌ | Non dichiarato | Uno alla volta, con DAP (Debug Adapter Protocol): Node (inspector), Go (delve), Java (jdb/java-debug), C# (netcoredbg), PHP (Xdebug). Prima Node.js e Go | A | 2 |
+| Breakpoint condizionali e con conteggio | ✅ (v.0.1.41) — prima ❌ | | `break file:riga if cond` (pdb e gdb) e `ignore` (gdb) / contatore (pdb) | B | 1 |
+| Eccezioni (fermarsi quando avviene) | ✅ (v.0.1.41: C++ throw, panic di Rust, Node; Python post-mortem mostrato) — prima 🟡 | pdb si ferma alla fine; gdb no `catch throw` | `catch throw` (gdb), post-mortem Python | B | 2 |
+| Valori durante l'esecuzione (in linea) | ✅ (v.0.1.41, sulla riga ferma) — prima ❌ | | Valori delle variabili accanto alle righe quando il programma è fermo | M | 2 |
+| Debugger per JavaScript/TypeScript, Go, Java, C#, PHP | 🟡 (v.0.1.41: JavaScript con Node.js; TypeScript, Go, Java, C#, PHP ancora no) — prima ❌ | Non dichiarato | Uno alla volta, con DAP (Debug Adapter Protocol): Node (inspector), Go (delve), Java (jdb/java-debug), C# (netcoredbg), PHP (Xdebug). Prima Node.js e Go | A | 2 |
 
 ### 5. Progetti e configurazioni
 

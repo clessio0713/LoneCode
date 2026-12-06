@@ -114,8 +114,9 @@ pub fn info_json(l: &Lang, cat_label: &str) -> String {
         None => "nessun server dei linguaggi previsto".into(),
     };
     let debug = match ext {
-        "py" => "pdb (incluso in Python): breakpoint, passo passo, variabili, Watch",
-        "c" | "cpp" | "rs" => "gdb: breakpoint, passo passo, variabili, Watch, stack",
+        "py" => "pdb (incluso in Python): breakpoint (anche con condizione), passo passo, variabili, Watch, ferma sulle eccezioni non gestite",
+        "c" | "cpp" | "rs" => "gdb: breakpoint (anche con condizione), passo passo, variabili, Watch, stack, pausa su eccezioni (C++) e panic (Rust)",
+        "js" => "Node.js (ispettore): breakpoint (anche con condizione), passo passo, variabili, Watch, stack, pausa sulle eccezioni",
         _ => "nessun debugger integrato",
     };
     let build = if matches!(ext, "c" | "cpp" | "rs" | "go") {

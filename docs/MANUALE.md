@@ -88,7 +88,11 @@ Per i linguaggi che ne hanno uno, LoneCode usa il **server dei linguaggi ufficia
 
 ## Debug, debugger visuale e diagrammi di flusso
 
-- **Debugger normale** (pannello Debug, F6): Python con pdb; C, C++ e Rust con gdb. Breakpoint con F9 o clic sul numero di riga; Continua, Passo (entra / sopra), Esci dalla funzione, Ferma; variabili locali, call stack cliccabile, **Watch** (espressioni osservate) e console del debugger.
+- **Debugger normale** (pannello Debug, F6): Python con pdb; JavaScript con Node.js; C, C++ e Rust con gdb. Breakpoint con F9 o clic sul numero di riga; Continua, Passo (entra / sopra), Esci dalla funzione, Ferma; variabili locali, call stack cliccabile, **Watch** (espressioni osservate) e console del debugger.
+- **Breakpoint con condizione o conteggio:** nel pannello Debug, accanto a ogni breakpoint, «Condizione…» (o palette «Debug: condizione del breakpoint sulla riga corrente…»). Scrivi un'espressione del linguaggio del file (per esempio `i == 3`): il programma si ferma solo quando è vera. «Fermati alla volta numero» salta i primi passaggi (conta solo quelli in cui la condizione è vera). Il pallino vuoto nel margine indica un breakpoint con condizione. Condizioni e breakpoint restano salvati nel progetto (`.lonecode/project.json`).
+- **Valori accanto alla riga:** quando il programma è fermo, a destra della riga evidenziata compaiono i valori delle variabili scritte in quella riga.
+- **Eccezioni:** per C++ («lancia un'eccezione»), Rust («va in panic») e JavaScript («eccezione non gestita») c'è la casella «Fermati quando il programma…» nella finestra di avvio. Se il programma si ferma dentro una libreria, LoneCode sceglie da solo il primo livello del call stack che è nel tuo codice. Con Python, se c'è un'eccezione non gestita, pdb resta fermo sulla riga dell'errore e il pannello mostra il messaggio (Continua fa ripartire il programma dall'inizio). In C un crash ferma comunque il programma sulla riga dell'errore.
+- **JavaScript (Node.js):** il programma parte con l'ispettore di Node, che ascolta solo su questo computer (127.0.0.1) e su una porta scelta a caso; LoneCode lo comanda con il protocollo di Node (lo stesso di VS Code e Chrome). Si ferma sulla prima istruzione; nel call stack compaiono solo i livelli del tuo programma, non quelli interni di Node. Per ora solo file `.js`, `.mjs` e `.cjs` (TypeScript no).
 - **Debugger visuale** (Python; pannello Debug → «Debugger visuale…», pannello Flusso o palette): scrivi l'eventuale input del programma, LoneCode lo esegue una volta registrando ogni passo, poi lo rivedi con calma **avanti e indietro** (frecce ← →, Home, End o il cursore). Vedi la riga in esecuzione, quante volte ogni riga viene eseguita, le funzioni in corso con le variabili (nuove e cambiate evidenziate), il valore restituito, l'output passo per passo e l'eventuale errore spiegato. Limiti: 5000 passi e 20 secondi.
 - **Diagramma di flusso** (pannello Flusso): disegna il programma principale e ogni funzione del file aperto. Rettangoli = istruzioni, parallelogrammi = input/output, rombi = domande Sì/No e cicli, ovali verdi = return. Clic su un blocco per andare alla riga; «Salva come immagine SVG». Nel debugger visuale il pulsante «Diagramma» mostra il blocco in esecuzione.
 
@@ -169,7 +173,7 @@ Pannello **Laboratorio** a destra. Gli esercizi stanno in una raccolta (file `.l
 ## Limiti noti
 
 - Il terminale non è un vero terminale (PTY): programmi a schermo intero come vim o top non funzionano.
-- Il debugger visuale funziona con Python; per C, C++ e Rust c'è gdb, senza passo indietro.
+- Il debugger visuale funziona con Python; per JavaScript (Node.js), C, C++ e Rust c'è il debugger normale, senza passo indietro. TypeScript, Go, Java, C# e PHP non hanno ancora un debugger integrato.
 - Il Correttore e i diagrammi di flusso guardano un file alla volta: non vedono gli errori che dipendono da altri file (per quelli usa «Controlla il file aperto»).
 - Le estensioni vengono elencate e verificate, ma non ancora eseguite.
 - La collaborazione in rete non c'è: raccolte di esercizi, risultati e documentazione si scambiano come file.

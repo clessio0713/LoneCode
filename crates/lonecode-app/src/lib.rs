@@ -17,6 +17,7 @@ pub mod json;
 pub mod lab;
 pub mod logo;
 pub mod lsp;
+pub mod nodedbg;
 pub mod package;
 pub mod pe;
 pub mod perf;

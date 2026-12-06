@@ -116,7 +116,7 @@ async function pollAll() {
       if (!r.running) {
         p.running = false; p.exit = r.exit; p.stopped = r.stopped; p.timedOut = r.timed_out;
         sys(p, "\n" + (r.timed_out ? "[Fermato: superato il tempo massimo]" : r.stopped ? "[Fermato da te]" : "[Terminato con codice " + (r.exit == null ? "?" : r.exit) + " in " + (r.ms / 1000).toFixed(1) + " s]") + "\n");
-        renderPTabs(); if (p.kind === "debug") dbgEnd();
+        renderPTabs(); if (p.kind === "debug" && p.id === DBG.id) dbgEnd();
         if (p.kind === "run" && p.file && !r.stopped && !r.timed_out) probFromRun(p.file, p.chunks.filter((c) => c[0] === 1).map((c) => c[1]).join(""), r.exit === 0);
         if (p.onDone) { try { p.onDone(r); } catch (e) { /* callback */ } }
         setMsg(r.exit === 0 ? "Esecuzione finita senza errori." : r.stopped ? "Programma fermato." : "Il programma è finito con un errore: guarda il terminale.");
@@ -260,27 +260,70 @@ const DBG = {id: 0, path: "", line: 0};
 function dbgMark(g, t) {
   if (DBG.id && DBG.path === t.path && DBG.line) g.appendChild(el("div", {className: "arrow", textContent: "▶", style: "top:" + (E.padT + Math.max(0, lineToRow(t, DBG.line)) * E.lh) + "px"}));
   const d = $("dbgline");
-  if (DBG.id && DBG.path === t.path && DBG.line && t === curTab()) { d.style.display = "block"; d.style.height = E.lh + "px"; d.style.top = (E.padT + Math.max(0, lineToRow(t, DBG.line)) * E.lh - t.ta.scrollTop) + "px"; } else d.style.display = "none";
+  if (DBG.id && DBG.path === t.path && DBG.line && t === curTab()) {
+    d.style.display = "block"; d.style.height = E.lh + "px"; d.style.top = (E.padT + Math.max(0, lineToRow(t, DBG.line)) * E.lh - t.ta.scrollTop) + "px";
+    const iv = dbgInline(t); d.textContent = ""; if (iv) d.appendChild(el("span", {className: "inl", style: "line-height:" + E.lh + "px", textContent: iv}));
+  } else d.style.display = "none";
 }
-function dbgParse(p, text) { if (p.id !== DBG.id) return; if (!DQ.q.length) dbgReset(); dbgFeed(text); }
+function dbgParse(p, text) { if (p.id !== DBG.id || DBG.kind === "node") return; if (!DQ.q.length) dbgReset(); dbgFeed(text); }
 function dbgEnd() { DBG.id = 0; DBG.line = 0; gutN = -1; schedulePaint(); renderRight(); }
 async function debugStart() {
   const t = curTab(); if (!t) { toast("Apri un file Python (.py)."); return; }
-  const kind = t.ext === "py" ? "pdb" : (["c", "cpp", "cc", "cxx", "rs"].includes(t.ext) ? "gdb" : "");
-  if (!kind) { showMsg("Il debugger integrato funziona con Python (pdb) e con C, C++ e Rust (gdb).\nPer gli altri linguaggi non c'è ancora un debugger integrato."); return; }
+  const kind = t.ext === "py" ? "pdb" : (["c", "cpp", "cc", "cxx", "rs"].includes(t.ext) ? "gdb" : (["js", "mjs", "cjs"].includes(t.ext) ? "node" : ""));
+  if (!kind) { showMsg("Il debugger integrato funziona con Python (pdb), JavaScript (Node.js) e con C, C++ e Rust (gdb).\nPer gli altri linguaggi non c'è ancora un debugger integrato."); return; }
   if (isDirty(t) && !(await saveTab(t))) return;
-  if (!(await confirmBox("Avviare il debugger?", "Il programma verrà eseguito con i tuoi permessi sotto " + (kind === "gdb" ? "gdb (compilato prima con le informazioni di debug)" : "pdb (il debugger standard di Python)") + ". Si ferma ai breakpoint che hai messo cliccando sui numeri di riga.", "Avvia"))) return;
+  const kids = [el("p", {textContent: "Il programma verrà eseguito con i tuoi permessi sotto " + (kind === "gdb" ? "gdb (compilato prima con le informazioni di debug)" : kind === "node" ? "il debugger di Node.js (l'ispettore ascolta solo su questo computer, 127.0.0.1)" : "pdb (il debugger standard di Python)") + ". Si ferma ai breakpoint che hai messo cliccando sui numeri di riga (quelli vuoti hanno una condizione)."})];
+  const exKind = t.ext === "rs" ? "va in panic" : (["cpp", "cc", "cxx"].includes(t.ext) ? "lancia un'eccezione (throw)" : kind === "node" ? "lancia un'eccezione non gestita" : "");
+  const [exc, excL] = chk("Fermati quando il programma " + exKind); exc.checked = DBG.exc !== false;
+  if (exKind) kids.push(excL);
+  kids.push(el("div", {className: "note", textContent: kind === "pdb" ? "Se il programma si ferma per un'eccezione non gestita, pdb resta fermo sulla riga dell'errore (post-mortem): vedi variabili e call stack." : (exKind ? "" : "In C un crash (per esempio un accesso alla memoria sbagliato) ferma comunque il programma sulla riga dell'errore.")}));
+  if (!(await dialog("Avviare il debugger?", kids, [{label: "Annulla", value: false}, {label: "Avvia", cls: "primary", value: true}]))) return;
+  if (exKind) DBG.exc = exc.checked;
   try {
-    const info = await callJ("debug_start", {path: t.path, confirm: "1", lines: [...t.bps].sort((a, b) => a - b).join(",")});
-    DBG.id = info.id; DBG.kind = kind; DBG.path = t.path; DBG.line = 0; dbgReset(); DQ.q = [{cb: (seg) => dbgStopped(seg)}]; addProc(info); renderRight();
+    const info = await callJ("debug_start", {path: t.path, confirm: "1", exceptions: exKind && exc.checked ? "1" : "", bpx: JSON.stringify([...t.bps].sort((a, b) => a - b).map((l) => Object.assign({line: l}, t.bpc[l] || {})))});
+    DBG.id = info.id; DBG.kind = kind; DBG.path = t.path; DBG.start = t.path; DBG.line = 0; dbgReset(); DQ.q = [{cb: (seg) => dbgStopped(seg)}]; addProc(info); renderRight();
+    if (kind === "node") ndbgLoop(info.id);
   } catch (e) { showMsg(e.message); }
 }
 function dbgCmd(c) { dbgStep(c); }
 function toggleBp(line) {
   const t = curTab(); if (!t) return;
-  if (t.bps.has(line)) t.bps.delete(line); else t.bps.add(line);
+  if (t.bps.has(line)) { t.bps.delete(line); delete t.bpc[line]; } else t.bps.add(line);
   gutN = -1; schedulePaint(); renderRight(); projectBpsSave();
-  if (DBG.id && DBG.path === t.path) dbgSend((t.bps.has(line) ? "break " : "clear ") + t.path + ":" + line, null);
+  if (DBG.id && DBG.path === t.path) { if (DBG.kind === "node") api("ndbg_break", {id: DBG.id, path: t.path, line, remove: t.bps.has(line) ? "" : "1", bpx: JSON.stringify([Object.assign({line}, t.bpc[line] || {})])}); else if (t.bps.has(line)) dbgBreakLive(t, line); else dbgSend("clear " + t.path + ":" + line, null); }
+}
+function bpDesc(c) { return c ? (c.cond ? " · se " + c.cond : "") + (c.hits > 1 ? " · alla " + c.hits + "ª volta" : "") : ""; }
+/* aggiunge (o rimette) un breakpoint mentre il debugger è attivo, con condizione e conteggio */
+function dbgBreakLive(t, line) {
+  const c = t.bpc[line] || {}, g = DBG.kind === "gdb";
+  dbgSend("break " + t.path + ":" + line + (c.cond ? (g ? " if " : ", ") + c.cond : ""), (seg) => {
+    const m = /Breakpoint (\d+)/.exec(seg);
+    if (m && c.hits > 1) dbgSend("ignore " + m[1] + " " + (c.hits - 1), null);
+  });
+}
+/* condizione e «fermati alla N-esima volta» di un breakpoint */
+async function bpCondition(line) {
+  const t = curTab(); if (!t || !t.ta) return;
+  if (line == null) line = lineOf(t.ta.value, t.ta.selectionStart);
+  const c = t.bpc[line] || {};
+  const cond = txt(t.ext === "py" ? "es. i == 3 and nome != ''" : "es. i == 3 && x > 0", c.cond || "");
+  const hits = el("input", {type: "number", min: "1", max: "1000000", value: String(c.hits || 1)});
+  const v = await dialog("Breakpoint alla riga " + line, [labelOf("Fermati solo se questa condizione è vera (vuota = sempre)", cond), labelOf("Fermati alla volta numero (1 = la prima)", hits),
+    el("div", {className: "note", textContent: "La condizione è un'espressione del linguaggio del file, calcolata dal debugger ogni volta che il programma passa da questa riga. Il numero conta solo i passaggi in cui la condizione è vera."})],
+    [{label: "Annulla", value: null}].concat(t.bps.has(line) ? [{label: "Togli il breakpoint", cls: "danger", value: "del"}] : []).concat([{label: "Salva", cls: "primary", value: "ok"}]));
+  if (!v) return;
+  if (v === "del") { if (t.bps.has(line)) toggleBp(line); return; }
+  const cv = cond.value.trim(), h = Math.max(1, Math.min(1000000, parseInt(hits.value, 10) || 1));
+  if (/[\r\n]|;;/.test(cv)) { showMsg("La condizione deve stare su una riga e non può contenere «;;»."); return; }
+  if (cv || h > 1) t.bpc[line] = {cond: cv, hits: h}; else delete t.bpc[line];
+  const live = DBG.id && DBG.path === t.path;
+  if (live && DBG.kind === "node") { t.bps.add(line); api("ndbg_break", {id: DBG.id, path: t.path, line, bpx: JSON.stringify([Object.assign({line}, t.bpc[line] || {})])}); }
+  else {
+    if (live && t.bps.has(line)) dbgSend("clear " + t.path + ":" + line, null);
+    t.bps.add(line);
+    if (live) dbgBreakLive(t, line);
+  }
+  gutN = -1; schedulePaint(); renderRight(); projectBpsSave();
 }
 
 /* ---------- schede in basso: Sicurezza, Cerca, Confronta, CodeFlow (ex Utili/Git: codice, versioni, repository), Snapshot, Catalogo ---------- */

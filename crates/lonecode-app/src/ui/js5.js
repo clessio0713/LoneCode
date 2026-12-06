@@ -275,6 +275,7 @@ try { const w = JSON.parse(localStorage.getItem("lc.watch") || "[]"); if (Array.
 function watchSave() { try { localStorage.setItem("lc.watch", JSON.stringify(DQ.watch)); } catch (e) { /* facoltativo */ } }
 /* espressioni osservate: ricalcolate a ogni fermata del debugger */
 function watchEval() {
+  if (DBG.kind === "node") { DQ.watch.forEach(async (x) => { const r = await api("ndbg_eval", {id: DBG.id, expr: x, frame: String(DQ.frame || 0)}); DQ.wv[x] = r.ok ? r.text : "⚠ " + r.error; renderRight(); }); return; }
   DQ.watch.forEach((x) => {
     dbgSend(dbgGdb() ? "print " + x : "p " + x, (seg) => {
       let v = seg.trim().replace(/^\$\d+ = /, "");
@@ -285,7 +286,16 @@ function watchEval() {
 }
 function watchAdd(x) { x = x.trim(); if (!x || DQ.watch.includes(x)) return; DQ.watch.push(x); watchSave(); if (DBG.id && DBG.line) watchEval(); else renderRight(); }
 function watchDel(x) { DQ.watch = DQ.watch.filter((y) => y !== x); delete DQ.wv[x]; watchSave(); renderRight(); }
-function dbgReset() { DQ.q = [{cb: null}]; DQ.buf = ""; DQ.vars = ""; DQ.stack = ""; DQ.log = []; DQ.wv = {}; }
+function dbgReset() { DQ.q = [{cb: null}]; DQ.buf = ""; DQ.vars = ""; DQ.stack = ""; DQ.log = []; DQ.wv = {}; DQ.vmap = {}; DQ.exc = ""; }
+/* «nome = valore» per riga → mappa, per i valori accanto alla riga ferma */
+function dbgVarMap(text) { const m = {}; (text || "").split("\n").forEach((l) => { const r = /^([A-Za-z_]\w*) = (.*)$/.exec(l.trim()); if (r) m[r[1]] = r[2]; }); return m; }
+/* valori delle variabili che compaiono nella riga ferma (come i «valori in linea» degli altri IDE) */
+function dbgInline(t) {
+  if (!DQ.vmap || !t || !DBG.line) return "";
+  const line = (t.ta.value.split("\n")[DBG.line - 1] || ""), seen = new Set(), out = [];
+  (line.replace(/(["'])(?:\\.|(?!\1).)*\1/g, "").match(/[A-Za-z_]\w*/g) || []).forEach((w) => { if (!seen.has(w) && DQ.vmap[w] != null && out.length < 5) { seen.add(w); const v = DQ.vmap[w]; out.push(w + " = " + (v.length > 40 ? v.slice(0, 39) + "…" : v)); } });
+  return out.join("   ");
+}
 const dbgGdb = () => DBG.kind === "gdb";
 const dbgPrompt = () => (dbgGdb() ? "(gdb) " : "(Pdb) ");
 function dbgFeed(text) {
@@ -304,33 +314,74 @@ function dbgSend(cmd, cb) {
   DQ.chain = (DQ.chain || Promise.resolve()).then(() => api("proc_input", {id: p.id, text: cmd + "\n"})).catch(() => {}); return true;
 }
 function dbgGoto(path, line) {
-  DBG.path = path; DBG.line = line;
-  const t = tabs.find((x) => x.path === path); if (t) { const i = tabs.indexOf(t); if (i !== cur) activate(i); goLine(line); }
+  const t = tabs.find((x) => samePath(x.path, path));
+  if (t) path = t.path;
+  DBG.path = path; DBG.line = line; if (t) { const i = tabs.indexOf(t); if (i !== cur) activate(i); goLine(line); }
   gutN = -1; schedulePaint();
 }
 function dbgStopped(seg) {
   if (dbgGdb()) {
-    if (/exited (normally|with code)|\[Inferior \d+ \(process \d+\) exited|Program terminated|The program is not being run/.test(seg)) { DBG.line = 0; gutN = -1; schedulePaint(); DQ.vars = ""; DQ.stack = "Il programma è terminato."; renderRight(); return; }
-    dbgSend("frame", (f) => { const m = /^#\d+\s.* at (.+):(\d+)\s*$/m.exec(f); if (m) dbgGoto(m[1], parseInt(m[2], 10)); });
-    dbgSend("bt", (s2) => { DQ.stack = s2.trim(); renderRight(); });
-    dbgSend("info args", (a) => { dbgSend("info locals", (l) => { DQ.vars = (a.trim() && !/No arguments/.test(a) ? a.trim() + "\n" : "") + (/No locals/.test(l) ? "" : l.trim()); if (!DQ.vars) DQ.vars = "(nessuna variabile locale)"; renderRight(); }); });
-    watchEval(); renderRight(); return;
+    if (/exited (normally|with code)|\[Inferior \d+ \(process \d+\) exited|Program terminated|The program is not being run/.test(seg)) { DBG.line = 0; gutN = -1; schedulePaint(); DQ.vars = ""; DQ.vmap = {}; DQ.stack = "Il programma è terminato."; renderRight(); return; }
+    const sig = /Program received signal (\w+)[^\n]*/.exec(seg);
+    DQ.exc = /Catchpoint \d+ \(exception thrown\)/.test(seg) ? "Il programma ha lanciato un'eccezione C++ (throw)." : /rust_begin_unwind|panic_handler/.test(seg) ? "Il programma è andato in panic (Rust): il messaggio compare nel terminale quando continui." : sig ? "Il programma si è fermato per un errore grave: " + sig[0].replace("Program received signal ", "segnale ") : "";
+    const locals = () => { dbgSend("frame", (f) => { const m = /^#\d+\s.* at (.+):(\d+)\s*$/m.exec(f); if (m) dbgGoto(m[1], parseInt(m[2], 10)); });
+      dbgSend("info args", (a) => { dbgSend("info locals", (l) => { DQ.vars = (a.trim() && !/No arguments/.test(a) ? a.trim() + "\n" : "") + (/No locals/.test(l) ? "" : l.trim()); DQ.vmap = dbgVarMap(DQ.vars); if (!DQ.vars) DQ.vars = "(nessuna variabile locale)"; renderRight(); schedulePaint(); }); }); watchEval(); };
+    dbgSend("bt", (s2) => {
+      DQ.stack = s2.trim(); renderRight();
+      /* fermo dentro una libreria (eccezione, panic, crash): si sceglie il primo livello nel codice del progetto */
+      const dir = DBG.start ? DBG.start.slice(0, Math.max(DBG.start.lastIndexOf("/"), DBG.start.lastIndexOf("\\")) + 1) : "";
+      const fr = DQ.stack.split("\n").map((l) => /^#(\d+)\s.* at (.+):(\d+)\s*$/.exec(l.trim())).filter(Boolean);
+      const inDir = (f) => samePath(f.slice(0, dir.length), dir);
+      if (fr.length && dir && !(fr[0][1] === "0" && inDir(fr[0][2]))) { const u = fr.find((x) => inDir(x[2])); if (u && u[1] !== "0") { dbgSend("frame " + u[1], () => locals()); return; } }
+      locals();
+    });
+    renderRight(); return;
   }
+  const pm = /Uncaught exception\. Entering post mortem debugging/.exec(seg);
+  if (pm) {
+    /* il messaggio dell'errore (stderr) può arrivare in un pezzo diverso dal prompt: si cerca anche nell'output recente */
+    const pr = procOf(DBG.id), all = (pr ? pr.chunks.slice(-40).map((c) => c[1]).join("") : "") + seg;
+    const ms = all.slice(-6000).match(/^[A-Za-z_][\w.]*(Error|Exception|Interrupt|Exit)\b[^\n]*$/gm);
+    DQ.exc = "Eccezione non gestita" + (ms ? ": " + ms[ms.length - 1] : "") + ". Il programma è fermo dove è avvenuta; «Continua» lo fa ripartire dall'inizio.";
+  } else DQ.exc = "";
   const m = /^> (.+?)\((\d+)\)[^\n]*$/m.exec(seg);
   if (m) dbgGoto(m[1], parseInt(m[2], 10));
   dbgSend("w", (s2) => { DQ.stack = s2.trim(); renderRight(); });
-  dbgSend("pp {k: v for k, v in locals().items() if not k.startswith('__')}", (s2) => { DQ.vars = s2.trim(); renderRight(); });
+  dbgSend("!print('\\n'.join(f'{k} = {v!r:.200}' for k, v in locals().items() if not k.startswith('__') and not callable(v) and type(v).__name__ != 'module'))", (s2) => { DQ.vars = s2.trim() || "(nessuna variabile)"; DQ.vmap = dbgVarMap(DQ.vars); renderRight(); schedulePaint(); });
   watchEval(); renderRight();
 }
 /* comando del pulsante → comando del debugger in uso */
 const DBG_CMDS = {pdb: {c: "c", s: "s", n: "n", r: "r"}, gdb: {c: "continue", s: "step", n: "next", r: "finish"}};
+/* Node.js: lo stato arriva dal server (protocollo dell'ispettore), non dal testo del terminale */
+function ndbgApply(st) {
+  DQ.ver = st.version; DQ.frame = st.frame || 0;
+  if (st.ended) { DBG.line = 0; DQ.vars = ""; DQ.vmap = {}; DQ.stack = "Il programma è terminato."; DQ.frames = []; gutN = -1; schedulePaint(); renderRight(); return; }
+  if (!st.paused) { DBG.line = 0; DQ.exc = ""; gutN = -1; schedulePaint(); renderRight(); return; }
+  DQ.frames = st.frames; DQ.exc = st.exc ? "Eccezione non gestita: " + st.exc : "";
+  DQ.vars = st.vars.map((v) => v[0] + " = " + v[1]).join("\n") || "(nessuna variabile)"; DQ.vmap = {}; st.vars.forEach((v) => { DQ.vmap[v[0]] = v[1]; });
+  DQ.stack = st.frames.map((f) => f.name + "  " + f.file + ":" + f.line).join("\n");
+  if (st.file) dbgGoto(st.file, st.line);
+  watchEval(); renderRight(); schedulePaint();
+}
+async function ndbgLoop(id) {
+  DQ.ver = 0;
+  while (DBG.id === id) {
+    const r = await api("ndbg_wait", {id: String(id), since: String(DQ.ver || 0)});
+    if (DBG.id !== id) return;
+    if (!r.ok) { const p = procOf(id); if (!p || !p.running) return; await new Promise((res) => setTimeout(res, 300)); continue; }
+    const st = JSON.parse(r.text); ndbgApply(st); if (st.ended) return;
+  }
+}
+async function ndbgFrame(i) { const r = await api("ndbg_state", {id: String(DBG.id), frame: String(i)}); if (r.ok) ndbgApply(JSON.parse(r.text)); }
 function dbgStep(c) {
+  if (DBG.kind === "node") { if (!DBG.id) { toast("Il debugger non è attivo."); return; } api("ndbg_cmd", {id: String(DBG.id), cmd: c}).then((r) => { if (!r.ok) toast(r.error); }); return; }
   const p = procOf(DBG.id); if (!p || !p.running) { toast("Il debugger non è attivo."); return; }
   const cmd = (DBG_CMDS[DBG.kind || "pdb"] || {})[c] || c, pr = dbgGdb() ? "(gdb) " : "(pdb) ";
   p.chunks.push([3, pr + cmd + "\n"]); appendLocal(pr + cmd + "\n");
   dbgSend(cmd, (seg) => { if (cmd === "q" || cmd === "quit") return; dbgStopped(seg); });
 }
 function dbgConsole(expr) {
+  if (DBG.kind === "node") { DQ.log.push("» " + expr); api("ndbg_eval", {id: String(DBG.id), expr, frame: String(DQ.frame || 0)}).then((r) => { DQ.log.push(r.ok ? r.text : "⚠ " + r.error); renderRight(); }); return; }
   const p = procOf(DBG.id); if (!p || !p.running) { toast("Il debugger non è attivo."); return; }
   const pr = dbgGdb() ? "(gdb) " : "(pdb) ";
   DQ.log.push("» " + expr); p.chunks.push([3, pr + expr + "\n"]); appendLocal(pr + expr + "\n");
@@ -339,7 +390,7 @@ function dbgConsole(expr) {
   dbgSend(cmd, (seg) => { DQ.log.push(seg.trim()); renderRight(); });
 }
 function rDbg2(b) {
-  b.appendChild(el("div", {className: "note", textContent: "Debugger reale: Python con pdb; C, C++ e Rust con gdb (compila con -g, serve gdb installato). Clic sul numero di riga = breakpoint (rosso). F6 avvia."}));
+  b.appendChild(el("div", {className: "note", textContent: "Debugger reale: Python con pdb; JavaScript con Node.js; C, C++ e Rust con gdb (compila con -g, serve gdb installato). Clic sul numero di riga = breakpoint (rosso; vuoto = con condizione). F6 avvia."}));
   const on = !!(DBG.id && procOf(DBG.id) && procOf(DBG.id).running), t = curTab();
   b.appendChild(el("div", {className: "row"}, [el("button", {className: "btn primary", textContent: "▶ Avvia debug", disabled: on, onclick: debugStart}),
     el("button", {className: "btn", textContent: "Debugger visuale…", title: "Python: registra l'esecuzione e la fa rivedere passo passo, avanti e indietro, con variabili e diagramma di flusso", onclick: visualDebug})]));
@@ -347,11 +398,13 @@ function rDbg2(b) {
   [["Continua", "c"], ["Passo (entra)", "s"], ["Passo (sopra)", "n"], ["Esci dalla funzione", "r"]].forEach(([l, c]) => row.appendChild(el("button", {className: "btn sm", textContent: l, disabled: !on, onclick: () => dbgStep(c)})));
   row.appendChild(el("button", {className: "btn sm danger", textContent: "■ Ferma", disabled: !on, onclick: () => { const p = procOf(DBG.id); if (p) stopProc(p); }}));
   b.appendChild(row);
+  if (on && DQ.exc) b.appendChild(el("div", {className: "note", style: "color:var(--err2);font-weight:600", textContent: "⚠ " + DQ.exc}));
   b.appendChild(el("div", {className: "grp", textContent: "Variabili locali", style: "color:var(--silver);font-weight:600"}));
   b.appendChild(el("pre", {textContent: on ? (DQ.vars || "(si aggiornano a ogni fermata)") : "(il debug non è attivo)", style: "white-space:pre-wrap;font-size:12px;margin:2px 0 6px;max-height:140px;overflow:auto"}));
   b.appendChild(el("div", {className: "grp", textContent: "Call stack", style: "color:var(--silver);font-weight:600"}));
   const st = el("div", {}); b.appendChild(st);
   if (!on || !DQ.stack) st.appendChild(el("div", {className: "note", textContent: on ? "(si aggiorna a ogni fermata)" : "(il debug non è attivo)"}));
+  else if (DBG.kind === "node") (DQ.frames || []).forEach((f) => st.appendChild(el("div", {className: "item" + (f.i === (DQ.frame || 0) ? " sel" : ""), title: f.file + ":" + f.line, onclick: () => ndbgFrame(f.i)}, [el("span", {textContent: f.name}), el("small", {textContent: baseName(f.file) + ":" + f.line})])));
   else if (dbgGdb()) DQ.stack.split("\n").forEach((l) => { const m = /^#\d+\s+(?:0x[0-9a-f]+ in )?(\S+?)\s*\(.*\)\s+at\s+(.+):(\d+)\s*$/.exec(l.trim()); if (m) st.appendChild(el("div", {className: "item", title: l, onclick: () => openFile(m[2], +m[3])}, [el("span", {textContent: m[1]}), el("small", {textContent: baseName(m[2]) + ":" + m[3]})])); });
   else DQ.stack.split("\n").filter((l) => /\(\d+\)/.test(l)).forEach((l) => { const m = /^[> ]\s*(.+?)\((\d+)\)(\S*)/.exec(l); if (m) st.appendChild(el("div", {className: "item", title: l, onclick: () => openFile(m[1], +m[2])}, [el("span", {textContent: m[3] || "(?)"}), el("small", {textContent: baseName(m[1]) + ":" + m[2]})])); });
   b.appendChild(el("div", {className: "grp", textContent: "Espressioni osservate (Watch)", style: "color:var(--silver);font-weight:600;margin-top:6px"}));
@@ -365,7 +418,9 @@ function rDbg2(b) {
   ex.onkeydown = (e) => { if (e.key === "Enter" && ex.value.trim()) { dbgConsole(ex.value.trim()); ex.value = ""; } };
   b.appendChild(el("div", {className: "grp", textContent: "Breakpoint" + (t ? " in " + baseName(t.path) : ""), style: "color:var(--silver);font-weight:600"}));
   if (!t || !t.bps.size) b.appendChild(el("div", {className: "note", textContent: "Nessuno."}));
-  else [...t.bps].sort((a, c) => a - c).forEach((l) => b.appendChild(el("div", {className: "item", onclick: () => goLine(l)}, [el("span", {textContent: "Riga " + l}), el("button", {className: "btn sm", textContent: "×", onclick: (e) => { e.stopPropagation(); toggleBp(l); }})])));
+  else [...t.bps].sort((a, c) => a - c).forEach((l) => b.appendChild(el("div", {className: "item", onclick: () => goLine(l)}, [el("span", {textContent: "Riga " + l + bpDesc(t.bpc[l])}),
+    el("button", {className: "btn sm", textContent: "Condizione…", title: "Fermati solo se una condizione è vera, o alla N-esima volta", onclick: (e) => { e.stopPropagation(); bpCondition(l); }}),
+    el("button", {className: "btn sm", textContent: "×", onclick: (e) => { e.stopPropagation(); toggleBp(l); }})])));
 }
 
 /* ---------- workspace: più cartelle e impostazioni per progetto ---------- */
@@ -389,17 +444,18 @@ async function projectLoad() {
     const p = await callJ("proj_get", {dir: cwd, name: "project"});
     if (p && p.profile && PROF.list[p.profile] && PROF.active !== p.profile) { PROF.active = p.profile; saveProfiles(); applySettings(); toast("Profilo «" + p.profile + "» attivato (impostazione del progetto)."); }
     if (p && p.breakpoints) PROJ_BPS = p.breakpoints;
+    if (p && p.bp_conditions && typeof p.bp_conditions === "object") PROJ_BPC = p.bp_conditions;
   } catch (e) { /* nessun file di progetto */ }
 }
-let PROJ_BPS = {}, projTimer = 0;
+let PROJ_BPS = {}, PROJ_BPC = {}, projTimer = 0;
 function projectBpsSave() {
   if (!cwd) return; clearTimeout(projTimer);
   projTimer = setTimeout(async () => {
-    tabs.forEach((t) => { if (t.bps.size) PROJ_BPS[t.path] = [...t.bps]; else delete PROJ_BPS[t.path]; });
-    try { const cur = (await callJ("proj_get", {dir: cwd, name: "project"})) || {}; cur.breakpoints = PROJ_BPS; await call("proj_set", {dir: cwd, name: "project", data: JSON.stringify(cur)}); } catch (e) { /* senza cartella .lonecode scrivibile: pazienza */ }
+    tabs.forEach((t) => { if (t.bps.size) PROJ_BPS[t.path] = [...t.bps]; else delete PROJ_BPS[t.path]; if (Object.keys(t.bpc).length) PROJ_BPC[t.path] = t.bpc; else delete PROJ_BPC[t.path]; });
+    try { const cur = (await callJ("proj_get", {dir: cwd, name: "project"})) || {}; cur.breakpoints = PROJ_BPS; cur.bp_conditions = PROJ_BPC; await call("proj_set", {dir: cwd, name: "project", data: JSON.stringify(cur)}); } catch (e) { /* senza cartella .lonecode scrivibile: pazienza */ }
   }, 600);
 }
-function projectBpsRestore(t) { const l = PROJ_BPS[t.path]; if (l) l.forEach((n) => t.bps.add(n)); }
+function projectBpsRestore(t) { const l = PROJ_BPS[t.path]; if (l) l.forEach((n) => t.bps.add(n)); const c = PROJ_BPC[t.path]; if (c && typeof c === "object") Object.keys(c).forEach((k) => { const x = c[k]; if (t.bps.has(+k) && x && typeof x === "object") t.bpc[+k] = {cond: String(x.cond || ""), hits: Math.max(1, parseInt(x.hits, 10) || 1)}; }); }
 async function projectSettings() {
   if (!cwd) { toast("Imposta una cartella di lavoro."); return; }
   let cur = {}; try { cur = (await callJ("proj_get", {dir: cwd, name: "project"})) || {}; } catch (e) { /* nuovo */ }

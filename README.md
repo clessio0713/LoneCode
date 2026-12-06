@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-# LoneCode v.0.1.35
+# LoneCode v.0.1.36
 
 Ambiente di sviluppo open source scritto in Rust. Progetto di Clessio Barone.
 
-Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.35» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, `version` in `Cargo.toml` (radice, sezione `[workspace.package]`); in alto a sinistra compare «v.0.1.36» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
 Manuale per chi usa LoneCode: [docs/MANUALE.md](docs/MANUALE.md) (lo stesso che si apre dentro il programma con F1). Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 
@@ -172,6 +172,7 @@ Controllo di sicurezza di LoneCode stesso (server locale, file, comandi, imposta
 L'Auto-Updater c'era già (Utili → Aggiornamenti…: GitHub Releases, verifica SHA-256, copia di sicurezza, ritorno automatico alla versione precedente, nessuna rete senza un clic). Problemi trovati e corretti, più le parti nuove:
 - **LoneCode installato con LoneCode-Setup o in Programmi:** prima l'aggiornamento non poteva funzionare (cartella non scrivibile). Ora LoneCode lo riconosce, scarica `LoneCode-Setup.exe` dalla release, ne controlla l'SHA-256 e che sia davvero un programma di Windows, e dopo la tua conferma lo avvia e si chiude. L'installatore aggiorna i file nella stessa cartella e tiene giusto l'elenco per il disinstallatore.
 - **`LoneCode.exe`** (creato da `crea-LoneCode-exe.bat`) prima non veniva aggiornato, e il pacchetto che lo conteneva veniva rifiutato. Ora è lo stesso programma di `LoneCode-App.exe` e si aggiorna insieme (anche il ripristino).
+- **Correzione v.0.1.36:** per Windows `LoneCode.exe` e `lonecode.exe` (riga di comando) sono lo stesso nome. `crea-LoneCode-exe.bat` sovrascriveva il secondo: ora mette `LoneCode.exe` nella cartella `LoneCode-exe`. `crea-pacchetto-aggiornamento.bat` legge la versione da `Cargo.toml` (prima avviava `lonecode.exe`) e si ferma se `lonecode.exe` è la finestra; l'aggiornamento non scrive mai `lonecode.exe` sopra `LoneCode.exe`.
 - **Controllo del riavvio:** prima bastava che il programma partisse; se partiva ancora quello vecchio, l'aggiornamento risultava riuscito. Ora deve dire il numero di versione nuovo, altrimenti si torna alla precedente. Se il pacchetto non contiene il programma che stai usando, non viene installato.
 - **Salta questa versione:** il controllo all'avvio non la segnala più; la successiva sì.
 - **Novità:** al primo avvio della versione nuova compaiono le note della release, una sola volta.

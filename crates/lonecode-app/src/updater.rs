@@ -434,11 +434,23 @@ pub fn installer_mode(dir: &Path) -> bool {
 /// cartella c'è `LoneCode.exe` e il pacchetto ha solo `LoneCode-App.exe`, aggiorna anche quello.
 pub fn plan_files(pkg_names: &[String], install_dir: &Path) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = pkg_names.iter().map(|n| (n.clone(), n.clone())).collect();
+    // nomi esatti presenti nella cartella (su Windows «LoneCode.exe» e «lonecode.exe» sono lo
+    // stesso file: per sapere quale c'è davvero serve il nome scritto nella cartella, non exists())
+    let present: Vec<String> = fs::read_dir(install_dir)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
     for (alias, real) in ALIASES {
-        if install_dir.join(alias).exists()
+        if present.iter().any(|n| n == alias)
             && !pkg_names.iter().any(|n| n == alias)
             && pkg_names.iter().any(|n| n == real)
         {
+            // un file del pacchetto che differisce solo per maiuscole (lonecode.exe) finirebbe sopra
+            // LoneCode.exe: lì c'è la finestra di LoneCode, quindi vince l'alias
+            v.retain(|(d, _)| !d.eq_ignore_ascii_case(alias));
             v.push((alias.to_string(), real.to_string()));
         }
     }
@@ -1625,6 +1637,12 @@ mod tests {
             fs::read_to_string(inst.join("LoneCode.exe")).unwrap(),
             "NUOVO app 0.1.17"
         );
+        // qui (Linux) i due nomi sono file diversi: lonecode.exe non viene toccato,
+        // come su Windows non verrebbe scritto sopra la finestra
+        assert_eq!(
+            fs::read_to_string(inst.join("lonecode.exe")).unwrap(),
+            "VECCHIO cli"
+        );
         // annullando torna anche LoneCode.exe
         rollback(&inst, &data).unwrap();
         assert_eq!(
@@ -1635,6 +1653,9 @@ mod tests {
             fs::read_to_string(inst.join("LoneCode-App.exe")).unwrap(),
             "VECCHIO app"
         );
+        // lonecode.exe (riga di comando) e LoneCode.exe differiscono solo per maiuscole: su Windows
+        // sono lo stesso file, quindi non va scritto anche lonecode.exe sopra la finestra
+        assert!(!plan.iter().any(|(d, _)| d == "lonecode.exe"), "{plan:?}");
         // senza LoneCode.exe nella cartella non viene creato
         let d2 = tmp("alias2");
         let (inst2, _, _) = setup_install(&d2);

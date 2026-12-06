@@ -90,7 +90,7 @@ function foldAll(fold) {
 function unfoldFor(t) { if (t && t.vmap) { t.folds = new Set(); foldApply(t); } }
 function foldGuard() { const t = curTab(); if (t && t.vmap) { toast("Il codice è ripiegato: per modificarlo espandi i blocchi (Ctrl+Maiusc+])."); return true; } return false; }
 
-/* ---------- vista divisa (secondo file in sola lettura) ---------- */
+/* ---------- vista divisa (un secondo file, o lo stesso, modificabile: vedi js_editor.js) ---------- */
 function splitFill() {
   const sel = $("splitsel"); sel.textContent = "";
   tabs.forEach((t) => sel.appendChild(el("option", {value: t.path, textContent: baseName(t.path)})));
@@ -107,13 +107,15 @@ function splitShow(on) {
 function splitRefresh() {
   if ($("split").hidden) return;
   const t = tabs.find((x) => x.path === SPLIT.path); if (!t) { splitFill(); if (!tabs.some((x) => x.path === SPLIT.path)) { $("split").hidden = true; return; } return splitRefresh(); }
-  const text = t.text, n = text.split("\n").length;
-  $("splittext").innerHTML = highlight(text, t.ext) + "\n ";
-  const a = new Array(n); for (let i = 0; i < n; i++) a[i] = i + 1; $("splitgut").textContent = a.join("\n");
+  const s = $("splitta");
+  /* il testo arriva dalla scheda; se è uguale non si tocca il campo (non si perdono cursore e annulla) */
+  if (s.value !== t.ta.value) { const p = s.selectionStart, q = s.selectionEnd, top = s.scrollTop; s.value = t.ta.value; s.setSelectionRange(Math.min(p, s.value.length), Math.min(q, s.value.length)); s.scrollTop = top; }
+  s.readOnly = !!t.vmap; s.title = t.vmap ? "Il file ha blocchi ripiegati: espandili per modificarlo da qui" : "";
+  splitPaint(t);
 }
 $("splitsel").onchange = () => { SPLIT.path = $("splitsel").value; splitRefresh(); };
 $("splitx").onclick = () => splitShow(false);
-$("splittext").onscroll = () => { $("splitgut").scrollTop = $("splittext").scrollTop; };
+
 function splitToggle() { splitShow($("split").hidden); }
 function splitEditThis() { const i = tabs.findIndex((t) => t.path === SPLIT.path); if (i >= 0) activate(i); }
 

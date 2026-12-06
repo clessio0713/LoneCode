@@ -183,7 +183,13 @@ footer .sp{flex:1}
 #splitbar select{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:3px;flex:1;min-width:0}
 #splitbody{flex:1;min-height:0;display:flex;position:relative;overflow:hidden}
 #splitgut{flex:none;background:#0d0d10;color:#5d5d68;text-align:right;overflow:hidden;border-right:1px solid var(--line);min-width:44px;margin:0;padding:12px 8px 40px 12px;font:var(--fs)/1.55 Consolas,"Cascadia Mono",monospace;user-select:none;white-space:pre}
-#splittext{flex:1;margin:0;overflow:auto;padding:12px 16px 40px;font:var(--fs)/1.55 Consolas,"Cascadia Mono",monospace;white-space:pre;color:var(--text);tab-size:4}
+#splitcode{flex:1;position:relative;min-width:0}
+#splittext,#splitta{position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;margin:0;border:0;padding:12px 16px 40px;font:var(--fs)/1.55 Consolas,"Cascadia Mono",monospace;white-space:pre;tab-size:4;letter-spacing:0;word-spacing:0}
+#splittext{overflow:hidden;color:var(--text)}
+#splitta{background:transparent;color:transparent;caret-color:var(--text);resize:none;outline:0;overflow:auto}
+#splitta::selection{background:rgba(253,130,1,.32)}
+#minimap{flex:none;width:84px;height:100%;cursor:pointer;background:var(--bg);border-left:1px solid var(--line)}
+#minimap[hidden]{display:none}
 #splittext .k{color:#c18cff}#splittext .s{color:#8fe86a}#splittext .c{color:#6b6f7b;font-style:italic}#splittext .n{color:#ffd24a}#splittext .f{color:#4cd8ff}#splittext .t{color:#5ee6b8}
 #gut .fold{position:absolute;right:3px;width:14px;text-align:center;color:var(--muted);font-size:11px;line-height:1;cursor:pointer;font-family:Segoe UI,sans-serif}
 #gut .fold:hover{color:var(--red2)}
@@ -243,8 +249,9 @@ header .name{background:linear-gradient(90deg,#FA160B,#FD8201,#FDD405,#38E356,#1
       <div id="editwrap">
         <div id="gut" hidden><pre id="gutt">1</pre></div>
         <div id="code"><pre id="ov" aria-hidden="true"></pre><div id="curline"></div><div id="dbgline"></div><pre id="hl" aria-hidden="true"></pre><div id="ac" hidden role="listbox"></div></div>
+        <canvas id="minimap" hidden title="Minimappa: clic o trascina per scorrere il file"></canvas>
         <div id="hint" hidden></div><div id="colbadge" hidden>Modifica a colonna — Esc per uscire</div>
-        <div id="split" hidden><div id="splitbar"><span>Vista divisa (sola lettura):</span><select id="splitsel" aria-label="File nella vista divisa"></select><button class="btn sm" id="splitx" title="Chiudi la vista divisa">&times;</button></div><div id="splitbody"><pre id="splitgut"></pre><pre id="splittext"></pre></div></div>
+        <div id="split" hidden><div id="splitbar"><span>Vista divisa:</span><select id="splitsel" aria-label="File nella vista divisa"></select><button class="btn sm" id="splitx" title="Chiudi la vista divisa">&times;</button></div><div id="splitbody"><pre id="splitgut"></pre><div id="splitcode"><pre id="splittext" aria-hidden="true"></pre><textarea id="splitta" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" aria-label="Vista divisa: modifica il file"></textarea></div></div></div>
         <div id="welcome"><img class="lgimg" src="/logo.png" alt=""><b>LoneCode</b><span>Crea un file con «+ Nuovo file» o aprine uno con «Apri file&hellip;».<br>Ctrl+Maiusc+P mostra tutti i comandi.</span></div>
       </div>
       <section id="term" hidden>

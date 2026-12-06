@@ -441,7 +441,7 @@ fn get_server(spec: &'static Spec, root: &str, confirm: bool) -> Result<Arc<Serv
             let _ = s.send(&body);
         }
     });
-    let caps = r#"{"textDocument":{"synchronization":{"didSave":false},"hover":{"contentFormat":["plaintext","markdown"]},"definition":{"linkSupport":false},"references":{},"completion":{"completionItem":{"snippetSupport":false}},"signatureHelp":{"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true}}},"rename":{"prepareSupport":false},"publishDiagnostics":{},"codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract","refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}},"resolveSupport":{"properties":["edit"]},"dataSupport":true}},"workspace":{"configuration":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true}}}"#;
+    let caps = r#"{"textDocument":{"synchronization":{"didSave":false},"hover":{"contentFormat":["plaintext","markdown"]},"definition":{"linkSupport":false},"references":{},"completion":{"completionItem":{"snippetSupport":false}},"signatureHelp":{"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true}}},"rename":{"prepareSupport":false},"publishDiagnostics":{},"rangeFormatting":{},"codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract","refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}},"resolveSupport":{"properties":["edit"]},"dataSupport":true}},"workspace":{"configuration":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true}}}"#;
     let init = format!(
         r#"{{"processId":{},"rootUri":{},"capabilities":{caps},"workspaceFolders":[{{"uri":{},"name":"progetto"}}],"clientInfo":{{"name":"LoneCode"}}}}"#,
         std::process::id(),
@@ -939,6 +939,37 @@ fn query_with(spec: &'static Spec, p: &Params) -> Res {
             let (files, _) = edit_files(&r);
             format!(r#"{{"files":[{}]}}"#, files.join(","))
         }
+        "range_format" => {
+            // formatta solo le righe scelte (textDocument/rangeFormatting); le modifiche tornano
+            // nello stesso formato della rinomina e si applicano dopo l'anteprima
+            let g = |k: &str, d: u64| p.get(k).and_then(|v| v.parse().ok()).unwrap_or(d);
+            let (sl, sc) = (g("line", 0), g("col", 0));
+            let (el, ec) = (g("end_line", sl), g("end_col", sc));
+            let tab: u64 = g("tab", 4).clamp(1, 16);
+            let spaces = p.get("spaces").is_none_or(|v| v != "0");
+            let r = srv.request(
+                "textDocument/rangeFormatting",
+                &format!(
+                    r#"{{{td},"range":{{"start":{},"end":{}}},"options":{{"tabSize":{tab},"insertSpaces":{spaces}}}}}"#,
+                    pos_json(sl, sc),
+                    pos_json(el, ec)
+                ),
+                wait,
+            )
+            .map_err(|e| {
+                if e.contains("-32601") || e.to_lowercase().contains("not found") || e.to_lowercase().contains("unhandled") {
+                    format!("{} non sa formattare solo una parte del file", srv.name)
+                } else {
+                    e
+                }
+            })?;
+            let edits = r.as_array().map(|a| a.to_vec()).unwrap_or_default();
+            let (files, _) = edit_files(&Json::Obj(vec![(
+                "changes".into(),
+                Json::Obj(vec![(uri.clone(), Json::Arr(edits))]),
+            )]));
+            format!(r#"{{"files":[{}]}}"#, files.join(","))
+        }
         "codeactions" => {
             let g = |k: &str, d: u64| p.get(k).and_then(|v| v.parse().ok()).unwrap_or(d);
             let (sl, sc) = (g("line", 0), g("col", 0));
@@ -1281,6 +1312,9 @@ while True:
         while r.get("id") != 900: r = recv()
         with open(sys.argv[1], "w") as f: json.dump(r.get("result"), f)
         send({"jsonrpc": "2.0", "id": i, "result": None})
+    elif meth == "textDocument/rangeFormatting":
+        r = m["params"]["range"]; o = m["params"]["options"]
+        send({"jsonrpc": "2.0", "id": i, "result": [{"range": r, "newText": "fmt:%d-%d:%d" % (r["start"]["line"], r["end"]["line"], o["tabSize"])}]})
     elif meth == "shutdown":
         send({"jsonrpc": "2.0", "id": i, "result": None})
     elif meth == "exit":
@@ -1417,6 +1451,20 @@ while True:
         // organizza gli import: nessuna azione «source.organizeImports», si usa il comando del server
         let o = json::parse(&q(&[("kind", "organize_imports")]).unwrap()).unwrap();
         assert_eq!(text0(&o), "ordinato");
+        // formatta la selezione: righe e opzioni arrivano al server, il file non cambia
+        let f2 = json::parse(
+            &q(&[
+                ("kind", "range_format"),
+                ("line", "0"),
+                ("col", "0"),
+                ("end_line", "0"),
+                ("end_col", "5"),
+                ("tab", "2"),
+            ])
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(text0(&f2), "fmt:0-0:2");
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
             "x = 1\n",
@@ -1478,6 +1526,8 @@ mod signature_tests {
         .text;
         assert!(json::parse(&list).unwrap().as_array().is_some(), "{list}");
         // pyright (versione libera) dichiara «source.organizeImports» ma non lo offre: lo si dice
+        let fe = q(&[("kind", "range_format"), ("line", "0"), ("end_line", "1")]).unwrap_err();
+        assert!(fe.contains("non sa formattare"), "{fe}");
         let e = q(&[("kind", "organize_imports")]).unwrap_err();
         assert!(e.contains("non offre"), "{e}");
         assert!(q(&[("kind", "codeaction_apply"), ("index", "99")]).is_err());

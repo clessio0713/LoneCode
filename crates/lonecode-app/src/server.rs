@@ -44,6 +44,7 @@ const PAGE: &str = concat!(
     include_str!("ui/js_sec.js"),
     include_str!("ui/js_edit.js"),
     include_str!("ui/js_lsp.js"),
+    include_str!("ui/js_editor.js"),
     include_str!("ui/js3.js")
 );
 const LOGO: &[u8] = include_bytes!("../assets/logo.png");
@@ -811,6 +812,40 @@ mod page_tests {
         missing.sort();
         missing.dedup();
         assert!(missing.is_empty(), "id mancanti nella pagina: {missing:?}");
+    }
+
+    #[test]
+    fn editor_features_minimap_split_clipboard_and_selection_format() {
+        for want in [
+            r#"<canvas id="minimap""#,
+            r#"<textarea id="splitta""#,
+            "function mmDraw(",
+            "function splitInput(",
+            "function clipHistory(",
+            "function formatSelection(",
+            r#""range_format""#,
+            r#"["minimap", "#,
+            r#"["cliphist", "#,
+            r#"["fmtsel", "#,
+        ] {
+            assert!(PAGE.contains(want), "manca {want}");
+        }
+        // la cronologia degli appunti resta in memoria: niente salvataggi né invii al programma
+        let js = include_str!("ui/js_editor.js");
+        let clip = js
+            .split("/* ---------- cronologia degli appunti")
+            .nth(1)
+            .unwrap()
+            .split("/* ---------- formatta")
+            .next()
+            .unwrap();
+        for bad in ["cfg_set", "localStorage", "api(", "call(", "fetch("] {
+            assert!(
+                !clip.contains(bad),
+                "la cronologia degli appunti non deve usare {bad}"
+            );
+        }
+        assert!(!PAGE.contains("Vista divisa (sola lettura)"));
     }
 
     #[test]

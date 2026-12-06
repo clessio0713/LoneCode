@@ -70,10 +70,10 @@ Legenda dello **stato reale**: ✅ funziona ed è verificato da test o da prove 
 | Funzionalità | Stato reale | Problemi | Miglioramento | Diff. | Prior. |
 |---|---|---|---|---|---|
 | Selezione multipla e a colonna, regex, macro, formattazione, anteprima Markdown, confronto, file grandi, sessioni | ✅ | Verificate dalla prova dell'interfaccia | — | — | — |
-| Minimap | ❌ | | Colonna a destra con la forma del file e la zona visibile | M | 2 |
-| Editor diviso (due file affiancati) | ❌ | | Due pannelli affiancati, ognuno con le sue schede | A | 2 |
-| Cronologia degli appunti | ❌ | | Ultimi 20 testi copiati, solo in memoria (non su disco: possono contenere password) | B | 3 |
-| Formattazione della sola selezione | 🟡 | Formatta il file intero | `textDocument/rangeFormatting` | B | 3 |
+| Minimap | ✅ (v.0.1.42) — prima ❌ | | Colonna a destra con la forma del file e la zona visibile | M | 2 |
+| Editor diviso (due file affiancati) | ✅ (v.0.1.42: la vista divisa, prima in sola lettura, ora si modifica; non ha ancora il completamento e il resto dell'editor principale) — prima 🟡 (l'analisi diceva ❌: c'era già la vista divisa in sola lettura) | | Due pannelli affiancati, ognuno con le sue schede | A | 2 |
+| Cronologia degli appunti | ✅ (v.0.1.42) — prima ❌ | | Ultimi 20 testi copiati, solo in memoria (non su disco: possono contenere password) | B | 3 |
+| Formattazione della sola selezione | ✅ (v.0.1.42, con il server del linguaggio se lo sa fare) — prima 🟡 | Formatta il file intero | `textDocument/rangeFormatting` | B | 3 |
 
 ### 10. Git e GitHub (CodeFlow)
 

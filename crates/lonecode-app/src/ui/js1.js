@@ -129,7 +129,7 @@ function diffNode(text) {
 }
 
 /* ---------- impostazioni e profili (salvati sul disco, per profilo) ---------- */
-const DEF = {fontSize: 13.5, tab: 4, autoIndent: true, autoClose: true, suggest: true, occ: true, bracket: true, lineNums: true, runSecs: 0, gitName: "", gitEmail: "", lastLang: "Python", reopenLast: true, restoreTabs: true, defaultDir: "", showWs: false, autoSave: "off", autoSaveSecs: 30};
+const DEF = {fontSize: 13.5, tab: 4, autoIndent: true, autoClose: true, suggest: true, occ: true, bracket: true, lineNums: true, runSecs: 0, gitName: "", gitEmail: "", lastLang: "Python", reopenLast: true, restoreTabs: true, defaultDir: "", showWs: false, autoSave: "off", autoSaveSecs: 30, minimap: true};
 let PROF = {active: "Predefinito", list: {"Predefinito": {settings: {}, keys: {}}}};
 const SET = () => Object.assign({}, DEF, PROF.list[PROF.active].settings);
 const USERKEYS = () => PROF.list[PROF.active].keys || {};
@@ -147,7 +147,7 @@ function applySettings() {
   const s = SET();
   document.documentElement.style.setProperty("--fs", s.fontSize + "px");
   let st = $("dyn"); if (!st) { st = el("style", {id: "dyn"}); document.head.appendChild(st); }
-  st.textContent = "#code pre,#code textarea{tab-size:" + s.tab + "}";
+  st.textContent = "#code pre,#code textarea,#splittext,#splitta{tab-size:" + s.tab + "}";
   if (typeof applyTheme === "function") applyTheme(); measure(); refreshView(); if (typeof buildKeymap === "function") buildKeymap();
   if (typeof applyMode === "function") applyMode();
 }
@@ -639,7 +639,7 @@ function syncScroll() {
   const h = $("hl"), o = $("ov");
   const t = curTab(); if (t && winStale(t)) schedulePaint();
   h.scrollTop = o.scrollTop = $("gut").scrollTop = a.scrollTop; h.scrollLeft = o.scrollLeft = a.scrollLeft;
-  curLine(); acPlace();
+  curLine(); acPlace(); if (typeof mmSchedule === "function") mmSchedule();
 }
 /* indice degli inizi riga (ultimi due testi): numero di riga in tempo logaritmico anche nei file grandi */
 const LIDX = [];

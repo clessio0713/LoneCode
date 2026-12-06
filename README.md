@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>
 
-LoneCode v.0.1.41
+LoneCode v.0.1.42
 Ambiente di sviluppo (IDE) per Windows, gratuito e open source, di Clessio Barone.
 
 LoneCode serve per scrivere, eseguire e correggere programmi in molti linguaggi, in un'unica finestra. È pensato sia per chi programma da tempo sia per studenti, docenti e principianti.
@@ -13,7 +13,7 @@ Scaricare e installare
 - I compilatori non sono dentro il download: li installi quando vuoi da CodeFlow → Installa compilatori, una casella per linguaggio.
 
 Cosa sa fare
-- Editor: colori della sintassi, numeri di riga, schede, cerca e sostituisci (anche su più file), più cursori, zoom, temi, salvataggio automatico, ripristino delle schede aperte.
+- Editor: colori della sintassi, numeri di riga, schede, cerca e sostituisci (anche su più file), più cursori, minimappa, vista divisa modificabile, cronologia degli appunti (solo in memoria), zoom, temi, salvataggio automatico, ripristino delle schede aperte.
 - Catalogo linguaggi: 90 linguaggi riconosciuti dall'estensione del file (Python, C, C++, C#, Java, JavaScript, TypeScript, Rust, Go, Kotlin, Swift, PHP, Ruby, Dart, HTML, CSS, SQL, Lua, R, Assembly, Visual Basic, PowerShell, Bash e molti altri).
 - Esegui (F5): compila ed esegue il file con i compilatori veri, mostra l'output, accetta l'input da tastiera e si ferma con Stop. Gli errori compaiono nel pannello Problemi con la riga giusta.
 - Installa compilatori: per tutti i 90 linguaggi, con winget o in versione portatile dal sito ufficiale (controllata con SHA-256). Per i linguaggi che non hanno bisogno di niente, la finestra spiega perché.

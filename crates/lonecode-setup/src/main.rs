@@ -415,6 +415,36 @@ fn portable_compilers() -> Option<PathBuf> {
     ok.then_some(c)
 }
 
+/// Residui dell'APPLICAZIONE (mai dati personali): cartella WebView2 della finestra in
+/// `%LOCALAPPDATA%\\LoneCode\\WebView2` e file temporanei lasciati da versioni vecchie.
+/// Restituisce cosa è stato tolto.
+fn remove_app_leftovers() -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(la) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        let base = PathBuf::from(la).join("LoneCode");
+        let wv = base.join("WebView2");
+        if wv.is_dir() && std::fs::remove_dir_all(&wv).is_ok() {
+            out.push(wv.display().to_string());
+        }
+        // la cartella LoneCode resta se contiene altro (per esempio i compilatori)
+        let _ = std::fs::remove_dir(&base);
+    }
+    let tmp = std::env::temp_dir();
+    for f in ["lonecode-url.txt"] {
+        let p = tmp.join(f);
+        if p.is_file() && std::fs::remove_file(&p).is_ok() {
+            out.push(p.display().to_string());
+        }
+    }
+    for d in ["lonecode-finestra"] {
+        let p = tmp.join(d);
+        if p.is_dir() && std::fs::remove_dir_all(&p).is_ok() {
+            out.push(p.display().to_string());
+        }
+    }
+    out
+}
+
 fn dir_size(d: &Path) -> u64 {
     let mut total = 0;
     let mut stack = vec![d.to_path_buf()];
@@ -540,7 +570,16 @@ fn uninstall(exe: &Path, args: &[String]) -> i32 {
             dir.display()
         ));
     }
-    msg.push_str("\nI tuoi progetti e le tue impostazioni non sono stati toccati (restano in %APPDATA%\\LoneCode e %LOCALAPPDATA%\\LoneCode: se non ti servono più puoi cancellarle a mano).");
+    msg.push_str("\nI tuoi progetti e le tue impostazioni non sono stati toccati (restano in %APPDATA%\\LoneCode: se non ti servono più puoi cancellarle a mano).");
+    // residui dell'applicazione (non dati personali): dati della finestra WebView2 (cache,
+    // più l'elenco delle espressioni osservate nel debugger) e file temporanei di versioni vecchie
+    let removed = remove_app_leftovers();
+    if !removed.is_empty() {
+        msg.push_str(&format!(
+            "\nTolti anche i dati temporanei della finestra: {}.",
+            removed.join(", ")
+        ));
+    }
     // compilatori portatili scaricati da LoneCode: solo se lo chiedi
     if let Some(c) = portable_compilers() {
         let mb = dir_size(&c) / (1024 * 1024);
@@ -563,6 +602,10 @@ fn uninstall(exe: &Path, args: &[String]) -> i32 {
                 c.display()
             ));
         }
+    }
+    // %LOCALAPPDATA%\LoneCode vuota (niente più compilatori né finestra): si toglie
+    if let Some(la) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        let _ = std::fs::remove_dir(PathBuf::from(la).join("LoneCode"));
     }
     if !p.skipped.is_empty() {
         msg.push_str(&format!(

@@ -207,7 +207,7 @@ Restano NON eseguibili, con un messaggio che spiega perché (`why_not`): HTML/CS
 
 ### 9.8 Versione 0.1.16: revisione, sicurezza, strumenti, Esegui, Auto-Updater
 
-Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.37». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
+Versione: unica fonte `[workspace.package] version` in `Cargo.toml` (letta come `lonecode_app::VERSION`); `version.rs` confronta le versioni e applica la regola «dopo 0.x.50 → 0.(x+1).0» (la versione va solo avanti). Titolo della finestra e intestazione: «LoneCode v.0.1.38». `window/Cargo.toml` va tenuto uguale a mano (è fuori dal workspace).
 
 Nuovi moduli: `lonecode-security/{code,deps,files,score}.rs`, `lonecode-audit::file` (registro su file con catena), `lonecode-search::regex` e `search_dir_ex`, `lonecode-diff::{side_by_side,stats}`, `lonecode-snapshot::{meta,set_meta,delete,list_all,size,compare_snapshots}`, `lonecode-app/{security,updater,version,runhist}.rs`, interfaccia `ui/js_sec.js`, `ui/js_update.js`.
 

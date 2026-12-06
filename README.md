@@ -1,9 +1,9 @@
-<p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>LoneCode v.0.1.37
+<p align="center"><img src="assets/logo.webp" alt="Logo di LoneCode" width="200"></p>LoneCode v.0.1.38
 Ambiente di sviluppo open source scritto in Rust, progettato e sviluppato da Clessio Barone.
 
-Versione: una sola fonte, version in Cargo.toml (radice, sezione [workspace.package]); in alto a sinistra compare «v.0.1.37» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
+Versione: una sola fonte, version in Cargo.toml (radice, sezione [workspace.package]); in alto a sinistra compare «v.0.1.38» accanto alla scritta LoneCode. Numerazione: la versione va solo avanti (0.1.17, 0.1.18 … 0.1.50); dopo 0.1.50 viene 0.2.0, poi 0.2.1 … 0.2.50, poi 0.3.0, e così via.
 
-Manuale per chi usa LoneCode: [MANUALE.md](docs/MANUALE.md) (lo stesso che si apre dentro il programma con F1). Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
+Rapporto della verifica finale: [RAPPORTO-FINALE.md](docs/RAPPORTO-FINALE.md). Manuale per chi usa LoneCode: [MANUALE.md](docs/MANUALE.md) (lo stesso che si apre dentro il programma con F1). Stato, architettura e limiti noti: vedi [ARCHITETTURA.md](ARCHITETTURA.md).
 Indice
 - Come si usa
 - Compilazione, debug e anteprima
@@ -22,6 +22,7 @@ Indice
 - Compilatori e creazione programmi
 - Installazione e disinstallazione
 - Aprire file e modalità portatile
+- Verifica finale
 cargo test
 cargo run -p lonecode-cli -- toolchains
 Strumenti a riga di comando: toolchains, scan, search, diff, snapshot, git, sandbox (vedi lonecode senza argomenti).
@@ -159,6 +160,11 @@ LoneCode non contiene i compilatori: usa quelli del computer. Per non doverli ce
 - LoneCode completo (per chi non ha internet): crea-pacchetto-completo.bat, dopo build-windows.bat, scarica le versioni portatili di C/C++/Fortran, Rust, Python, Node.js, TypeScript, Sass, Less, CoffeeScript, Go, Java, Kotlin, .NET, PHP, Perl, Zig, Deno, Julia, Dart, WABT e Jupyter, ognuna controllata con l'impronta ufficiale, e crea LoneCode-completo-parte1.zip, parte2.zip… (ognuno sotto i 2 GB, il limite di GitHub) con i loro .sha256. Si estraggono tutte nella stessa cartella e si avvia LoneCode-App.exe. Gli altri (Swift, Ruby, Lua, R, Elixir, Erlang, Scala, Nim, D, Pascal, LaTeX…) non esistono in una versione portatile adatta: si installano dalla finestra «Installa compilatori».
 - Disinstallare: Uninstall.exe chiede se togliere anche i compilatori portatili scaricati da LoneCode (cartella con percorsi.txt); uninstalla-lonecode.bat ha la scelta 5. I compilatori installati con winget restano: si tolgono da Impostazioni → App. L'installatore ora installa anche lonecode-terminale.bat.
 - lonecode compilatori (riga di comando) mostra le cartelle dei compilatori portatili e cosa è stato ignorato. In percorsi.txt sono accettati solo percorsi dentro la cartella compilatori e quattro variabili (RUSTUP_HOME, CARGO_HOME, JAVA_HOME, DOTNET_ROOT): le righe diverse vengono ignorate e segnalate.
+Verifica finale (punto 22 del Prompt Master)
+- Prova automatica dell'interfaccia (a ogni versione, nel browser vero, su LoneCode avviato davvero): Esegui di Python con input, C, Java, JavaScript e Rust; Stop su un ciclo infinito; errore di compilazione nel terminale e nel pannello Problemi; tutti i comandi della palette uno per uno senza errori; correttore, flusso, debugger visuale, manuale, prestazioni, controllo di sicurezza, aggiornamenti, compilatori, Git, ricerca nei file, catalogo; scrivi e salva con Ctrl+S.
+- verifica-installazione.bat (dopo build-windows.bat, sul PC Windows): installa LoneCode in una cartella di prova dentro %TEMP%, controlla file, file_installati.txt, voce nel Pannello di controllo, collegamento nel menu Start, «Apri con LoneCode» (solo se non hai già le tue associazioni, che così non vengono toccate) e la riga di comando; disinstalla e cerca i residui (un file tuo nella cartella deve restare); prova la modalità portatile; controlla che impostazioni e compilatori personali non siano cambiati. Se LoneCode è già installato per il tuo utente, la sua voce e il collegamento vengono salvati prima e rimessi alla fine. Alla fine cancella la cartella di prova e scrive verifica-rapporto.txt. Sulla v.0.1.38: 33 prove su 33 superate (Windows 11).
+- Disinstallazione più pulita: Uninstall.exe toglie anche la cache della finestra (%LOCALAPPDATA%\LoneCode\WebView2, che contiene solo dati temporanei e l'elenco delle espressioni osservate nel debugger) e i file temporanei delle versioni vecchie (lonecode-url.txt, lonecode-finestra). Le impostazioni personali (%APPDATA%\LoneCode) e i progetti restano.
+- build-windows.bat si ferma se LoneCode è aperto (prima andava avanti e l'installatore conteneva la versione vecchia) e ricompila sempre l'installatore.
 Crea programma (da distribuire)
 Apri il file principale del programma e scegli Utili → Crea programma… (oppure nella palette dei comandi: «crea programma»). LoneCode compila in versione Release con i compilatori installati e crea la cartella dist\Nome accanto al progetto. Dentro ci sono il programma, le DLL che gli servono (tranne quelle di Windows) e pacchetto-info.txt, che spiega come avviarlo e cosa eventualmente manca. Per distribuirlo copia tutta la cartella; a richiesta viene creato anche un .zip. Linguaggi: C, C++, Rust, Go, Zig, Haskell, Dart, Swift, Pascal, Ada, Fortran, COBOL, D, Nim, Crystal, Odin, OCaml (programmi nativi, con le DLL necessarie); Java, Kotlin, Scala (con jpackage, Java incluso); C#, Visual Basic, F# (.NET incluso); Python (PyInstaller), JavaScript (Node.js incluso), TypeScript (Deno), Ruby (OCRAN), Perl (PAR::Packer), Lua, PHP, PowerShell, Racket. Per gli altri linguaggi (per esempio R, Julia, script .sh) LoneCode spiega perché non si può e cosa fare.
 

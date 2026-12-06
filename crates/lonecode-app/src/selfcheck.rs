@@ -219,6 +219,7 @@ pub fn report() -> String {
     });
     // cartelle temporanee di LoneCode
     let mut tmp = 0;
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut open_tmp = 0;
     if let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) {
         for e in rd.flatten() {
@@ -228,6 +229,7 @@ pub fn report() -> String {
                 "lonecode-pacchetto-",
                 "lonecode-lab-",
                 "lonecode-visual-",
+                "lonecode-compilatori-",
             ]
             .iter()
             .any(|p| n.starts_with(p))
